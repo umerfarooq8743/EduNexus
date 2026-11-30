@@ -1,0 +1,673 @@
+// EduNexus — PostgreSQL schema (Prisma 7).
+//
+// Conventions
+// - Every tenant-owned table carries `organization_id`; campus-specific tables also carry `campus_id`.
+// - Primary keys are time-ordered UUIDv7 (non-enumerable, index-friendly).
+// - Financial / percentage values use DECIMAL, never floating point.
+// - Business-referenced master data is deactivated, not deleted (FKs use RESTRICT).
+// - Raw SQL in migrations adds: audit-log immutability trigger, partial unique indexes, CHECK constraints.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────────── Enums ─────────────────────────────
+
+enum OrganizationStatus {
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+}
+
+enum CampusStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum UserStatus {
+  INVITED
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum UserTokenType {
+  PASSWORD_RESET
+  INVITATION
+}
+
+enum RoleScope {
+  ORGANIZATION
+  CAMPUS
+}
+
+enum SubjectType {
+  CORE
+  ELECTIVE
+  PRACTICAL
+  EXTRA_CURRICULAR
+}
+
+enum HolidayType {
+  PUBLIC
+  SCHOOL
+  RELIGIOUS
+  VACATION
+  OTHER
+}
+
+enum PeriodKind {
+  LESSON
+  BREAK
+  ASSEMBLY
+}
+
+enum Weekday {
+  MON
+  TUE
+  WED
+  THU
+  FRI
+  SAT
+  SUN
+}
+
+enum LookupType {
+  EMPLOYEE_TYPE
+  EXAM_TYPE
+  DOCUMENT_CATEGORY
+  ADMISSION_CATEGORY
+  ROOM_CATEGORY
+  FEE_CATEGORY
+  PAYMENT_METHOD
+  ATTENDANCE_TYPE
+}
+
+// ───────────────────────── Tenancy ─────────────────────────
+
+model Organization {
+  id                 String             @id @default(uuid(7)) @db.Uuid
+  name               String             @db.VarChar(150)
+  slug               String             @unique @db.VarChar(50)
+  legalName          String?            @map("legal_name") @db.VarChar(200)
+  registrationNumber String?            @map("registration_number") @db.VarChar(100)
+  email              String?            @db.VarChar(254)
+  phone              String?            @db.VarChar(30)
+  website            String?            @db.VarChar(300)
+  logoUrl            String?            @map("logo_url") @db.VarChar(500)
+  address            Json               @default("{}")
+  timezone           String             @default("UTC") @db.VarChar(64)
+  currency           String             @default("USD") @db.Char(3)
+  locale             String             @default("en") @db.VarChar(20)
+  status             OrganizationStatus @default(ACTIVE)
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  settings          SchoolSettings?
+  campuses          Campus[]
+  users             User[]
+  roles             Role[]
+  userRoles         UserRole[]
+  auditLogs         AuditLog[]
+  academicYears     AcademicYear[]
+  academicSessions  AcademicSession[]
+  classes           SchoolClass[]
+  sections          Section[]
+  subjects          Subject[]
+  departments       Department[]
+  designations      Designation[]
+  holidays          Holiday[]
+  shifts            Shift[]
+  periodDefinitions PeriodDefinition[]
+  rooms             Room[]
+  gradingScales     GradingScale[]
+  lookups           Lookup[]
+
+  @@map("organizations")
+}
+
+model SchoolSettings {
+  id                      String    @id @default(uuid(7)) @db.Uuid
+  organizationId          String    @unique @map("organization_id") @db.Uuid
+  workingDays             Weekday[] @default([MON, TUE, WED, THU, FRI]) @map("working_days")
+  dateFormat              String    @default("DD/MM/YYYY") @map("date_format") @db.VarChar(20)
+  lowAttendanceThreshold  Decimal   @default(75) @map("low_attendance_threshold") @db.Decimal(5, 2)
+  lateArrivalGraceMinutes Int       @default(10) @map("late_arrival_grace_minutes")
+  admissionNumberPrefix   String    @default("ADM") @map("admission_number_prefix") @db.VarChar(10)
+  employeeNumberPrefix    String    @default("EMP") @map("employee_number_prefix") @db.VarChar(10)
+  aiInsightsEnabled       Boolean   @default(false) @map("ai_insights_enabled")
+  updatedAt               DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@map("school_settings")
+}
+
+model Campus {
+  id                  String       @id @default(uuid(7)) @db.Uuid
+  organizationId      String       @map("organization_id") @db.Uuid
+  name                String       @db.VarChar(150)
+  code                String       @db.VarChar(20)
+  email               String?      @db.VarChar(254)
+  phone               String?      @db.VarChar(30)
+  logoUrl             String?      @map("logo_url") @db.VarChar(500)
+  address             Json         @default("{}")
+  principalUserId     String?      @map("principal_user_id") @db.Uuid
+  administratorUserId String?      @map("administrator_user_id") @db.Uuid
+  capacity            Int?
+  status              CampusStatus @default(ACTIVE)
+  createdAt           DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  principal         User?              @relation("CampusPrincipal", fields: [principalUserId], references: [id], onDelete: SetNull)
+  administrator     User?              @relation("CampusAdministrator", fields: [administratorUserId], references: [id], onDelete: SetNull)
+  userRoles         UserRole[]
+  defaultForUsers   User[]             @relation("UserDefaultCampus")
+  classes           SchoolClass[]
+  sections          Section[]
+  holidays          Holiday[]
+  shifts            Shift[]
+  periodDefinitions PeriodDefinition[]
+  rooms             Room[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, status])
+  @@map("campuses")
+}
+
+// ───────────────────── Identity & access ─────────────────────
+
+model User {
+  id                String     @id @default(uuid(7)) @db.Uuid
+  /// null only for platform operators (super admins).
+  organizationId    String?    @map("organization_id") @db.Uuid
+  email             String     @unique @db.VarChar(254)
+  passwordHash      String?    @map("password_hash") @db.VarChar(255)
+  firstName         String     @map("first_name") @db.VarChar(80)
+  lastName          String     @map("last_name") @db.VarChar(80)
+  phone             String?    @db.VarChar(30)
+  avatarUrl         String?    @map("avatar_url") @db.VarChar(500)
+  status            UserStatus @default(INVITED)
+  isPlatformAdmin   Boolean    @default(false) @map("is_platform_admin")
+  defaultCampusId   String?    @map("default_campus_id") @db.Uuid
+  failedLoginCount  Int        @default(0) @map("failed_login_count")
+  lockedUntil       DateTime?  @map("locked_until") @db.Timestamptz(3)
+  lastLoginAt       DateTime?  @map("last_login_at") @db.Timestamptz(3)
+  passwordChangedAt DateTime?  @map("password_changed_at") @db.Timestamptz(3)
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt         DateTime?  @map("deleted_at") @db.Timestamptz(3)
+
+  organization       Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  defaultCampus      Campus?       @relation("UserDefaultCampus", fields: [defaultCampusId], references: [id], onDelete: SetNull)
+  sessions           Session[]
+  tokens             UserToken[]
+  roles              UserRole[]    @relation("UserRoleUser")
+  grantedRoles       UserRole[]    @relation("UserRoleGrantedBy")
+  revokedRoles       UserRole[]    @relation("UserRoleRevokedBy")
+  principalOf        Campus[]      @relation("CampusPrincipal")
+  administratorOf    Campus[]      @relation("CampusAdministrator")
+  loginAttempts      LoginAttempt[]
+  auditLogs          AuditLog[]
+
+  @@index([organizationId, status])
+  @@map("users")
+}
+
+model Session {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  /// SHA-256 of the opaque session token; the raw token only ever lives in the cookie.
+  tokenHash     String    @unique @map("token_hash") @db.Char(64)
+  ipAddress     String?   @map("ip_address") @db.VarChar(64)
+  userAgent     String?   @map("user_agent") @db.VarChar(500)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastSeenAt    DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(3)
+  revokedReason String?   @map("revoked_reason") @db.VarChar(50)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@map("sessions")
+}
+
+model UserToken {
+  id          String        @id @default(uuid(7)) @db.Uuid
+  userId      String        @map("user_id") @db.Uuid
+  type        UserTokenType
+  tokenHash   String        @unique @map("token_hash") @db.Char(64)
+  expiresAt   DateTime      @map("expires_at") @db.Timestamptz(3)
+  usedAt      DateTime?     @map("used_at") @db.Timestamptz(3)
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById String?       @map("created_by_id") @db.Uuid
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+  @@map("user_tokens")
+}
+
+model LoginAttempt {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  email     String   @db.VarChar(254)
+  userId    String?  @map("user_id") @db.Uuid
+  success   Boolean
+  reason    String?  @db.VarChar(50)
+  ipAddress String?  @map("ip_address") @db.VarChar(64)
+  userAgent String?  @map("user_agent") @db.VarChar(500)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([email, createdAt])
+  @@index([userId, createdAt])
+  @@map("login_attempts")
+}
+
+/// Mirror of the permission catalog in @school/shared, synced on seed/boot (FK integrity).
+model Permission {
+  key         String @id @db.VarChar(80)
+  module      String @db.VarChar(50)
+  action      String @db.VarChar(20)
+  description String @db.VarChar(200)
+
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+model Role {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  /// null = platform role (e.g. Super Admin).
+  organizationId String?   @map("organization_id") @db.Uuid
+  /// System role template key (e.g. "teacher"); null for custom roles.
+  systemKey      String?   @map("system_key") @db.VarChar(50)
+  name           String    @db.VarChar(80)
+  description    String?   @db.VarChar(300)
+  isSystem       Boolean   @default(false) @map("is_system")
+  defaultScope   RoleScope @default(CAMPUS) @map("default_scope")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  organization Organization?    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  permissions  RolePermission[]
+  assignments  UserRole[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId, systemKey])
+  @@map("roles")
+}
+
+model RolePermission {
+  roleId        String @map("role_id") @db.Uuid
+  permissionKey String @map("permission_key") @db.VarChar(80)
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionKey], references: [key], onDelete: Cascade)
+
+  @@id([roleId, permissionKey])
+  @@index([permissionKey])
+  @@map("role_permissions")
+}
+
+/// A role granted to a user, optionally bound to one campus and optionally temporary.
+/// Revocation keeps the row (revoked_at) so assignment history is preserved.
+model UserRole {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  roleId         String    @map("role_id") @db.Uuid
+  organizationId String?   @map("organization_id") @db.Uuid
+  /// null = organization-wide.
+  campusId       String?   @map("campus_id") @db.Uuid
+  expiresAt      DateTime? @map("expires_at") @db.Timestamptz(3)
+  grantedById    String?   @map("granted_by_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+  revokedById    String?   @map("revoked_by_id") @db.Uuid
+
+  user         User          @relation("UserRoleUser", fields: [userId], references: [id], onDelete: Cascade)
+  role         Role          @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus?       @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  grantedBy    User?         @relation("UserRoleGrantedBy", fields: [grantedById], references: [id], onDelete: SetNull)
+  revokedBy    User?         @relation("UserRoleRevokedBy", fields: [revokedById], references: [id], onDelete: SetNull)
+
+  @@index([userId, revokedAt])
+  @@index([roleId])
+  @@index([campusId])
+  @@map("user_roles")
+}
+
+// ─────────────────────────── Audit ───────────────────────────
+
+/// Append-only: UPDATE/DELETE are blocked by a database trigger.
+model AuditLog {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String?  @map("organization_id") @db.Uuid
+  campusId       String?  @map("campus_id") @db.Uuid
+  actorUserId    String?  @map("actor_user_id") @db.Uuid
+  actorName      String?  @map("actor_name") @db.VarChar(200)
+  action         String   @db.VarChar(40)
+  module         String   @db.VarChar(50)
+  entityType     String   @map("entity_type") @db.VarChar(60)
+  entityId       String?  @map("entity_id") @db.VarChar(60)
+  summary        String?  @db.VarChar(500)
+  before         Json?
+  after          Json?
+  changes        Json?
+  ipAddress      String?  @map("ip_address") @db.VarChar(64)
+  userAgent      String?  @map("user_agent") @db.VarChar(500)
+  requestId      String?  @map("request_id") @db.VarChar(64)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  actor        User?         @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@index([entityType, entityId, createdAt(sort: Desc)])
+  @@index([actorUserId, createdAt(sort: Desc)])
+  @@map("audit_logs")
+}
+
+// ───────────────────────── Master data ─────────────────────────
+
+model AcademicYear {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String   @db.VarChar(50)
+  code           String   @db.VarChar(20)
+  startDate      DateTime @map("start_date") @db.Date
+  endDate        DateTime @map("end_date") @db.Date
+  isCurrent      Boolean  @default(false) @map("is_current")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  sessions     AcademicSession[]
+
+  @@unique([organizationId, code])
+  @@map("academic_years")
+}
+
+model AcademicSession {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  academicYearId String   @map("academic_year_id") @db.Uuid
+  name           String   @db.VarChar(50)
+  code           String   @db.VarChar(20)
+  startDate      DateTime @map("start_date") @db.Date
+  endDate        DateTime @map("end_date") @db.Date
+  sortOrder      Int      @default(0) @map("sort_order")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+
+  @@unique([academicYearId, code])
+  @@index([organizationId])
+  @@map("academic_sessions")
+}
+
+model SchoolClass {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  campusId       String   @map("campus_id") @db.Uuid
+  name           String   @db.VarChar(50)
+  code           String   @db.VarChar(20)
+  gradeLevel     Int      @map("grade_level")
+  description    String?  @db.VarChar(300)
+  sortOrder      Int      @default(0) @map("sort_order")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  sections     Section[]
+
+  @@unique([campusId, code])
+  @@index([organizationId, campusId])
+  @@map("classes")
+}
+
+model Section {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  campusId       String   @map("campus_id") @db.Uuid
+  classId        String   @map("class_id") @db.Uuid
+  name           String   @db.VarChar(30)
+  code           String   @db.VarChar(20)
+  capacity       Int      @default(40)
+  roomId         String?  @map("room_id") @db.Uuid
+  shiftId        String?  @map("shift_id") @db.Uuid
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  schoolClass  SchoolClass  @relation(fields: [classId], references: [id], onDelete: Restrict)
+  room         Room?        @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  shift        Shift?       @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+
+  @@unique([classId, code])
+  @@index([organizationId, campusId])
+  @@map("sections")
+}
+
+model Department {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String   @db.VarChar(100)
+  code           String   @db.VarChar(20)
+  description    String?  @db.VarChar(300)
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  subjects     Subject[]
+  designations Designation[]
+
+  @@unique([organizationId, code])
+  @@map("departments")
+}
+
+model Designation {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  departmentId   String?  @map("department_id") @db.Uuid
+  name           String   @db.VarChar(100)
+  code           String   @db.VarChar(20)
+  isTeaching     Boolean  @default(false) @map("is_teaching")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  department   Department?  @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, code])
+  @@map("designations")
+}
+
+model Subject {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  organizationId String      @map("organization_id") @db.Uuid
+  departmentId   String?     @map("department_id") @db.Uuid
+  name           String      @db.VarChar(100)
+  code           String      @db.VarChar(20)
+  type           SubjectType @default(CORE)
+  description    String?     @db.VarChar(300)
+  color          String?     @db.Char(7)
+  requiresLab    Boolean     @default(false) @map("requires_lab")
+  isActive       Boolean     @default(true) @map("is_active")
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  department   Department?  @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, code])
+  @@map("subjects")
+}
+
+model Holiday {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  organizationId String      @map("organization_id") @db.Uuid
+  /// null = applies to every campus.
+  campusId       String?     @map("campus_id") @db.Uuid
+  name           String      @db.VarChar(100)
+  type           HolidayType @default(PUBLIC)
+  startDate      DateTime    @map("start_date") @db.Date
+  endDate        DateTime    @map("end_date") @db.Date
+  description    String?     @db.VarChar(300)
+  isActive       Boolean     @default(true) @map("is_active")
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus?      @relation(fields: [campusId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, startDate])
+  @@map("holidays")
+}
+
+model Shift {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  campusId       String    @map("campus_id") @db.Uuid
+  name           String    @db.VarChar(50)
+  code           String    @db.VarChar(20)
+  /// "HH:mm" 24h wall-clock time in the organization's timezone.
+  startTime      String    @map("start_time") @db.VarChar(5)
+  endTime        String    @map("end_time") @db.VarChar(5)
+  workingDays    Weekday[] @map("working_days")
+  isActive       Boolean   @default(true) @map("is_active")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus             @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  periods      PeriodDefinition[]
+  sections     Section[]
+
+  @@unique([campusId, code])
+  @@map("shifts")
+}
+
+model PeriodDefinition {
+  id             String     @id @default(uuid(7)) @db.Uuid
+  organizationId String     @map("organization_id") @db.Uuid
+  campusId       String     @map("campus_id") @db.Uuid
+  shiftId        String     @map("shift_id") @db.Uuid
+  name           String     @db.VarChar(50)
+  kind           PeriodKind @default(LESSON)
+  startTime      String     @map("start_time") @db.VarChar(5)
+  endTime        String     @map("end_time") @db.VarChar(5)
+  sortOrder      Int        @default(0) @map("sort_order")
+  isActive       Boolean    @default(true) @map("is_active")
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  shift        Shift        @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+
+  @@index([shiftId, sortOrder])
+  @@map("period_definitions")
+}
+
+model Room {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  campusId       String   @map("campus_id") @db.Uuid
+  categoryId     String?  @map("category_id") @db.Uuid
+  name           String   @db.VarChar(50)
+  code           String   @db.VarChar(20)
+  capacity       Int      @default(40)
+  building       String?  @db.VarChar(100)
+  floor          String?  @db.VarChar(20)
+  isLab          Boolean  @default(false) @map("is_lab")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  category     Lookup?      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  sections     Section[]
+
+  @@unique([campusId, code])
+  @@map("rooms")
+}
+
+model GradingScale {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String   @db.VarChar(80)
+  description    String?  @db.VarChar(300)
+  passingPercent Decimal  @default(40) @map("passing_percent") @db.Decimal(5, 2)
+  isDefault      Boolean  @default(false) @map("is_default")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  bands        GradeBand[]
+
+  @@unique([organizationId, name])
+  @@map("grading_scales")
+}
+
+model GradeBand {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  gradingScaleId String   @map("grading_scale_id") @db.Uuid
+  grade          String   @db.VarChar(10)
+  minPercent     Decimal  @map("min_percent") @db.Decimal(5, 2)
+  maxPercent     Decimal  @map("max_percent") @db.Decimal(5, 2)
+  gradePoint     Decimal? @map("grade_point") @db.Decimal(4, 2)
+  remark         String?  @db.VarChar(100)
+  isPassing      Boolean  @default(true) @map("is_passing")
+  sortOrder      Int      @default(0) @map("sort_order")
+
+  gradingScale GradingScale @relation(fields: [gradingScaleId], references: [id], onDelete: Cascade)
+
+  @@unique([gradingScaleId, grade])
+  @@map("grade_bands")
+}
+
+model Lookup {
+  id             String     @id @default(uuid(7)) @db.Uuid
+  organizationId String     @map("organization_id") @db.Uuid
+  type           LookupType
+  code           String     @db.VarChar(20)
+  label          String     @db.VarChar(100)
+  description    String?    @db.VarChar(300)
+  sortOrder      Int        @default(0) @map("sort_order")
+  isActive       Boolean    @default(true) @map("is_active")
+  isSystem       Boolean    @default(false) @map("is_system")
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  rooms        Room[]
+
+  @@unique([organizationId, type, code])
+  @@index([organizationId, type, isActive])
+  @@map("lookups")
+}

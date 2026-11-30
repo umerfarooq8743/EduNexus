@@ -1,0 +1,17 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+onlyBuiltDependencies:
+  - "@node-rs/argon2"
+  - "@prisma/engines"
+  - "@swc/core"
+  - "esbuild"
+  - "prisma"
+  - "sharp"
+  - "unrs-resolver"
+  - "embedded-postgres"
+  - "@embedded-postgres/windows-x64"
+
+ignoredBuiltDependencies:
+  - "@scarf/scarf"

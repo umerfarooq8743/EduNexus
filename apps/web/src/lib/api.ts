@@ -1,0 +1,104 @@
+import { ALL_CAMPUSES, CAMPUS_HEADER, CSRF_COOKIE, CSRF_HEADER } from '@school/shared';
+
+export interface ValidationIssue {
+  path: string;
+  message: string;
+}
+
+/** Error thrown for non-2xx API responses, carrying the server's friendly message. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly issues: ValidationIssue[] = [],
+    readonly requestId?: string,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+export interface Paginated<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  pageCount: number;
+}
+
+export const CAMPUS_COOKIE = 'erp_campus';
+
+function readCookie(name: string): string | undefined {
+  if (typeof document === 'undefined') return undefined;
+  const match = document.cookie.split('; ').find((c) => c.startsWith(`${name}=`));
+  return match ? decodeURIComponent(match.slice(name.length + 1)) : undefined;
+}
+
+export function getSelectedCampus(): string {
+  return readCookie(CAMPUS_COOKIE) ?? ALL_CAMPUSES;
+}
+
+export function setSelectedCampus(campusId: string): void {
+  document.cookie = `${CAMPUS_COOKIE}=${encodeURIComponent(campusId)}; path=/; max-age=31536000; samesite=lax`;
+}
+
+type Query = Record<string, string | number | boolean | null | undefined>;
+
+export function toQueryString(query?: Query): string {
+  if (!query) return '';
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(query)) {
+    if (v !== undefined && v !== null && v !== '') params.set(k, String(v));
+  }
+  const s = params.toString();
+  return s ? `?${s}` : '';
+}
+
+let onUnauthorized: (() => void) | undefined;
+/** Registered by the app shell: redirect to sign-in when the session expires. */
+export function setUnauthorizedHandler(handler: () => void): void {
+  onUnauthorized = handler;
+}
+
+async function request<T>(method: string, path: string, body?: unknown, query?: Query): Promise<T> {
+  const headers: Record<string, string> = {
+    accept: 'application/json',
+    [CAMPUS_HEADER]: getSelectedCampus(),
+  };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  if (method !== 'GET') {
+    const csrf = readCookie(CSRF_COOKIE);
+    if (csrf) headers[CSRF_HEADER] = csrf;
+  }
+  const res = await fetch(`/api/v1${path}${toQueryString(query)}`, {
+    method,
+    headers,
+    credentials: 'same-origin',
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (res.status === 204) return undefined as T;
+  const data: unknown = await res.json().catch(() => null);
+  if (!res.ok) {
+    const err = (data ?? {}) as {
+      message?: string;
+      issues?: ValidationIssue[];
+      requestId?: string;
+    };
+    if (res.status === 401 && !path.startsWith('/auth/login')) onUnauthorized?.();
+    throw new ApiError(
+      res.status,
+      err.message ?? `Request failed (${res.status})`,
+      err.issues ?? [],
+      err.requestId,
+    );
+  }
+  return data as T;
+}
+
+export const api = {
+  get: <T>(path: string, query?: Query) => request<T>('GET', path, undefined, query),
+  post: <T>(path: string, body: unknown = {}) => request<T>('POST', path, body),
+  patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, body),
+  put: <T>(path: string, body: unknown) => request<T>('PUT', path, body),
+  delete: <T = void>(path: string) => request<T>('DELETE', path),
+};

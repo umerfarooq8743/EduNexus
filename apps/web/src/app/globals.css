@@ -1,0 +1,5 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import '@school/ui/styles.css';
+
+@source '../../../../packages/ui/src';

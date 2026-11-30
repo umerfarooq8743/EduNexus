@@ -1,0 +1,8 @@
+{
+  "extends": "@school/config/tsconfig.nextjs.json",
+  "compilerOptions": {
+    "plugins": [],
+    "incremental": false
+  },
+  "include": ["src"]
+}

@@ -1,0 +1,82 @@
+/**
+ * Seed entry point.
+ *
+ *   node dist/database/seed/run.js dev    # catalog + super admin + demo organization
+ *   node dist/database/seed/run.js demo   # same as dev (Phase A); later phases add history
+ *
+ * Seeding is additive and idempotent; it never deletes data and refuses to run in production.
+ */
+import { existsSync } from 'node:fs';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '../../generated/prisma/client.js';
+import { hashPassword } from '../../modules/auth/crypto.js';
+import {
+  ensurePlatformRole,
+  syncPermissionCatalog,
+  syncSystemRolePermissions,
+} from '../../modules/organizations/provisioning.js';
+import { DEMO_USERS, demoEmail, seedDemoOrganization } from './demo-organization.js';
+
+if (existsSync('.env')) process.loadEnvFile('.env');
+
+const mode = process.argv[2] ?? 'dev';
+if (!['dev', 'demo'].includes(mode)) {
+  console.error(`Unknown seed mode "${mode}". Use "dev" or "demo".`);
+  process.exit(1);
+}
+if (process.env['NODE_ENV'] === 'production') {
+  console.error('Refusing to run demo seeding with NODE_ENV=production.');
+  process.exit(1);
+}
+const url = process.env['DATABASE_URL'];
+if (!url) {
+  console.error('DATABASE_URL is not set.');
+  process.exit(1);
+}
+const password = process.env['SEED_DEMO_PASSWORD'] ?? 'Demo-Password-2026';
+
+const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
+
+try {
+  await syncPermissionCatalog(prisma);
+  const platformRoleId = await ensurePlatformRole(prisma);
+  await syncSystemRolePermissions(prisma);
+
+  const superAdminEmail = 'superadmin@platform.demo';
+  const superAdmin = await prisma.user.findUnique({
+    where: { email: superAdminEmail },
+    select: { id: true },
+  });
+  if (!superAdmin) {
+    const user = await prisma.user.create({
+      data: {
+        email: superAdminEmail,
+        firstName: 'Platform',
+        lastName: 'Administrator',
+        isPlatformAdmin: true,
+        status: 'ACTIVE',
+        passwordHash: await hashPassword(password),
+        passwordChangedAt: new Date(),
+      },
+      select: { id: true },
+    });
+    await prisma.userRole.create({
+      data: { userId: user.id, roleId: platformRoleId, organizationId: null, campusId: null },
+    });
+  }
+
+  const { created } = await seedDemoOrganization(prisma, password);
+
+  console.info(
+    `Seed (${mode}) complete. Demo organization ${created ? 'created' : 'already present'}.`,
+  );
+  console.info('Demo accounts (password from SEED_DEMO_PASSWORD):');
+  console.info(`  ${superAdminEmail.padEnd(36)} Super Admin (platform)`);
+  for (const u of DEMO_USERS) {
+    console.info(
+      `  ${demoEmail(u.email).padEnd(36)} ${u.role}${u.campus ? ` @ ${u.campus}` : ' (all campuses)'}`,
+    );
+  }
+} finally {
+  await prisma.$disconnect();
+}

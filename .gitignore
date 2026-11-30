@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.next/
+.turbo/
+coverage/
+reports/
+.stryker-tmp/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.data/
+test-results/
+playwright-report/
+apps/api/src/generated/
+next-env.d.ts
+*.log
