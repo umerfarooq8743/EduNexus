@@ -113,6 +113,13 @@ export const AUDIT_ACTIONS = [
   'ROLE_REVOKED',
   'PERMISSIONS_CHANGED',
   'SESSION_REVOKED',
+  'STATUS_CHANGED',
+  'ADMIT',
+  'PROMOTE',
+  'TRANSFER',
+  'WITHDRAW',
+  'ATTENDANCE_MARKED',
+  'IMPORT',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
@@ -133,6 +140,13 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   ROLE_REVOKED: 'Role revoked',
   PERMISSIONS_CHANGED: 'Permissions changed',
   SESSION_REVOKED: 'Session revoked',
+  STATUS_CHANGED: 'Status changed',
+  ADMIT: 'Admitted',
+  PROMOTE: 'Promoted',
+  TRANSFER: 'Transferred',
+  WITHDRAW: 'Withdrawn',
+  ATTENDANCE_MARKED: 'Attendance marked',
+  IMPORT: 'Imported',
 };
 
 /** Human-readable names for audited entity types. */
@@ -157,6 +171,17 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   GradingScale: 'Grading scale',
   Lookup: 'Lookup value',
   SchoolSettings: 'School settings',
+  Student: 'Student',
+  Guardian: 'Guardian',
+  StudentMedical: 'Medical record',
+  Enrollment: 'Enrollment',
+  AdmissionEnquiry: 'Admission enquiry',
+  AdmissionApplication: 'Admission application',
+  StudentAttendance: 'Attendance',
+  AttendanceCorrection: 'Attendance correction',
+  ClassSubject: 'Class subject',
+  TeachingAssignment: 'Teaching assignment',
+  ImportJob: 'Import',
 };
 
 /** Defensive fallback: turns `SOME_VALUE` into `Some value` if a label is missing. */
