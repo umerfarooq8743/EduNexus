@@ -12,6 +12,7 @@ const grant = (campusId: string | null, ...permissions: PermissionKey[]): Grant 
   roleName: 'Role',
   campusId,
   permissions: new Set(permissions),
+  dataScope: 'CAMPUS',
 });
 
 const ctx = (

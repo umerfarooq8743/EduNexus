@@ -25,6 +25,7 @@ const ROLE_SELECT = {
   systemKey: true,
   isSystem: true,
   defaultScope: true,
+  dataScope: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -98,6 +99,7 @@ export class RolesService {
           name: input.name,
           description: input.description,
           defaultScope: input.defaultScope,
+          dataScope: input.dataScope,
           isSystem: false,
           permissions: {
             createMany: { data: input.permissions.map((permissionKey) => ({ permissionKey })) },
@@ -168,6 +170,7 @@ export class RolesService {
         ? `Copy of ${source.name}: ${source.description}`.slice(0, 300)
         : `Copy of ${source.name}`,
       defaultScope: source.defaultScope,
+      dataScope: source.dataScope,
       permissions: source.permissions,
     });
   }

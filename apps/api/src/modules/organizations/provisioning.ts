@@ -89,11 +89,19 @@ export async function syncPermissionCatalog(db: PrismaClient | Tx): Promise<void
 export async function syncSystemRolePermissions(db: PrismaClient | Tx): Promise<void> {
   const roles = await db.role.findMany({
     where: { isSystem: true, systemKey: { not: null }, deletedAt: null },
-    select: { id: true, systemKey: true, permissions: { select: { permissionKey: true } } },
+    select: {
+      id: true,
+      systemKey: true,
+      dataScope: true,
+      permissions: { select: { permissionKey: true } },
+    },
   });
   for (const role of roles) {
     const template = SYSTEM_ROLE_TEMPLATES.find((t) => t.key === role.systemKey);
     if (!template) continue;
+    if (role.dataScope !== template.dataScope) {
+      await db.role.update({ where: { id: role.id }, data: { dataScope: template.dataScope } });
+    }
     const desired = new Set<string>(template.permissions);
     const current = new Set(role.permissions.map((p) => p.permissionKey));
     const toAdd = [...desired].filter((k) => !current.has(k));
@@ -158,6 +166,7 @@ export async function provisionOrganization(
         description: template.description,
         isSystem: true,
         defaultScope: template.defaultScope,
+        dataScope: template.dataScope,
         permissions: {
           createMany: { data: template.permissions.map((permissionKey) => ({ permissionKey })) },
         },

@@ -18,3 +18,32 @@ export function minutesOf(time: string): number {
 export function rangesOverlap(aStart: number, aEnd: number, bStart: number, bEnd: number): boolean {
   return aStart < bEnd && bStart < aEnd;
 }
+
+/** Fields stored as DATE columns; serialized as YYYY-MM-DD so the UI never shifts a day. */
+const DATE_ONLY_KEYS = new Set([
+  'dateOfBirth',
+  'admissionDate',
+  'startDate',
+  'endDate',
+  'date',
+  'followUpDate',
+]);
+
+/** Recursively convert DATE-column values (by key) to YYYY-MM-DD strings for API responses. */
+export function presentDateOnly<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((v) => presentDateOnly(v) as unknown) as T;
+  if (value && typeof value === 'object' && !(value instanceof Date)) {
+    if (typeof (value as { toFixed?: unknown }).toFixed === 'function') return value; // Decimal
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = v instanceof Date && DATE_ONLY_KEYS.has(k) ? fromDateOnly(v) : presentDateOnly(v);
+    }
+    return out as T;
+  }
+  return value;
+}
+
+/** Today's calendar date (UTC) as YYYY-MM-DD. */
+export function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
