@@ -4,8 +4,11 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { ENV, loadEnv, type Env } from './config/env.js';
 import { AllExceptionsFilter } from './common/http-exception.filter.js';
 import { PrismaService } from './database/prisma.service.js';
+import { AcademicsController } from './modules/academics/academics.controller.js';
+import { AcademicsService } from './modules/academics/academics.service.js';
 import { AccessGuard } from './modules/access/access.guard.js';
 import { AccessService } from './modules/access/access.service.js';
+import { RecordScopeService } from './modules/access/record-scope.js';
 import { AuditController } from './modules/audit/audit.controller.js';
 import { AuditService } from './modules/audit/audit.service.js';
 import { AuthController } from './modules/auth/auth.controller.js';
@@ -28,6 +31,10 @@ import {
   syncSystemRolePermissions,
 } from './modules/organizations/provisioning.js';
 import { RolesController } from './modules/roles/roles.controller.js';
+import { GuardiansService } from './modules/students/guardians.service.js';
+import { StudentImportService } from './modules/students/student-import.service.js';
+import { GuardiansController, StudentsController } from './modules/students/students.controller.js';
+import { StudentsService } from './modules/students/students.service.js';
 import { RolesService } from './modules/roles/roles.service.js';
 import { UsersController } from './modules/users/users.controller.js';
 import { UsersService } from './modules/users/users.service.js';
@@ -64,6 +71,9 @@ class CoreModule {}
     RolesController,
     AuditController,
     DashboardController,
+    AcademicsController,
+    StudentsController,
+    GuardiansController,
     ...MASTER_DATA_DEFINITIONS.map(createCrudController),
   ],
   providers: [
@@ -74,6 +84,11 @@ class CoreModule {}
     CampusesService,
     UsersService,
     RolesService,
+    RecordScopeService,
+    AcademicsService,
+    StudentsService,
+    GuardiansService,
+    StudentImportService,
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: AccessGuard },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },

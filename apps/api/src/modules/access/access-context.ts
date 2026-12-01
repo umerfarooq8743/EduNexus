@@ -3,6 +3,7 @@ import {
   ALL_PERMISSION_KEYS,
   type PermissionKey,
   PLATFORM_PERMISSION_KEYS,
+  type RoleDataScope,
 } from '@school/shared';
 
 /** One active role assignment, flattened to its permission set and campus binding. */
@@ -12,7 +13,12 @@ export interface Grant {
   /** null = organization-wide. */
   campusId: string | null;
   permissions: ReadonlySet<PermissionKey>;
+  /** Record-level restriction of the role (teachers: assigned sections; students: own records). */
+  dataScope: RoleDataScope;
 }
+
+/** Record-level restriction for a campus; campuses without a limit have full record access. */
+export type RecordLimit = Exclude<RoleDataScope, 'CAMPUS'>;
 
 export interface AccessContextInit {
   userId: string;
@@ -32,7 +38,18 @@ export interface DataScope {
   campusIds: readonly string[];
   /** True when the permission is held organization-wide (needed for org-level records). */
   organizationWide: boolean;
+  /**
+   * Campuses where access is limited to assigned sections or own records. Present only when
+   * at least one campus is limited; campuses not listed have full record access.
+   */
+  limits?: Readonly<Record<string, RecordLimit>>;
 }
+
+const DATA_SCOPE_BREADTH: Record<RoleDataScope, number> = {
+  CAMPUS: 2,
+  ASSIGNED_SECTIONS: 1,
+  OWN_RECORDS: 0,
+};
 
 /**
  * Immutable, request-scoped authorization state.
@@ -97,6 +114,27 @@ export class AccessContext {
   }
 
   /**
+   * Record-level limits for a permission at the given campuses. When several roles grant the
+   * permission at a campus, the broadest data scope wins (CAMPUS > ASSIGNED_SECTIONS > OWN_RECORDS).
+   */
+  recordLimits(permission: PermissionKey, campusIds: readonly string[]): Record<string, RecordLimit> {
+    const limits: Record<string, RecordLimit> = {};
+    if (this.isPlatformAdmin) return limits;
+    for (const campusId of campusIds) {
+      let broadest: RoleDataScope | null = null;
+      for (const g of this.grants) {
+        if (!g.permissions.has(permission)) continue;
+        if (g.campusId !== null && g.campusId !== campusId) continue;
+        if (broadest === null || DATA_SCOPE_BREADTH[g.dataScope] > DATA_SCOPE_BREADTH[broadest]) {
+          broadest = g.dataScope;
+        }
+      }
+      if (broadest !== null && broadest !== 'CAMPUS') limits[campusId] = broadest;
+    }
+    return limits;
+  }
+
+  /**
    * Resolve the data scope for a permission, narrowed by the campus the user selected
    * in the UI (`x-campus-id`). Returns null when access must be denied.
    */
@@ -106,11 +144,17 @@ export class AccessContext {
     const organizationWide = this.hasOrganizationWide(permission);
     if (!organizationWide && allowed.length === 0) return null;
 
+    let campusIds: string[];
     if (!requestedCampus || requestedCampus === ALL_CAMPUSES) {
-      return { organizationId: this.organizationId, campusIds: allowed, organizationWide };
+      campusIds = allowed;
+    } else {
+      if (!allowed.includes(requestedCampus)) return null;
+      campusIds = [requestedCampus];
     }
-    if (!allowed.includes(requestedCampus)) return null;
-    return { organizationId: this.organizationId, campusIds: [requestedCampus], organizationWide };
+    const scope: DataScope = { organizationId: this.organizationId, campusIds, organizationWide };
+    const limits = this.recordLimits(permission, campusIds);
+    if (Object.keys(limits).length > 0) scope.limits = limits;
+    return scope;
   }
 
   /** Union of permissions held anywhere — used by the UI to decide what to render. */

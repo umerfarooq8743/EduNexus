@@ -33,7 +33,13 @@ export class AccessService {
         select: {
           roleId: true,
           campusId: true,
-          role: { select: { name: true, permissions: { select: { permissionKey: true } } } },
+          role: {
+            select: {
+              name: true,
+              dataScope: true,
+              permissions: { select: { permissionKey: true } },
+            },
+          },
         },
       }),
       organizationId
@@ -49,6 +55,7 @@ export class AccessService {
       roleId: a.roleId,
       roleName: a.role.name,
       campusId: a.campusId,
+      dataScope: a.role.dataScope,
       permissions: new Set(
         a.role.permissions
           .map((p) => p.permissionKey)
