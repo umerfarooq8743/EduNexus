@@ -1,3 +1,4 @@
+import type { RoleDataScope } from './students.js';
 import {
   ALL_PERMISSION_KEYS,
   PLATFORM_PERMISSION_KEYS,
@@ -19,6 +20,8 @@ export interface SystemRoleTemplate {
   readonly name: string;
   readonly description: string;
   readonly defaultScope: RoleScope;
+  /** Record-level restriction: teachers see only assigned sections, students only themselves. */
+  readonly dataScope: RoleDataScope;
   readonly permissions: readonly PermissionKey[];
 }
 
@@ -98,6 +101,7 @@ export const SYSTEM_ROLE_TEMPLATES: readonly SystemRoleTemplate[] = [
     name: 'Super Admin',
     description: 'Platform operator with unrestricted access to every organization.',
     defaultScope: 'ORGANIZATION',
+    dataScope: 'CAMPUS',
     permissions: [...ALL_PERMISSION_KEYS],
   },
   {
@@ -105,6 +109,7 @@ export const SYSTEM_ROLE_TEMPLATES: readonly SystemRoleTemplate[] = [
     name: 'Organization Admin',
     description: 'Full control over the organization, all campuses and configuration.',
     defaultScope: 'ORGANIZATION',
+    dataScope: 'CAMPUS',
     permissions: NON_PLATFORM,
   },
   {
@@ -112,6 +117,7 @@ export const SYSTEM_ROLE_TEMPLATES: readonly SystemRoleTemplate[] = [
     name: 'School Administrator',
     description: 'Administers school operations across campuses, excluding organization profile.',
     defaultScope: 'ORGANIZATION',
+    dataScope: 'CAMPUS',
     permissions: NON_PLATFORM.filter((k) => k !== 'organization:configure'),
   },
   {
@@ -119,6 +125,7 @@ export const SYSTEM_ROLE_TEMPLATES: readonly SystemRoleTemplate[] = [
     name: 'Campus Administrator',
     description: 'Administers operations of the assigned campus.',
     defaultScope: 'CAMPUS',
+    dataScope: 'CAMPUS',
     permissions: grant(
       'campuses:view',
       'campuses:edit',
@@ -168,6 +175,7 @@ export const SYSTEM_ROLE_TEMPLATES: readonly SystemRoleTemplate[] = [
     name: 'Principal',
     description: 'Academic leadership of a campus: approvals, results and performance oversight.',
     defaultScope: 'CAMPUS',
+    dataScope: 'CAMPUS',
     permissions: grant(
       'campuses:view',
       'master_data:view',
@@ -224,6 +232,7 @@ export const SYSTEM_ROLE_TEMPLATES: readonly SystemRoleTemplate[] = [
     name: 'Vice Principal',
     description: 'Supports the principal with academic operations and approvals.',
     defaultScope: 'CAMPUS',
+    dataScope: 'CAMPUS',
     permissions: grant(
       'campuses:view',
       'master_data:view',
@@ -261,6 +270,7 @@ export const SYSTEM_ROLE_TEMPLATES: readonly SystemRoleTemplate[] = [
     name: 'Accountant',
     description: 'Fee collection, vouchers, expenses and day-to-day bookkeeping.',
     defaultScope: 'CAMPUS',
+    dataScope: 'CAMPUS',
     permissions: grant(
       'campuses:view',
       'master_data:view',
@@ -298,6 +308,7 @@ export const SYSTEM_ROLE_TEMPLATES: readonly SystemRoleTemplate[] = [
     name: 'Finance Manager',
     description: 'Oversees finance and accounting, approves concessions, refunds and payroll.',
     defaultScope: 'ORGANIZATION',
+    dataScope: 'CAMPUS',
     permissions: grant(
       'campuses:view',
       'master_data:view',
@@ -327,6 +338,7 @@ export const SYSTEM_ROLE_TEMPLATES: readonly SystemRoleTemplate[] = [
     name: 'HR Manager',
     description: 'Employees, staff attendance, leave, salary structures and payroll.',
     defaultScope: 'ORGANIZATION',
+    dataScope: 'CAMPUS',
     permissions: grant(
       'campuses:view',
       'master_data:view',
@@ -348,6 +360,7 @@ export const SYSTEM_ROLE_TEMPLATES: readonly SystemRoleTemplate[] = [
     name: 'Teacher',
     description: 'Teaches assigned classes: attendance, marks, quizzes and assignments.',
     defaultScope: 'CAMPUS',
+    dataScope: 'ASSIGNED_SECTIONS',
     permissions: TEACHER_BASE,
   },
   {
@@ -355,6 +368,7 @@ export const SYSTEM_ROLE_TEMPLATES: readonly SystemRoleTemplate[] = [
     name: 'Class Teacher',
     description: 'Teacher responsible for a section: attendance corrections and report cards.',
     defaultScope: 'CAMPUS',
+    dataScope: 'ASSIGNED_SECTIONS',
     permissions: grant(
       ...TEACHER_BASE,
       'student_attendance:edit',
@@ -369,6 +383,7 @@ export const SYSTEM_ROLE_TEMPLATES: readonly SystemRoleTemplate[] = [
     name: 'Examination Controller',
     description: 'Configures examinations, verifies marks and prepares results.',
     defaultScope: 'CAMPUS',
+    dataScope: 'CAMPUS',
     permissions: grant(
       'campuses:view',
       'master_data:view',
@@ -393,6 +408,7 @@ export const SYSTEM_ROLE_TEMPLATES: readonly SystemRoleTemplate[] = [
     name: 'Admission Officer',
     description: 'Handles enquiries, applications and student registration.',
     defaultScope: 'CAMPUS',
+    dataScope: 'CAMPUS',
     permissions: grant(
       'campuses:view',
       'master_data:view',
@@ -415,6 +431,7 @@ export const SYSTEM_ROLE_TEMPLATES: readonly SystemRoleTemplate[] = [
     name: 'Receptionist',
     description: 'Front desk: enquiries, visitor information and basic lookups.',
     defaultScope: 'CAMPUS',
+    dataScope: 'CAMPUS',
     permissions: grant(
       'campuses:view',
       'admissions:view',
@@ -429,6 +446,7 @@ export const SYSTEM_ROLE_TEMPLATES: readonly SystemRoleTemplate[] = [
     name: 'Librarian',
     description: 'Library catalog, circulation and fines.',
     defaultScope: 'CAMPUS',
+    dataScope: 'CAMPUS',
     permissions: grant('campuses:view', 'library:*', 'students:view', 'employees:view'),
   },
   {
@@ -436,6 +454,7 @@ export const SYSTEM_ROLE_TEMPLATES: readonly SystemRoleTemplate[] = [
     name: 'Transport Manager',
     description: 'Vehicles, routes, stops and student transport allocation.',
     defaultScope: 'CAMPUS',
+    dataScope: 'CAMPUS',
     permissions: grant('campuses:view', 'transport:*', 'students:view', 'employees:view'),
   },
   {
@@ -443,6 +462,7 @@ export const SYSTEM_ROLE_TEMPLATES: readonly SystemRoleTemplate[] = [
     name: 'Inventory Manager',
     description: 'Assets, stock, suppliers and purchase orders.',
     defaultScope: 'CAMPUS',
+    dataScope: 'CAMPUS',
     permissions: grant('campuses:view', 'inventory:*', 'expenses:view', 'expenses:create'),
   },
   {
@@ -450,6 +470,7 @@ export const SYSTEM_ROLE_TEMPLATES: readonly SystemRoleTemplate[] = [
     name: 'Student',
     description: 'Self-service access to own timetable, quizzes, assignments and results.',
     defaultScope: 'CAMPUS',
+    dataScope: 'OWN_RECORDS',
     permissions: grant(
       'timetable:view',
       'student_attendance:view',

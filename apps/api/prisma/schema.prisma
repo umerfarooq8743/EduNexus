@@ -110,25 +110,36 @@ model Organization {
   createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  settings          SchoolSettings?
-  campuses          Campus[]
-  users             User[]
-  roles             Role[]
-  userRoles         UserRole[]
-  auditLogs         AuditLog[]
-  academicYears     AcademicYear[]
-  academicSessions  AcademicSession[]
-  classes           SchoolClass[]
-  sections          Section[]
-  subjects          Subject[]
-  departments       Department[]
-  designations      Designation[]
-  holidays          Holiday[]
-  shifts            Shift[]
-  periodDefinitions PeriodDefinition[]
-  rooms             Room[]
-  gradingScales     GradingScale[]
-  lookups           Lookup[]
+  settings              SchoolSettings?
+  campuses              Campus[]
+  users                 User[]
+  roles                 Role[]
+  userRoles             UserRole[]
+  auditLogs             AuditLog[]
+  academicYears         AcademicYear[]
+  academicSessions      AcademicSession[]
+  classes               SchoolClass[]
+  sections              Section[]
+  subjects              Subject[]
+  departments           Department[]
+  designations          Designation[]
+  holidays              Holiday[]
+  shifts                Shift[]
+  periodDefinitions     PeriodDefinition[]
+  rooms                 Room[]
+  gradingScales         GradingScale[]
+  lookups               Lookup[]
+  sequences             Sequence[]
+  guardians             Guardian[]
+  students              Student[]
+  enrollments           Enrollment[]
+  classSubjects         ClassSubject[]
+  teachingAssignments   TeachingAssignment[]
+  admissionEnquiries    AdmissionEnquiry[]
+  admissionApplications AdmissionApplication[]
+  studentAttendance     StudentAttendance[]
+  attendanceCorrections AttendanceCorrection[]
+  importJobs            ImportJob[]
 
   @@map("organizations")
 }
@@ -166,17 +177,25 @@ model Campus {
   createdAt           DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  principal         User?              @relation("CampusPrincipal", fields: [principalUserId], references: [id], onDelete: SetNull)
-  administrator     User?              @relation("CampusAdministrator", fields: [administratorUserId], references: [id], onDelete: SetNull)
-  userRoles         UserRole[]
-  defaultForUsers   User[]             @relation("UserDefaultCampus")
-  classes           SchoolClass[]
-  sections          Section[]
-  holidays          Holiday[]
-  shifts            Shift[]
-  periodDefinitions PeriodDefinition[]
-  rooms             Room[]
+  organization          Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  principal             User?                  @relation("CampusPrincipal", fields: [principalUserId], references: [id], onDelete: SetNull)
+  administrator         User?                  @relation("CampusAdministrator", fields: [administratorUserId], references: [id], onDelete: SetNull)
+  userRoles             UserRole[]
+  defaultForUsers       User[]                 @relation("UserDefaultCampus")
+  classes               SchoolClass[]
+  sections              Section[]
+  holidays              Holiday[]
+  shifts                Shift[]
+  periodDefinitions     PeriodDefinition[]
+  rooms                 Room[]
+  students              Student[]
+  enrollments           Enrollment[]
+  classSubjects         ClassSubject[]
+  teachingAssignments   TeachingAssignment[]
+  admissionEnquiries    AdmissionEnquiry[]
+  admissionApplications AdmissionApplication[]
+  studentAttendance     StudentAttendance[]
+  attendanceCorrections AttendanceCorrection[]
 
   @@unique([organizationId, code])
   @@index([organizationId, status])
@@ -206,17 +225,25 @@ model User {
   updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt         DateTime?  @map("deleted_at") @db.Timestamptz(3)
 
-  organization       Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  defaultCampus      Campus?       @relation("UserDefaultCampus", fields: [defaultCampusId], references: [id], onDelete: SetNull)
-  sessions           Session[]
-  tokens             UserToken[]
-  roles              UserRole[]    @relation("UserRoleUser")
-  grantedRoles       UserRole[]    @relation("UserRoleGrantedBy")
-  revokedRoles       UserRole[]    @relation("UserRoleRevokedBy")
-  principalOf        Campus[]      @relation("CampusPrincipal")
-  administratorOf    Campus[]      @relation("CampusAdministrator")
-  loginAttempts      LoginAttempt[]
-  auditLogs          AuditLog[]
+  organization         Organization?          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  defaultCampus        Campus?                @relation("UserDefaultCampus", fields: [defaultCampusId], references: [id], onDelete: SetNull)
+  sessions             Session[]
+  tokens               UserToken[]
+  roles                UserRole[]             @relation("UserRoleUser")
+  grantedRoles         UserRole[]             @relation("UserRoleGrantedBy")
+  revokedRoles         UserRole[]             @relation("UserRoleRevokedBy")
+  principalOf          Campus[]               @relation("CampusPrincipal")
+  administratorOf      Campus[]               @relation("CampusAdministrator")
+  loginAttempts        LoginAttempt[]
+  auditLogs            AuditLog[]
+  studentProfile       Student?               @relation("StudentUser")
+  teachingAssignments  TeachingAssignment[]   @relation("TeacherAssignments")
+  assignedEnquiries    AdmissionEnquiry[]     @relation("EnquiryAssignee")
+  reviewedApplications AdmissionApplication[] @relation("ApplicationReviewer")
+  markedAttendance     StudentAttendance[]    @relation("AttendanceMarkedBy")
+  requestedCorrections AttendanceCorrection[] @relation("CorrectionRequester")
+  reviewedCorrections  AttendanceCorrection[] @relation("CorrectionReviewer")
+  importJobs           ImportJob[]            @relation("ImportCreator")
 
   @@index([organizationId, status])
   @@map("users")
@@ -287,18 +314,20 @@ model Permission {
 }
 
 model Role {
-  id             String    @id @default(uuid(7)) @db.Uuid
+  id             String        @id @default(uuid(7)) @db.Uuid
   /// null = platform role (e.g. Super Admin).
-  organizationId String?   @map("organization_id") @db.Uuid
+  organizationId String?       @map("organization_id") @db.Uuid
   /// System role template key (e.g. "teacher"); null for custom roles.
-  systemKey      String?   @map("system_key") @db.VarChar(50)
-  name           String    @db.VarChar(80)
-  description    String?   @db.VarChar(300)
-  isSystem       Boolean   @default(false) @map("is_system")
-  defaultScope   RoleScope @default(CAMPUS) @map("default_scope")
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
-  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+  systemKey      String?       @map("system_key") @db.VarChar(50)
+  name           String        @db.VarChar(80)
+  description    String?       @db.VarChar(300)
+  isSystem       Boolean       @default(false) @map("is_system")
+  defaultScope   RoleScope     @default(CAMPUS) @map("default_scope")
+  /// Record-level restriction applied on top of campus scope.
+  dataScope      RoleDataScope @default(CAMPUS) @map("data_scope")
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt      DateTime?     @map("deleted_at") @db.Timestamptz(3)
 
   organization Organization?    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   permissions  RolePermission[]
@@ -394,8 +423,11 @@ model AcademicYear {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  sessions     AcademicSession[]
+  organization          Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  sessions              AcademicSession[]
+  enrollments           Enrollment[]
+  teachingAssignments   TeachingAssignment[]
+  admissionApplications AdmissionApplication[]
 
   @@unique([organizationId, code])
   @@map("academic_years")
@@ -435,9 +467,13 @@ model SchoolClass {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
-  sections     Section[]
+  organization          Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus                Campus                 @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  sections              Section[]
+  enrollments           Enrollment[]
+  classSubjects         ClassSubject[]
+  admissionEnquiries    AdmissionEnquiry[]
+  admissionApplications AdmissionApplication[]
 
   @@unique([campusId, code])
   @@index([organizationId, campusId])
@@ -458,11 +494,14 @@ model Section {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
-  schoolClass  SchoolClass  @relation(fields: [classId], references: [id], onDelete: Restrict)
-  room         Room?        @relation(fields: [roomId], references: [id], onDelete: Restrict)
-  shift        Shift?       @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  organization        Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus              Campus               @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  schoolClass         SchoolClass          @relation(fields: [classId], references: [id], onDelete: Restrict)
+  room                Room?                @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  shift               Shift?               @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  enrollments         Enrollment[]
+  teachingAssignments TeachingAssignment[]
+  attendance          StudentAttendance[]
 
   @@unique([classId, code])
   @@index([organizationId, campusId])
@@ -519,8 +558,10 @@ model Subject {
   createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  department   Department?  @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  organization        Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  department          Department?          @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  classSubjects       ClassSubject[]
+  teachingAssignments TeachingAssignment[]
 
   @@unique([organizationId, code])
   @@map("subjects")
@@ -584,9 +625,10 @@ model PeriodDefinition {
   createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
-  shift        Shift        @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus              @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  shift        Shift               @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  attendance   StudentAttendance[]
 
   @@index([shiftId, sortOrder])
   @@map("period_definitions")
@@ -664,10 +706,429 @@ model Lookup {
   createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  rooms        Room[]
+  organization           Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  rooms                  Room[]
+  studentsInCategory     Student[]              @relation("StudentAdmissionCategory")
+  applicationsInCategory AdmissionApplication[] @relation("ApplicationAdmissionCategory")
 
   @@unique([organizationId, type, code])
   @@index([organizationId, type, isActive])
   @@map("lookups")
+}
+
+// ═══════════════════════ Phase B — students & academics ═══════════════════════
+
+enum RoleDataScope {
+  /// Every record of the campuses the role applies to.
+  CAMPUS
+  /// Only sections the user is assigned to teach (teachers).
+  ASSIGNED_SECTIONS
+  /// Only the user's own records (students).
+  OWN_RECORDS
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum StudentStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  TRANSFERRED_OUT
+  WITHDRAWN
+  GRADUATED
+}
+
+enum GuardianRelationship {
+  FATHER
+  MOTHER
+  GUARDIAN
+  GRANDPARENT
+  SIBLING
+  UNCLE
+  AUNT
+  OTHER
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  PROMOTED
+  REPEATED
+  TRANSFERRED
+  WITHDRAWN
+  COMPLETED
+}
+
+enum EnquiryStatus {
+  NEW
+  CONTACTED
+  FOLLOW_UP
+  CONVERTED
+  CLOSED
+}
+
+enum ApplicationStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  WAITLISTED
+  REJECTED
+  ADMITTED
+  WITHDRAWN
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  HALF_DAY
+  LEAVE
+  EXCUSED
+}
+
+enum CorrectionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ImportStatus {
+  COMPLETED
+  FAILED
+}
+
+/// Atomic per-organization counters (admission numbers, application numbers).
+model Sequence {
+  organizationId String @map("organization_id") @db.Uuid
+  key            String @db.VarChar(40)
+  value          Int    @default(0)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@id([organizationId, key])
+  @@map("sequences")
+}
+
+model Guardian {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  firstName      String    @map("first_name") @db.VarChar(80)
+  lastName       String    @map("last_name") @db.VarChar(80)
+  email          String?   @db.VarChar(254)
+  phone          String    @db.VarChar(30)
+  alternatePhone String?   @map("alternate_phone") @db.VarChar(30)
+  nationalId     String?   @map("national_id") @db.VarChar(40)
+  occupation     String?   @db.VarChar(100)
+  address        Json      @default("{}")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  students     StudentGuardian[]
+
+  @@index([organizationId, phone])
+  @@index([organizationId, lastName, firstName])
+  @@map("guardians")
+}
+
+model Student {
+  id                  String        @id @default(uuid(7)) @db.Uuid
+  organizationId      String        @map("organization_id") @db.Uuid
+  /// Current campus; placement history lives in enrollments.
+  campusId            String        @map("campus_id") @db.Uuid
+  admissionNumber     String        @map("admission_number") @db.VarChar(30)
+  firstName           String        @map("first_name") @db.VarChar(80)
+  lastName            String        @map("last_name") @db.VarChar(80)
+  gender              Gender
+  dateOfBirth         DateTime      @map("date_of_birth") @db.Date
+  nationalId          String?       @map("national_id") @db.VarChar(40)
+  nationality         String?       @db.VarChar(60)
+  religion            String?       @db.VarChar(60)
+  email               String?       @db.VarChar(254)
+  phone               String?       @db.VarChar(30)
+  photoUrl            String?       @map("photo_url") @db.VarChar(500)
+  address             Json          @default("{}")
+  status              StudentStatus @default(ACTIVE)
+  admissionDate       DateTime      @map("admission_date") @db.Date
+  admissionCategoryId String?       @map("admission_category_id") @db.Uuid
+  previousSchool      Json?         @map("previous_school")
+  /// Optional login account for student self-service.
+  userId              String?       @unique @map("user_id") @db.Uuid
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt           DateTime?     @map("deleted_at") @db.Timestamptz(3)
+
+  organization      Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus            Campus                @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  admissionCategory Lookup?               @relation("StudentAdmissionCategory", fields: [admissionCategoryId], references: [id], onDelete: Restrict)
+  user              User?                 @relation("StudentUser", fields: [userId], references: [id], onDelete: SetNull)
+  guardians         StudentGuardian[]
+  medical           StudentMedical?
+  enrollments       Enrollment[]
+  attendance        StudentAttendance[]
+  application       AdmissionApplication?
+
+  @@unique([organizationId, admissionNumber])
+  @@index([organizationId, campusId, status])
+  @@index([organizationId, lastName, firstName])
+  @@map("students")
+}
+
+model StudentGuardian {
+  studentId             String               @map("student_id") @db.Uuid
+  guardianId            String               @map("guardian_id") @db.Uuid
+  relationship          GuardianRelationship
+  isPrimary             Boolean              @default(false) @map("is_primary")
+  isEmergencyContact    Boolean              @default(true) @map("is_emergency_contact")
+  canPickUp             Boolean              @default(true) @map("can_pick_up")
+  receivesCommunication Boolean              @default(true) @map("receives_communication")
+
+  student  Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  guardian Guardian @relation(fields: [guardianId], references: [id], onDelete: Restrict)
+
+  @@id([studentId, guardianId])
+  @@index([guardianId])
+  @@map("student_guardians")
+}
+
+/// Restricted: readable only with `student_medical:view`.
+model StudentMedical {
+  studentId   String   @id @map("student_id") @db.Uuid
+  bloodGroup  String?  @map("blood_group") @db.VarChar(5)
+  allergies   String?  @db.VarChar(500)
+  conditions  String?  @db.VarChar(500)
+  medications String?  @db.VarChar(500)
+  doctorName  String?  @map("doctor_name") @db.VarChar(120)
+  doctorPhone String?  @map("doctor_phone") @db.VarChar(30)
+  notes       String?  @db.VarChar(1000)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@map("student_medical")
+}
+
+/// One row per placement. Promotions, transfers and withdrawals close the current row and
+/// (where relevant) open a new one — history is never overwritten.
+model Enrollment {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  campusId       String           @map("campus_id") @db.Uuid
+  studentId      String           @map("student_id") @db.Uuid
+  academicYearId String           @map("academic_year_id") @db.Uuid
+  classId        String           @map("class_id") @db.Uuid
+  sectionId      String           @map("section_id") @db.Uuid
+  rollNumber     Int?             @map("roll_number")
+  status         EnrollmentStatus @default(ACTIVE)
+  startDate      DateTime         @map("start_date") @db.Date
+  endDate        DateTime?        @map("end_date") @db.Date
+  endReason      String?          @map("end_reason") @db.VarChar(300)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus              @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  student      Student             @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  academicYear AcademicYear        @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  schoolClass  SchoolClass         @relation(fields: [classId], references: [id], onDelete: Restrict)
+  section      Section             @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  attendance   StudentAttendance[]
+
+  @@index([sectionId, status])
+  @@index([studentId, academicYearId])
+  @@index([organizationId, campusId, academicYearId])
+  @@map("enrollments")
+}
+
+/// Class-subject mapping (curriculum); also the input for timetable generation.
+model ClassSubject {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  campusId       String   @map("campus_id") @db.Uuid
+  classId        String   @map("class_id") @db.Uuid
+  subjectId      String   @map("subject_id") @db.Uuid
+  periodsPerWeek Int      @default(5) @map("periods_per_week")
+  isOptional     Boolean  @default(false) @map("is_optional")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  schoolClass  SchoolClass  @relation(fields: [classId], references: [id], onDelete: Cascade)
+  subject      Subject      @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+
+  @@unique([classId, subjectId])
+  @@map("class_subjects")
+}
+
+/// A teacher (user) assigned to a section, optionally for one subject. `isClassTeacher`
+/// marks the section's class teacher. Drives the ASSIGNED_SECTIONS data scope.
+model TeachingAssignment {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  campusId       String   @map("campus_id") @db.Uuid
+  academicYearId String   @map("academic_year_id") @db.Uuid
+  sectionId      String   @map("section_id") @db.Uuid
+  subjectId      String?  @map("subject_id") @db.Uuid
+  teacherId      String   @map("teacher_id") @db.Uuid
+  isClassTeacher Boolean  @default(false) @map("is_class_teacher")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  section      Section      @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  subject      Subject?     @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  teacher      User         @relation("TeacherAssignments", fields: [teacherId], references: [id], onDelete: Restrict)
+
+  @@index([teacherId, academicYearId])
+  @@index([sectionId])
+  @@map("teaching_assignments")
+}
+
+model AdmissionEnquiry {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  campusId       String        @map("campus_id") @db.Uuid
+  classId        String?       @map("class_id") @db.Uuid
+  studentName    String        @map("student_name") @db.VarChar(160)
+  guardianName   String        @map("guardian_name") @db.VarChar(160)
+  phone          String        @db.VarChar(30)
+  email          String?       @db.VarChar(254)
+  source         String?       @db.VarChar(60)
+  status         EnquiryStatus @default(NEW)
+  followUpDate   DateTime?     @map("follow_up_date") @db.Date
+  notes          String?       @db.VarChar(1000)
+  assignedToId   String?       @map("assigned_to_id") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus                 @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  schoolClass  SchoolClass?           @relation(fields: [classId], references: [id], onDelete: Restrict)
+  assignedTo   User?                  @relation("EnquiryAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  applications AdmissionApplication[]
+
+  @@index([organizationId, campusId, status])
+  @@map("admission_enquiries")
+}
+
+model AdmissionApplication {
+  id                  String            @id @default(uuid(7)) @db.Uuid
+  organizationId      String            @map("organization_id") @db.Uuid
+  campusId            String            @map("campus_id") @db.Uuid
+  academicYearId      String            @map("academic_year_id") @db.Uuid
+  classId             String            @map("class_id") @db.Uuid
+  enquiryId           String?           @map("enquiry_id") @db.Uuid
+  applicationNumber   String            @map("application_number") @db.VarChar(30)
+  status              ApplicationStatus @default(SUBMITTED)
+  firstName           String            @map("first_name") @db.VarChar(80)
+  lastName            String            @map("last_name") @db.VarChar(80)
+  gender              Gender
+  dateOfBirth         DateTime          @map("date_of_birth") @db.Date
+  admissionCategoryId String?           @map("admission_category_id") @db.Uuid
+  previousSchool      Json?             @map("previous_school")
+  address             Json              @default("{}")
+  guardian            Json
+  notes               String?           @db.VarChar(1000)
+  decisionReason      String?           @map("decision_reason") @db.VarChar(500)
+  reviewedById        String?           @map("reviewed_by_id") @db.Uuid
+  reviewedAt          DateTime?         @map("reviewed_at") @db.Timestamptz(3)
+  studentId           String?           @unique @map("student_id") @db.Uuid
+  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization      Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus            Campus            @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  academicYear      AcademicYear      @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  schoolClass       SchoolClass       @relation(fields: [classId], references: [id], onDelete: Restrict)
+  enquiry           AdmissionEnquiry? @relation(fields: [enquiryId], references: [id], onDelete: SetNull)
+  admissionCategory Lookup?           @relation("ApplicationAdmissionCategory", fields: [admissionCategoryId], references: [id], onDelete: Restrict)
+  reviewedBy        User?             @relation("ApplicationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  student           Student?          @relation(fields: [studentId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, applicationNumber])
+  @@index([organizationId, campusId, status])
+  @@map("admission_applications")
+}
+
+/// Daily (periodId NULL) or period-wise attendance. Partial unique indexes prevent duplicates.
+model StudentAttendance {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  campusId       String           @map("campus_id") @db.Uuid
+  sectionId      String           @map("section_id") @db.Uuid
+  studentId      String           @map("student_id") @db.Uuid
+  enrollmentId   String           @map("enrollment_id") @db.Uuid
+  date           DateTime         @db.Date
+  periodId       String?          @map("period_id") @db.Uuid
+  status         AttendanceStatus
+  remarks        String?          @db.VarChar(300)
+  markedById     String           @map("marked_by_id") @db.Uuid
+  markedAt       DateTime         @default(now()) @map("marked_at") @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus                 @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  section      Section                @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  student      Student                @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  enrollment   Enrollment             @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  period       PeriodDefinition?      @relation(fields: [periodId], references: [id], onDelete: Restrict)
+  markedBy     User                   @relation("AttendanceMarkedBy", fields: [markedById], references: [id], onDelete: Restrict)
+  corrections  AttendanceCorrection[]
+
+  @@index([sectionId, date])
+  @@index([studentId, date])
+  @@index([organizationId, campusId, date])
+  @@map("student_attendance")
+}
+
+model AttendanceCorrection {
+  id              String           @id @default(uuid(7)) @db.Uuid
+  organizationId  String           @map("organization_id") @db.Uuid
+  campusId        String           @map("campus_id") @db.Uuid
+  attendanceId    String           @map("attendance_id") @db.Uuid
+  currentStatus   AttendanceStatus @map("current_status")
+  requestedStatus AttendanceStatus @map("requested_status")
+  reason          String           @db.VarChar(500)
+  status          CorrectionStatus @default(PENDING)
+  requestedById   String           @map("requested_by_id") @db.Uuid
+  reviewedById    String?          @map("reviewed_by_id") @db.Uuid
+  reviewedAt      DateTime?        @map("reviewed_at") @db.Timestamptz(3)
+  reviewNote      String?          @map("review_note") @db.VarChar(500)
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus            @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  attendance   StudentAttendance @relation(fields: [attendanceId], references: [id], onDelete: Restrict)
+  requestedBy  User              @relation("CorrectionRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  reviewedBy   User?             @relation("CorrectionReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, campusId, status])
+  @@map("attendance_corrections")
+}
+
+/// History of bulk imports (rows with errors are kept for the error report).
+model ImportJob {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  campusId       String?      @map("campus_id") @db.Uuid
+  type           String       @db.VarChar(40)
+  fileName       String       @map("file_name") @db.VarChar(255)
+  totalRows      Int          @map("total_rows")
+  importedRows   Int          @map("imported_rows")
+  failedRows     Int          @map("failed_rows")
+  status         ImportStatus
+  errors         Json         @default("[]")
+  createdById    String       @map("created_by_id") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy    User         @relation("ImportCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@map("import_jobs")
 }

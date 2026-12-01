@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ROLE_SCOPES, isPermissionKey, type PermissionKey } from '@school/shared';
+import { ROLE_DATA_SCOPES, ROLE_SCOPES, isPermissionKey, type PermissionKey } from '@school/shared';
 import { optionalText, requiredText } from './common.js';
 
 export const permissionKeySchema = z
@@ -15,6 +15,7 @@ export const createRoleSchema = z.object({
   name: requiredText('Role name', 80),
   description: optionalText(300),
   defaultScope: z.enum(ROLE_SCOPES).default('CAMPUS'),
+  dataScope: z.enum(ROLE_DATA_SCOPES).default('CAMPUS'),
   permissions: permissionListSchema,
 });
 export type CreateRoleInput = z.infer<typeof createRoleSchema>;
@@ -23,6 +24,7 @@ export const updateRoleSchema = z.object({
   name: requiredText('Role name', 80).optional(),
   description: optionalText(300).optional(),
   defaultScope: z.enum(ROLE_SCOPES).optional(),
+  dataScope: z.enum(ROLE_DATA_SCOPES).optional(),
   permissions: permissionListSchema.optional(),
 });
 export type UpdateRoleInput = z.infer<typeof updateRoleSchema>;
