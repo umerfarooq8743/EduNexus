@@ -2,7 +2,7 @@
  * Seed entry point.
  *
  *   node dist/database/seed/run.js dev    # catalog + super admin + demo organization
- *   node dist/database/seed/run.js demo   # same as dev (Phase A); later phases add history
+ *   node dist/database/seed/run.js demo   # same as dev; includes students, attendance and admissions
  *
  * Seeding is additive and idempotent; it never deletes data and refuses to run in production.
  */
@@ -16,6 +16,7 @@ import {
   syncSystemRolePermissions,
 } from '../../modules/organizations/provisioning.js';
 import { DEMO_USERS, demoEmail, seedDemoOrganization } from './demo-organization.js';
+import { seedDemoStudents } from './demo-students.js';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 
@@ -65,7 +66,9 @@ try {
     });
   }
 
-  const { created } = await seedDemoOrganization(prisma, password);
+  const { created, organizationId } = await seedDemoOrganization(prisma, password);
+  const studentSeed = await seedDemoStudents(prisma, organizationId);
+  if (studentSeed.created) console.info(`Seeded ${studentSeed.students} demo students with attendance history.`);
 
   console.info(
     `Seed (${mode}) complete. Demo organization ${created ? 'created' : 'already present'}.`,

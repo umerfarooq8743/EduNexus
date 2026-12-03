@@ -16,6 +16,7 @@ const grant = (campusId: string | null, ...permissions: PermissionKey[]): Grant 
   roleName: 'R',
   campusId,
   permissions: new Set(permissions),
+  dataScope: 'CAMPUS',
 });
 const ctx = (grants: Grant[], isPlatformAdmin = false) =>
   new AccessContext({

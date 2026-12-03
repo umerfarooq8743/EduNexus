@@ -6,6 +6,10 @@ import { AllExceptionsFilter } from './common/http-exception.filter.js';
 import { PrismaService } from './database/prisma.service.js';
 import { AcademicsController } from './modules/academics/academics.controller.js';
 import { AcademicsService } from './modules/academics/academics.service.js';
+import { AdmissionsController } from './modules/admissions/admissions.controller.js';
+import { AdmissionsService } from './modules/admissions/admissions.service.js';
+import { AttendanceController } from './modules/attendance/attendance.controller.js';
+import { AttendanceService } from './modules/attendance/attendance.service.js';
 import { AccessGuard } from './modules/access/access.guard.js';
 import { AccessService } from './modules/access/access.service.js';
 import { RecordScopeService } from './modules/access/record-scope.js';
@@ -74,6 +78,8 @@ class CoreModule {}
     AcademicsController,
     StudentsController,
     GuardiansController,
+    AdmissionsController,
+    AttendanceController,
     ...MASTER_DATA_DEFINITIONS.map(createCrudController),
   ],
   providers: [
@@ -89,6 +95,8 @@ class CoreModule {}
     StudentsService,
     GuardiansService,
     StudentImportService,
+    AdmissionsService,
+    AttendanceService,
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: AccessGuard },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
