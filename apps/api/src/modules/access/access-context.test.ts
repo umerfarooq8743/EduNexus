@@ -153,3 +153,46 @@ describe('AccessContext', () => {
     expect(access.effectivePermissions()).toEqual(['campuses:view', 'roles:view', 'users:view']);
   });
 });
+
+describe('record-level data scope', () => {
+  const scoped = (campusId: string | null, dataScope: Grant['dataScope'], ...permissions: PermissionKey[]): Grant => ({
+    ...grant(campusId, ...permissions),
+    dataScope,
+  });
+
+  it('limits teachers to assigned sections at their campus', () => {
+    const access = ctx([scoped(A, 'ASSIGNED_SECTIONS', 'students:view')]);
+    expect(access.resolveScope('students:view', undefined)).toEqual({
+      organizationId: ORG,
+      campusIds: [A],
+      organizationWide: false,
+      limits: { [A]: 'ASSIGNED_SECTIONS' },
+    });
+  });
+
+  it('lets the broadest role win at a campus', () => {
+    const access = ctx([
+      scoped(A, 'OWN_RECORDS', 'students:view'),
+      scoped(A, 'ASSIGNED_SECTIONS', 'students:view'),
+      scoped(B, 'ASSIGNED_SECTIONS', 'students:view'),
+      scoped(B, 'CAMPUS', 'students:view'),
+    ]);
+    expect(access.recordLimits('students:view', [A, B])).toEqual({ [A]: 'ASSIGNED_SECTIONS' });
+  });
+
+  it('applies organization-wide limited grants to every campus', () => {
+    const access = ctx([scoped(null, 'OWN_RECORDS', 'student_attendance:view')]);
+    expect(access.recordLimits('student_attendance:view', [A, C])).toEqual({ [A]: 'OWN_RECORDS', [C]: 'OWN_RECORDS' });
+  });
+
+  it('ignores limited grants that do not carry the permission', () => {
+    const access = ctx([scoped(A, 'ASSIGNED_SECTIONS', 'marks:view'), grant(A, 'students:view')]);
+    expect(access.recordLimits('students:view', [A])).toEqual({});
+    expect(access.resolveScope('students:view', A)?.limits).toBeUndefined();
+  });
+
+  it('never limits platform administrators', () => {
+    const access = ctx([scoped(A, 'OWN_RECORDS', 'students:view')], { isPlatformAdmin: true });
+    expect(access.recordLimits('students:view', [A, B])).toEqual({});
+  });
+});

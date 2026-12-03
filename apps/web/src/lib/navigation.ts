@@ -18,6 +18,11 @@ import {
   CalendarDays,
   ListChecks,
   Network,
+  UserRoundPlus,
+  Contact,
+  CalendarCheck,
+  School,
+  TrendingUp,
 } from 'lucide-react';
 import type { PermissionKey } from '@school/shared';
 
@@ -48,6 +53,46 @@ export const NAV_SECTIONS: NavSection[] = [
         href: '/dashboard',
         icon: LayoutDashboard,
         keywords: ['home', 'overview'],
+      },
+    ],
+  },
+  {
+    title: 'Students',
+    items: [
+      {
+        title: 'Students',
+        href: '/students',
+        icon: Contact,
+        permission: 'students:view',
+        keywords: ['learners', 'pupils', 'profiles', 'guardians', 'parents'],
+      },
+      {
+        title: 'Admissions',
+        href: '/admissions',
+        icon: UserRoundPlus,
+        permission: 'admissions:view',
+        keywords: ['enquiries', 'applications', 'enrol', 'register'],
+      },
+      {
+        title: 'Attendance',
+        href: '/attendance',
+        icon: CalendarCheck,
+        permission: 'student_attendance:view',
+        keywords: ['present', 'absent', 'register', 'roll call', 'defaulters'],
+      },
+      {
+        title: 'Academics',
+        href: '/academics',
+        icon: School,
+        permission: 'academics:view',
+        keywords: ['curriculum', 'class subjects', 'teachers', 'class teacher'],
+      },
+      {
+        title: 'Promotions',
+        href: '/students/promotions',
+        icon: TrendingUp,
+        permission: 'promotions:create',
+        keywords: ['promote', 'year end', 'next class', 'repeat'],
       },
     ],
   },

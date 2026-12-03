@@ -26,6 +26,8 @@ const requiredPhone = z
   .regex(/^\+?[0-9 ()-]{6,20}$/, 'Enter a valid phone number');
 
 const today = () => new Date().toISOString().slice(0, 10);
+/** Latest calendar date anywhere on Earth (UTC+14); the API re-checks against the school's timezone. */
+const latestToday = () => new Date(Date.now() + 14 * 3_600_000).toISOString().slice(0, 10);
 
 export const previousSchoolSchema = z
   .object({
@@ -244,7 +246,7 @@ export type ApplicationListQuery = z.infer<typeof applicationListQuerySchema>;
 
 // ── Attendance ───────────────────────────────────────────────────────────────
 export const markAttendanceSchema = z.object({
-  date: dateSchema.refine((d) => d <= today(), 'Attendance cannot be marked for a future date'),
+  date: dateSchema.refine((d) => d <= latestToday(), 'Attendance cannot be marked for a future date'),
   records: z
     .array(
       z.object({
