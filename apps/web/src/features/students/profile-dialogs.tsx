@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { useForm, type UseFormRegister } from 'react-hook-form';
+import { useForm, type FieldValues, type UseFormRegister, type UseFormSetError } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { z } from 'zod';
 import { useQueryClient } from '@tanstack/react-query';
@@ -46,14 +46,14 @@ function useRefresh(id: string) {
 }
 
 /** Shared submit wrapper: server field errors map onto the form, others show as a banner. */
-function useSubmit<T extends object>(
-  form: { setError: Parameters<typeof applyServerErrors>[0]['setError'] },
-  action: (values: T) => Promise<unknown>,
+function useSubmit<TFields extends FieldValues, TOut>(
+  form: { setError: UseFormSetError<TFields> },
+  action: (values: TOut) => Promise<unknown>,
   onDone: () => void,
   success: string,
 ) {
   const [error, setError] = useState<string>();
-  const submit = async (values: T) => {
+  const submit = async (values: TOut) => {
     setError(undefined);
     try {
       await action(values);
@@ -83,9 +83,9 @@ export function EditStudentDialog({ student, open, onOpenChange }: DialogProps) 
       address: { line1: null, line2: null, city: null, state: null, postalCode: null, country: null, ...student.address },
     },
   });
-  const { error, submit } = useSubmit<UpdateStudentInput>(
+  const { error, submit } = useSubmit(
     form,
-    (v) => api.patch(`/students/${student.id}`, v),
+    (v: UpdateStudentInput) => api.patch(`/students/${student.id}`, v),
     () => {
       void refresh();
       onOpenChange(false);
@@ -161,9 +161,9 @@ export function TransferDialog({ student, open, onOpenChange }: DialogProps) {
     resolver: zodResolver(transferStudentSchema),
     defaultValues: { toSectionId: '', effectiveDate: localToday(), reason: '' },
   });
-  const { error, submit } = useSubmit<TransferStudentInput>(
+  const { error, submit } = useSubmit(
     form,
-    (v) => api.post(`/students/${student.id}/transfer`, v),
+    (v: TransferStudentInput) => api.post(`/students/${student.id}/transfer`, v),
     () => {
       void refresh();
       form.reset();
@@ -228,9 +228,9 @@ export function WithdrawDialog({ student, open, onOpenChange }: DialogProps) {
     resolver: zodResolver(withdrawStudentSchema),
     defaultValues: { effectiveDate: localToday(), reason: '', status: 'WITHDRAWN' },
   });
-  const { error, submit } = useSubmit<WithdrawStudentInput>(
+  const { error, submit } = useSubmit(
     form,
-    (v) => api.post(`/students/${student.id}/withdraw`, v),
+    (v: WithdrawStudentInput) => api.post(`/students/${student.id}/withdraw`, v),
     () => {
       void refresh();
       onOpenChange(false);
@@ -286,9 +286,9 @@ export function StatusDialog({ student, open, onOpenChange }: DialogProps) {
     resolver: zodResolver(setStudentStatusSchema),
     defaultValues: { status: student.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE', reason: '' },
   });
-  const { error, submit } = useSubmit<SetStudentStatusInput>(
+  const { error, submit } = useSubmit(
     form,
-    (v) => api.post(`/students/${student.id}/status`, v),
+    (v: SetStudentStatusInput) => api.post(`/students/${student.id}/status`, v),
     () => {
       void refresh();
       onOpenChange(false);
@@ -337,9 +337,9 @@ export function AddGuardianDialog({ student, open, onOpenChange }: DialogProps) 
     resolver: zodResolver(addStudentGuardianSchema),
     defaultValues: { relationship: 'MOTHER', isPrimary: false, isEmergencyContact: true, canPickUp: true, receivesCommunication: true, guardian: emptyGuardian },
   });
-  const { error, submit } = useSubmit<AddStudentGuardianInput>(
+  const { error, submit } = useSubmit(
     form,
-    (v) => api.post(`/students/${student.id}/guardians`, v),
+    (v: AddStudentGuardianInput) => api.post(`/students/${student.id}/guardians`, v),
     () => {
       void refresh();
       form.reset();
@@ -392,9 +392,9 @@ export function MedicalDialog({ student, medical, open, onOpenChange }: DialogPr
       notes: medical?.notes ?? null,
     },
   });
-  const { error, submit } = useSubmit<StudentMedicalInput>(
+  const { error, submit } = useSubmit(
     form,
-    (v) => api.put(`/students/${student.id}/medical`, v),
+    (v: StudentMedicalInput) => api.put(`/students/${student.id}/medical`, v),
     () => {
       void refresh();
       onOpenChange(false);

@@ -11,12 +11,13 @@ import { fullCampusIds, type Viewer } from '../access/record-scope.js';
 import { AuditService } from '../audit/audit.service.js';
 import { StudentsService } from './students.service.js';
 
-export interface ImportRowError {
+// A type alias (not an interface) so it is assignable to Prisma JSON input.
+export type ImportRowError = {
   /** 1-based data row number (header excluded). */
   row: number;
   field: string | null;
   message: string;
-}
+};
 
 const norm = (v: string) => v.trim().toLowerCase();
 
@@ -72,7 +73,7 @@ export class StudentImportService {
     input.rows.forEach((raw, index) => {
       const rowNo = index + 1;
       const parsed = studentImportRowSchema.safeParse(
-        Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, typeof v === 'string' ? v : v == null ? undefined : String(v)])),
+        Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, typeof v === 'string' ? v : typeof v === 'number' || typeof v === 'boolean' ? String(v) : undefined])),
       );
       if (!parsed.success) {
         for (const issue of formatZodIssues(parsed.error)) {
@@ -139,7 +140,7 @@ export class StudentImportService {
           importedRows: 0,
           failedRows,
           status: 'FAILED',
-          errors: summary.errors as object[],
+          errors: summary.errors,
           createdById: viewer.userId,
         },
         select: { id: true },

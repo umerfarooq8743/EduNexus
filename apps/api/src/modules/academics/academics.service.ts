@@ -103,6 +103,15 @@ export class AcademicsService {
     });
   }
 
+  /** Active subjects of the organization, for curriculum and assignment pickers. */
+  async subjects(scope: DataScope) {
+    return this.prisma.subject.findMany({
+      where: { organizationId: scope.organizationId, isActive: true },
+      select: { id: true, name: true, code: true, type: true, color: true },
+      orderBy: { name: 'asc' },
+    });
+  }
+
   // ── Class subjects (curriculum) ────────────────────────────────────────────
 
   async listClassSubjects(scope: DataScope, classId?: string) {
