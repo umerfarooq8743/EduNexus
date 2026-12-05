@@ -16,7 +16,6 @@ import type {
   UpdateApplicationInput,
   UpdateEnquiryInput,
 } from '@school/validation';
-import { z } from 'zod';
 import { applicationGuardianSchema } from '@school/validation';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService, type Tx } from '../../database/prisma.service.js';
@@ -88,8 +87,6 @@ const DECISION_PERMISSION: Record<Exclude<ApplicationStatus, 'SUBMITTED' | 'ADMI
 };
 
 const EDITABLE: ApplicationStatus[] = ['SUBMITTED', 'UNDER_REVIEW', 'WAITLISTED'];
-
-type ApplicationGuardian = z.infer<typeof applicationGuardianSchema>;
 
 @Injectable()
 export class AdmissionsService {
@@ -431,7 +428,7 @@ export class AdmissionsService {
     const app = await this.getApplication(scope, id);
     this.assertCampus(scope, app.campusId);
     if (app.status !== 'APPROVED') throw new BadRequestException('Only approved applications can be admitted.');
-    const guardian = applicationGuardianSchema.parse(app.guardian) as ApplicationGuardian;
+    const guardian = applicationGuardianSchema.parse(app.guardian);
     return this.prisma.$transaction(async (tx) => {
       const section = await tx.section.findFirst({
         where: { id: input.sectionId, organizationId: scope.organizationId, campusId: app.campusId, isActive: true },

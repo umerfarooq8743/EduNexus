@@ -35,6 +35,12 @@ export class AcademicsController {
     return this.academics.teachers(scope);
   }
 
+  @Get('subjects')
+  @RequirePermission('academics:view')
+  subjects(@Scope() scope: DataScope) {
+    return this.academics.subjects(scope);
+  }
+
   @Get('class-subjects')
   @RequirePermission('academics:view')
   classSubjects(@Scope() scope: DataScope, @Query('classId') classId?: string) {

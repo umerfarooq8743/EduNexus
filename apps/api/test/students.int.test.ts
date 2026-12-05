@@ -115,6 +115,13 @@ describe('academics', () => {
     const adminOpts = await admin.get('/academics/options');
     expect(adminOpts.body.sections.map((s: { id: string }) => s.id).sort()).toEqual([ids.a1, ids.a2, ids.g2a].sort());
   });
+
+  it('lists active subjects of the organization for pickers', async () => {
+    const res = await teacher.get('/academics/subjects');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([expect.objectContaining({ id: ids.subject, name: 'Mathematics', code: 'MATH' })]);
+    expect((await receptionist.get('/academics/subjects')).status).toBe(403);
+  });
 });
 
 let s1: string; // in A1
