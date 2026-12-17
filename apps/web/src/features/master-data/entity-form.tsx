@@ -26,7 +26,7 @@ import {
 import { cn } from '@school/ui/lib/utils';
 import { api, type Paginated } from '@/lib/api';
 import { useSession } from '@/lib/session';
-import { applyServerErrors, Field, FormError } from '@/components/form';
+import { applyServerErrors, Field, FormError, numberOrNull } from '@/components/form';
 import type { EntityConfig, FieldSpec, Row } from './config';
 
 function errorOf(form: UseFormReturn<FieldValues>, name: string): string | undefined {
@@ -125,7 +125,7 @@ function BandsEditor({ form }: { form: UseFormReturn<FieldValues> }) {
             type="number"
             step="0.01"
             {...form.register(`bands.${i}.gradePoint`, {
-              setValueAs: (v: string) => (v === '' ? null : Number(v)),
+              setValueAs: numberOrNull,
             })}
           />
           <Input aria-label="Remark" {...form.register(`bands.${i}.remark`)} />
@@ -271,7 +271,7 @@ function FieldControl({ field, form }: { field: FieldSpec; form: UseFormReturn<F
                 max={field.max}
                 step={field.step ?? 1}
                 {...form.register(field.name, {
-                  setValueAs: (v: string) => (v === '' || v === null ? null : Number(v)),
+                  setValueAs: numberOrNull,
                 })}
               />
             );

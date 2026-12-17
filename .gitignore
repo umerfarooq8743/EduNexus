@@ -15,3 +15,7 @@ playwright-report/
 apps/api/src/generated/
 next-env.d.ts
 *.log
+
+# Python (timetable solver)
+.venv/
+__pycache__/

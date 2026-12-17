@@ -23,10 +23,15 @@ const COLLAPSE_KEY = 'erp_sidebar_collapsed';
 function SidebarNav({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
   const pathname = usePathname();
   const { canAny } = useSession();
+  // Highlight only the most specific match, so /fees/vouchers doesn't also light up /fees.
+  const activeHref = NAV_SECTIONS.flatMap((s) => s.items)
+    .map((i) => i.href)
+    .filter((href) => pathname === href || pathname.startsWith(`${href}/`))
+    .sort((a, b) => b.length - a.length)[0];
   return (
-    <nav aria-label="Main navigation" className="flex-1 space-y-6 overflow-y-auto px-3 py-4">
+    <nav aria-label="Main navigation" className="min-h-0 flex-1 space-y-6 overflow-y-auto px-3 py-4">
       {NAV_SECTIONS.map((section) => {
-        const items = section.items.filter((i) => !i.permission || canAny(i.permission));
+        const items = section.items.filter((i) => (!i.permission || canAny(i.permission)) && (!i.anyOf || i.anyOf.some((k) => canAny(k))));
         if (!items.length) return null;
         return (
           <div key={section.title} className="space-y-1">
@@ -36,7 +41,7 @@ function SidebarNav({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?
               </p>
             )}
             {items.map((item) => {
-              const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+              const active = item.href === activeHref;
               return (
                 <Link
                   key={item.href}
@@ -141,7 +146,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <motion.aside
         animate={{ width: collapsed ? 72 : 260 }}
         transition={{ type: 'spring', stiffness: 400, damping: 40 }}
-        className="sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-sidebar-border bg-sidebar lg:flex"
+        className="sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-sidebar-border bg-sidebar lg:flex print:hidden"
       >
         <Brand collapsed={collapsed} />
         <SidebarNav collapsed={collapsed} />
@@ -166,7 +171,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
         <SheetContent
           side="left"
-          className="w-[280px] gap-0 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground sm:max-w-[280px]"
+          className="w-[280px] gap-0 overflow-hidden border-sidebar-border bg-sidebar p-0 text-sidebar-foreground sm:max-w-[280px]"
         >
           <SheetTitle className="sr-only">Navigation</SheetTitle>
           <Brand collapsed={false} />
@@ -175,7 +180,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </Sheet>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b bg-background/80 px-4 backdrop-blur-xl sm:px-6">
+        <header className="sticky top-0 z-30 flex h-16 print:hidden items-center gap-3 border-b bg-background/80 px-4 backdrop-blur-xl sm:px-6">
           <Button
             variant="ghost"
             size="icon-sm"
@@ -201,7 +206,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <UserMenu />
           </div>
         </header>
-        <main id="main" className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 sm:px-6 lg:px-8">
+        <main id="main" className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 sm:px-6 lg:px-8 print:max-w-none print:p-0">
           <Breadcrumbs />
           <AnimatePresence mode="wait">
             <motion.div

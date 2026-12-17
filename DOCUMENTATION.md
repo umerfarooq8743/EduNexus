@@ -71,6 +71,22 @@ cd apps/web && pnpm dev
 With Docker available, `docker compose up -d postgres` provides the database instead (see `docker-compose.yml`;
 update `DATABASE_URL` to port 5432).
 
+### Optional services
+
+**Timetable solver.** You only need it to generate timetables. It runs Google OR-Tools CP-SAT in Python 3:
+
+```bash
+python -m venv services/timetable-solver/.venv
+# macOS / Linux
+services/timetable-solver/.venv/bin/pip install -r services/timetable-solver/requirements.txt
+# Windows
+services\timetable-solver\.venv\Scripts\pip install -r services/timetable-solver/requirements.txt
+```
+
+The API finds this virtual environment by itself. To use another interpreter or script location, set `TIMETABLE_SOLVER_PYTHON` or `TIMETABLE_SOLVER_SCRIPT`. Without the solver, everything else still works. **Generate** returns 503 with the install command.
+
+**AI summaries** on the analytics page are optional too. To turn them on, set `ANTHROPIC_API_KEY` in `apps/api/.env`. Without a key the feature is off and the page says so.
+
 ### Demo accounts
 
 Password for every demo account: `Demo-Password-2026` (set by `SEED_DEMO_PASSWORD`).
@@ -90,12 +106,41 @@ Password for every demo account: `Demo-Password-2026` (set by `SEED_DEMO_PASSWOR
 
 …plus one account per remaining role (printed by `pnpm db:seed`).
 
+**Phase B demo data** (deterministic, idempotent): 504 students with guardians across the three
+campuses, previous-year enrollment history, 40 school days of attendance, one pending attendance
+correction, 5 enquiries and 7 applications at different stages. `teacher@crescent.demo` teaches
+Mathematics in Grade 5 – A, Grade 5 – B and Grade 6 – A (Main), so it only sees those sections.
+`class.teacher@crescent.demo` is the class teacher of Grade 5 – A.
+`student@crescent.demo` (Student role, `OWN_RECORDS` scope) is linked to the student record of
+Areeba Raza in Grade 5 – A (Main), so it can take quizzes as that student.
+
+**Phase D demo data:** four fee heads (tuition, computer lab, annual charges, admission) and one fee
+structure per active class for the current academic year (tuition rises with the grade; lab fee from
+Grade 3; due on the 10th; late fee 500). No vouchers are seeded: generate them from **Fee vouchers**
+as `accountant@crescent.demo` (Main campus) or `finance.manager@crescent.demo` (all campuses).
+
+**Phase E demo data:** leave types (casual 10, sick 8, annual 14 days, unpaid), pay components (house rent,
+conveyance and medical allowances; provident fund and income tax deductions), one employee record linked to each
+demo staff account plus eight teachers per demo campus, each with a salary (bank details are fictitious "Demo Bank"
+numbers), three weeks of staff attendance at the Main campus and one pending casual-leave request for
+`teacher@crescent.demo`. No payroll is seeded: prepare one from **Payroll** as `hr.manager@crescent.demo` and
+finalize it as `finance.manager@crescent.demo`.
+
+**Phase F demo data:**
+- Campuses that teach Grades 9–10 get a third laboratory, because their lab subjects need more lab periods than two rooms can hold.
+- One "Purchase request" approval workflow:
+  - Who can submit: teachers, class teachers and principals.
+  - Steps: Principal review, then Finance approval for amounts of 50,000 or more.
+
+No timetable is seeded. Generate one from **Timetables** as `campus.admin@crescent.demo`.
+
 ### Running the tests
 
 ```bash
 pnpm test                                   # unit tests (shared, validation, api, web)
 pnpm --filter @school/api test:integration  # API + real PostgreSQL (uses school_erp_test, reset each run)
 pnpm --filter @school/web test:e2e          # Playwright E2E (needs the running stack + seed)
+cd services/timetable-solver && .venv/bin/python -m unittest -v   # CP-SAT model tests (Windows: .venv\Scripts\python)
 pnpm typecheck && pnpm lint
 ```
 
@@ -163,6 +208,367 @@ overwrote the requested id). A regression test now covers it.
   permission they don't hold at that scope; campus managers can only manage users who live entirely within their campuses.
 - See the generated [RBAC permission matrix](#6-rbac-permission-matrix).
 
+### Record-level data scope (Phase B)
+
+Campus grants decide *which campuses* a user reaches. Each role also has a `data_scope` that limits
+*which records* inside those campuses:
+
+| Role data scope | Sees | Example roles |
+|---|---|---|
+| `CAMPUS` | Every record at the campus | Principal, campus admin, registrar |
+| `ASSIGNED_SECTIONS` | Students and attendance of sections they teach in the current academic year | Teacher, class teacher |
+| `OWN_RECORDS` | Only their own linked student record | Student |
+
+- The broadest scope wins per campus (`CAMPUS` > `ASSIGNED_SECTIONS` > `OWN_RECORDS`).
+- `RecordScopeService` resolves teaching assignments and builds the `where` clauses (`studentWhere`, `sectionWhere`, `attendanceWhere`). Records outside the scope return **404**.
+- **Writes** (register, transfer, promote, edit) need full `CAMPUS` scope at that campus. Teachers can mark attendance for their sections but can't edit student records.
+- Medical data needs the separate sensitive permission `student_medical:view/edit`. Audit entries for medical changes never store the values.
+
+### Assessment rules (Phase C)
+
+**Exam lifecycle:** `DRAFT` → `SCHEDULED` → `PUBLISHED`.
+
+- **Draft:** build the date sheet. Papers are class × subject and must be in that class's curriculum, with dates inside the exam. Scheduling needs at least one paper.
+- **Scheduled:** marks entry opens, but only for papers whose date has passed (in the organization's time zone). An exam goes back to draft only while no marks exist.
+- **Published:** the results snapshot is frozen. Withdrawing it (with a reason) returns the exam to scheduled. The withdrawn snapshot stays in history.
+
+**Mark sheets:** one per paper × section, moving `DRAFT` → `SUBMITTED` → `APPROVED`.
+
+- **Who enters marks:** teachers can enter marks only for the subjects and sections they teach. Users with full campus scope can enter any sheet.
+- **Submitting:** needs a mark or "absent" for every student on the roster. A student is on the roster if enrolled in that section at any time during the exam.
+- **Approving or returning:** needs `marks:approve` at the campus. Nobody can approve their own submission, and a second decision gets 409. Returning a sheet requires a note.
+- **Reopening:** an approver can reopen an approved sheet, with a note, while the exam is still scheduled.
+
+**Result calculation:** in `@school/shared` `computeStudentResult`, unit-tested.
+
+- **Arithmetic:** exact, in hundredths, so there is no floating-point drift.
+- **Percentage:** total obtained ÷ total maximum.
+- **Grade:** the band of the exam's grading scale with the highest `minPercent` ≤ the percentage.
+- **Pass:** every paper must be passed (absent fails the paper) **and** the percentage must be ≥ the scale's passing percentage.
+- **Ranks:** competition ranking ("1, 2, 2, 4") per section and per class, computed only over complete results.
+- **Placement:** a student who changed section during the exam is ranked in their latest section.
+
+**Publishing:** needs `results:approve`, and is allowed only when every sheet is approved and no marks are missing.
+
+- One transaction writes an `exam_publications` row plus one `exam_results` row per student, including the per-subject breakdown.
+- A database trigger rejects any `UPDATE` on `exam_results`. Corrections go through *withdraw → reopen → re-approve → publish again*, and history is kept.
+
+**Report cards** are read only from the live published snapshot. They include attendance from the start of the academic year to the end of the exam, and the grading scale. The page is print-optimized (A4 CSS); "Save as PDF" in the browser's print dialog produces the file. No server-side PDF renderer is used.
+
+**Assignments:** per section and subject in the current academic year.
+
+- **Who sets them:** teachers can set assignments only for subjects they teach. `GET /assignments/options` returns exactly those pairs.
+- **Changes:** only the owner, or a user with full campus scope, can change or grade an assignment.
+- **Submissions:** each is tracked as `PENDING / SUBMITTED / LATE / GRADED / MISSING`. Marks are allowed only on graded work, up to the maximum.
+- **Deleting:** an assignment can't be deleted once anything has been handed in; close it instead.
+
+**Student sign-in accounts:** a user with an `OWN_RECORDS` role and no staff role can be linked to exactly one
+student record (`PUT /students/:id/account`, needs full campus scope and `users:edit` at the campus). Students
+see only their own quizzes and attempts. There is no separate parent or mobile portal.
+
+**Quizzes:** per section and subject, `DRAFT` → `PUBLISHED` → `CLOSED`.
+
+- **Question bank:** reusable questions per campus, subject and (optionally) class, with a difficulty. Quizzes
+  *copy* bank questions, so editing or archiving a bank item never changes a quiz. Removing an item archives it.
+- **Question types:** single choice, multiple choice, true/false, short answer. Choice questions are marked
+  all-or-nothing. Short answers match an accepted answer after ignoring case, extra spaces and a trailing full
+  stop; with no accepted answers (or no match) the teacher can mark them by hand, up to the question's marks.
+- **Setting quizzes:** teachers only for subjects they teach (`GET /quizzes/options`). Questions can be added,
+  edited, reordered or removed only while the quiz is a draft; a database trigger rejects question changes
+  after that. Publishing needs at least one question and a closing time in the future. A published quiz may
+  only change its title, instructions, a later closing time, or *more* attempts.
+- **Taking a quiz:** the student must currently be enrolled in the quiz's section. One open attempt at a time
+  (partial unique index); attempts are limited by `maxAttempts` and the best attempt counts. The deadline is
+  computed on the server: the earlier of the closing time and start + time limit, with 30 s grace for network
+  delay. Answers autosave; a save after the deadline submits the attempt instead. Expired attempts are
+  submitted automatically when next touched, and closing a quiz submits every open attempt.
+- **Answer key:** never sent to a student while the quiz is open. After it ends, the key and explanations are
+  shown only if the teacher enabled "show answers". Marks per question are shown with the key.
+- **Results:** per student (best attempt, attempts used, answers still to be marked) and per question (correct
+  rate, average marks). Grading uses the same exact hundredths arithmetic as exam results.
+
+### Finance rules (Phase D)
+
+Money is stored as `DECIMAL(12,2)` and all arithmetic is done in integer cents (`@school/shared` finance helpers),
+so totals never drift. Posted money records are never edited or deleted: mistakes are corrected with reversals.
+
+- **Fee heads and structures:** a fee head (tuition, lab, transport, …) has a default frequency. A fee structure
+  is one per class per academic year and lists heads with an amount and a frequency: `MONTHLY` heads are billed on
+  every voucher, `ANNUAL` heads on the first voucher of the academic year, `ONE_TIME` heads on the student's first
+  voucher ever. The structure also sets the due day (1–28) and a flat late fee. A structure cannot be deleted
+  once vouchers were issued from it; a head cannot be deleted once used.
+- **Concessions:** percentage or fixed amount per voucher, for one head or for all fees, for one academic year.
+  Requested with a reason, then approved or rejected by **someone other than the requester**
+  (`fee_concessions:approve` / `fee_concessions:reject`). Approved concessions can be revoked with a reason;
+  vouchers already issued keep their concession. Concessions apply per line in order (a percentage of the line,
+  or a fixed amount up to what is left), and never take a line below zero.
+- **Vouchers:** generated per campus for a month (optionally one class or section) with a dry-run preview. One
+  live voucher per student per month (partial unique index). Students without a fee structure, already billed,
+  or with nothing to bill are skipped and counted. Numbers are `FV-YYYY-00001`, reserved in one block per batch.
+  A voucher with no payments can be cancelled with a reason (`fees:delete`); it is kept, marked cancelled,
+  and the month can be billed again.
+- **Payments:** received against a voucher (`fee_collection:create`); cash, bank transfer, cheque, card or online
+  (all but cash need a reference). The payment date cannot be in the future or before the voucher was issued.
+  Paying after the due date charges the structure's late fee once. Overpayment is refused. Concurrent payments
+  are serialised with a conditional update (second one gets 409). Receipts are `RCT-YYYY-0001`.
+- **Reversals:** only with `finance:approve` and a reason. A reversal is a new negative payment linked to the
+  original (unique, so a receipt can be reversed only once, and a reversal cannot itself be reversed). The
+  voucher's paid amount and status go back accordingly.
+- **Accounting:** double-entry journals are posted automatically — voucher batch (Dr Fees receivable and
+  Fee concessions, Cr Fee income), late fee (Dr Receivable, Cr Late fee income), payment (Dr Cash or Bank,
+  Cr Receivable), and their reversals. System accounts are created on first use (1000 Cash, 1010 Bank,
+  1100 Fees receivable, 4000 Fee income, 4090 Late fee income, 5100 Fee concessions). Finance staff can add
+  accounts and post balanced manual journals (`finance:create`); a manual journal is corrected by a reversing
+  journal (`finance:approve`). The database refuses an unbalanced journal at commit (deferred constraint trigger).
+- **Reports:** overview (collected today and this month, outstanding, overdue, collection rate, 30-day chart, by
+  method), defaulters (overdue balance per student, oldest due date), collections (by day, method and cashier,
+  with reversals), student fee ledger (also a **Fees** tab on the student profile), trial balance and account
+  ledgers with running balances. All figures come from live data.
+- **Scope:** finance staff work within campuses where they have full campus scope; organization-wide users also
+  see organization-level manual journals.
+
+### HR & payroll rules (Phase E)
+
+- **Employees:** one record per staff member, on one campus, with department, designation, employment type and
+  joining date. Numbers are `{ORG}-E-YYYY-NNNN` by joining year. An employee can be linked to one sign-in account
+  (only by users who can create or edit employees); that link powers self-service. Status changes (suspended,
+  resigned, terminated, retired) need a reason, and leaving needs a last working day. An employee with any
+  attendance, leave, salary or payslip history cannot be deleted. National ID, date of birth and address are
+  kept out of audit entries.
+- **Working calendar:** the organization's working weekdays (Monday–Friday by default) minus campus and
+  organization holidays. Leave and payroll count working days only.
+- **Staff attendance:** one record per employee per day (present, late, half day, absent, on leave) with optional
+  check-in/out times. No future dates; past dates need `staff_attendance:edit`. Holidays and non-working days are
+  refused. "On leave" needs approved leave that day. Suspended employees, and those not yet joined or already
+  left, are refused. A month is locked once its payroll is finalized.
+- **Leave:** requested for oneself (`leave:create`) or, by HR, for an employee. A request stays within one
+  calendar year, counts working days, and cannot overlap another pending or approved request (checked in the
+  service and enforced by a database exclusion constraint). Allowances are per year; pending requests count
+  against the balance. Approval or rejection (`leave:approve` / `leave:reject`) is by **someone other than the
+  employee or the requester**; rejection needs a note, and approval re-checks the balance. A pending request,
+  or an approved one that hasn't started, can be cancelled by the employee, the requester or an approver.
+  Unpaid leave in a locked (finalized) month cannot change.
+- **Salaries:** append-only revisions with an effective date, basic salary, allowance/deduction components,
+  payment method and bank details. A revision is never edited (database trigger); a new revision replaces it
+  from its date. A revision used in a payroll cannot be deleted. Amounts and bank details are never written to
+  the audit log, and account numbers are shown masked (`••••4567`) outside the salary history.
+- **Payroll:** one live run per campus per month (partial unique index; a reversed run frees the month). HR
+  prepares it (`payroll:create`): employees on roll who are not suspended, with the latest salary effective by
+  month end. Gross = basic + allowances. Unpaid days = for each working day employed, the larger of unpaid leave
+  and absence (absent 1, half day 0.5); joiners and leavers are paid only for the days employed. The unpaid share
+  is deducted pro rata over the month's working days, then fixed deductions up to what is left, so net pay is
+  never negative. A draft can be recalculated or deleted (`payroll:edit`).
+- **Finalize, pay, reverse** need `payroll:approve` and **someone other than the preparer**. Finalizing re-runs
+  the calculation and refuses if anything changed since it was prepared (409: recalculate first); it locks the
+  payslips and posts Dr 5000 Salaries and wages / Cr 2100 Salaries payable (net) and Cr 2110 Payroll deductions
+  payable (amounts withheld). Paying records the date, method and reference (required except for cash) and posts
+  Dr 2100 / Cr Cash or Bank. A finalized, unpaid run can be reversed with a reason: a reversing journal is
+  posted, the run is kept as reversed and the month can be prepared again. A paid run cannot be reversed.
+- **Payslips:** frozen copies of the employee, salary and lines at calculation time. Payroll staff see payslips in
+  their campuses; every employee sees **their own** payslips once a run is finalized (**My leave & pay**).
+  Payslips are printable.
+- **Scope:** HR and payroll staff work within campuses where they have full campus scope. Teachers
+  (assigned-section scope) see only their own leave and payslips.
+
+### Timetable rules (Phase F)
+
+**Inputs.** A timetable is built from:
+- each section's shift (its lesson periods and working days);
+- the curriculum (subjects and their weekly lesson count);
+- teaching assignments;
+- the campus's lab rooms.
+
+**Pre-solve check.** **Check** (`GET /timetables/check`) lists problems before anything is solved.
+
+These errors block generation:
+- the campus has no sections;
+- a section has no shift, or its shift has no lesson periods;
+- a section or subject needs more lessons than the week has;
+- a teacher would teach more lessons than there are periods;
+- lab lessons need more than the lab rooms can hold.
+
+These warnings don't block generation:
+- a subject has no teacher yet;
+- a subject has more than one teacher;
+- a section has no subjects.
+
+**Solver.** Timetables are solved by Google OR-Tools CP-SAT (`services/timetable-solver/solver.py`). The API runs it as a child process and exchanges JSON over stdin/stdout. **No LLM is involved.**
+
+Hard rules:
+- every subject gets exactly its weekly lessons, inside its section's periods;
+- a section has at most one lesson per period;
+- a teacher never teaches two lessons at overlapping times, even across shifts;
+- a subject has no more lessons per day than it needs;
+- lab lessons never outnumber the lab rooms at any moment.
+
+Soft goals:
+- spread each subject across the week (weight 10);
+- keep free periods at the end of the day (weight 1 per position).
+
+Time limit: 5–120 seconds (default 20).
+
+What the API returns when solving fails:
+
+| Situation | Response |
+|---|---|
+| The rules can't all be met | 422, with the reason |
+| No timetable found within the time limit | 422, "try a longer time limit" |
+| The solver isn't installed | 503, with the install command |
+
+**Lifecycle.**
+- **Drafts.** Generating creates a numbered **draft** (`TT-YYYY-NNNN`) that holds every lesson and its room. Lab lessons get a free lab room.
+- **Moving lessons.** Anyone with `timetable:edit` can move a draft lesson to another period. The move is refused if:
+  - the section, teacher, lab room or room is already busy then;
+  - the period isn't a lesson period of the section's shift;
+  - the day isn't one of the shift's working days.
+- **Publishing** needs `timetable:approve`. In the same transaction, it archives the campus's previously published timetable for that year. A campus has at most one published timetable per year (partial unique index).
+- **Read-only once published.** Database triggers stop anyone changing or deleting published and archived timetables or their lessons.
+- **Deleting.** Only drafts can be deleted (`timetable:delete`).
+- **My timetable.** Teachers and students see their own lessons from the current year's published timetable.
+
+### Performance analytics rules (Phase F)
+
+**Data.** Everything is computed on request from live data:
+- attendance over the last 60 days;
+- the current year's published results;
+- overdue fee vouchers, but only for viewers who hold `fees:view` at that campus.
+
+Nothing is stored or made up.
+
+**Risk score.** The score is the total points of the factors that apply, capped at 100. Fixed rules decide it (`packages/shared/src/analytics.ts`); no machine-learning model or LLM does. Every row lists its factors, so staff can see why a student is flagged.
+
+| Factor | Rule | Points |
+|---|---|---|
+| Low attendance / Attendance slipping | below 75% / below 85% | 35 / 15 |
+| Attendance dropping | the last 30 days are at least 10 points below the 30 days before | 15 |
+| Failed the latest exam | the latest published result is a fail | 30 |
+| Far below / Below the section | z-score ≤ −1.5 / ≤ −1 against the section's results in that exam | 20 / 10 |
+| Results falling | the trend line across this year's results drops 5 points or more per exam | 15 |
+| Fees overdue | the oldest unpaid voucher is at least 30 days overdue (shown only to fee viewers) | 10 |
+
+Risk levels by score:
+
+| Level | Score |
+|---|---|
+| **High risk** | 50 or more |
+| **Needs attention** | 25–49 |
+| **On track** | under 25 |
+
+**Access.** Analytics needs `analytics:view` at the campus. The record scope also applies, so teachers see only their own sections.
+
+**Overview.** The page shows:
+- each section's students, average, pass rate, attendance and risk counts;
+- subject difficulty (average score and pass rate, hardest first);
+- the most common warning signs.
+
+Every chart has a table next to it with the same figures.
+
+**AI summary (optional).** It is off unless `ANTHROPIC_API_KEY` is set. When it is on:
+- **What is sent.** The API sends Claude (`AI_SUMMARY_MODEL`, default `claude-opus-5-5`) **only totals and averages**:
+  - the academic year;
+  - student counts by risk level;
+  - counts per warning sign;
+  - section and subject averages, labelled by section or subject name.
+- **What is never sent.** Student names, IDs, admission numbers or individual records.
+- **Errors.** Refusals and provider errors return 502 or 503 with a plain message. The key is never logged.
+
+### Dashboards & campus comparison (Phase F)
+
+**Role-aware dashboard.** The dashboard puts together "today" widgets. Each widget appears only when the server confirms the permission, within the campus chosen in the switcher:
+
+| Widget | Needs | Shows |
+|---|---|---|
+| Attendance today | `student_attendance:view` (campus-wide) | Rate so far, sections marked out of sections with students, absences |
+| My day | Teacher with a published timetable or assigned sections | Today's lessons, and each assigned section's register (marked, or a "Mark now" link) |
+| Collected today / Overdue fees | `fees:view` | Today's and this month's collections, overdue and outstanding balances |
+| Applications waiting | `admissions:view` (campus-wide) | New and under-review applications, ready to admit, waitlisted |
+| Staff present today | `staff_attendance:view` (campus-wide) | Present, absent and on leave out of active staff |
+| Leave to decide | `leave:approve` | Pending leave requests |
+| Payroll | `payroll:view` | Net pay of the latest finalized month, unpaid and draft runs |
+| Students to watch | `analytics:view` | High-risk and needs-attention counts |
+| Waiting for your approval | signed in | Requests in your approvals inbox |
+| Upcoming exams | `exams:view` | Scheduled exams that haven't ended |
+| Campus comparison | `analytics:view`, two or more campuses, "All campuses" selected | Key figures per campus |
+
+Teachers (section-level access) never get campus-wide totals.
+
+**Campus comparison** (`/analytics/campuses`) shows campuses side by side for one academic year and a date range. The date range defaults to the start of the year up to today. Every figure comes from live records:
+
+| Figure | Definition |
+|---|---|
+| Active students | Students on roll now |
+| Retention | Students enrolled this year who haven't withdrawn or transferred out |
+| Applications / Admitted | Applications for the year and the share admitted |
+| Student attendance | Daily attendance in the range (present, late and excused count fully; half days count half) |
+| Average result / Pass rate | Published, not withdrawn, results of the year |
+| Fees collected | Paid ÷ billed on the year's vouchers, excluding cancelled ones |
+| Collections | Payments in the range; reversals subtract |
+| Outstanding / Overdue | Unpaid balance on the year's vouchers, and the part past its due date |
+| Employees / Staff attendance | Active staff; attendance in the range, with approved leave excluded |
+| Payroll (net) | Finalized and paid runs whose month falls in the range |
+
+**Who sees what.**
+- Only campuses where the viewer has campus-wide `analytics:view` are compared. Section-limited teachers get an empty comparison.
+- Each figure also needs its module's permission at that campus, held campus-wide. Missing figures show as "No access", never as zero.
+- Accountants without `analytics:view` get 403.
+
+### Workflow & approval rules (Phase F)
+
+**Definitions** need `workflows:view`, `workflows:create` or `workflows:edit` held organization-wide. A definition has:
+- a name and description;
+- the roles allowed to submit;
+- whether requests carry an amount;
+- 1–10 steps. Each step names the role that approves it, and can apply only from a given amount.
+
+Changing the steps creates a new **version**. Versions are immutable (database trigger), and a request in progress keeps the version it started on. Deactivating a definition stops new requests; definitions are never deleted.
+
+**Submitting.**
+- Anyone signed in can submit if they hold one of the submitting roles at the chosen campus.
+- The amount is required when the workflow uses amounts.
+- The steps that apply to that amount are fixed on the request when it is submitted.
+- Requests are numbered `AR-YYYY-NNNN`.
+
+**Deciding.**
+- The approver must hold the current step's role at the request's campus, plus `approvals:approve` (or `approvals:reject`).
+- **Requesters can never approve their own request.**
+- Rejecting needs a reason.
+- Each approval moves the request on one step; the last one approves the request.
+- Simultaneous decisions on the same request: the second gets 409.
+- The requester can cancel a request while it is waiting.
+
+**Visibility.**
+- A request is visible to its requester, to the approvers of its current step, and to holders of `approvals:view` (the **All requests** tab).
+- The history is append-only, and decided requests are final (database triggers).
+- Submitting, approving, rejecting, cancelling and every definition change are audited.
+
+### Report designer rules (Phase F)
+
+**Datasets.** Reports use a fixed list of datasets. Each one needs its module's view permission as well as `reports:view`:
+
+| Dataset | Permission needed |
+|---|---|
+| Students | `students:view` |
+| Student attendance (a date range is required) | `student_attendance:view` |
+| Fee vouchers | `fees:view` |
+| Employees (no salary data) | `employees:view` |
+| Exam results | `results:view` |
+
+Every run checks the permission and record scope again. A shared report never shows a colleague more than they may see.
+
+**Building a report.** Users pick columns, filters (campus, section, status, dates and so on), a sort column and an order. A report returns at most 5,000 rows. The screen shows the first 200.
+
+**CSV export.**
+- Needs `reports:export`.
+- Cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return get a leading apostrophe, so spreadsheets don't run them as formulas.
+- Files are UTF-8 with a BOM.
+- Every export is audited (action "Exported").
+
+**Saved reports.**
+- A saved report is private unless it is shared with colleagues.
+- Only the owner can edit it.
+- The owner, or someone with `reports:delete` organization-wide, can delete it.
+- Saved reports whose dataset the viewer can't run are hidden from them.
+
 ### Authentication
 
 - Passwords: argon2id (19 MiB memory, t=2). Policy: ≥10 characters and 3 of 4 character classes.
@@ -209,11 +615,17 @@ can't be deleted (FK `RESTRICT` ⇒ friendly 409); they're deactivated instead.
 | 7 | Managed system roles + clone-to-customise | Lets new modules' permissions reach existing tenants safely |
 | 8 | Explicit scope in every query (no "magic" Prisma middleware) | Auditable; integration tests prove isolation |
 | 9 | UUIDv7 primary keys | Non-enumerable, time-ordered and index-friendly |
+| 10 | Published results are an immutable snapshot (DB trigger), not a view | Report cards must not change when marks, enrollments or grading scales change later; corrections are explicit and audited |
+| 11 | Report-card PDF via print CSS, not a server renderer | No headless browser or PDF library in the stack yet; the browser's "Save as PDF" gives a faithful A4 file. The Phase F report designer exports CSV; a server-side PDF renderer is still open |
+| 12 | Timetables solved by OR-Tools CP-SAT in a Python child process | Exact constraint solving that can prove when no timetable exists, and the requirements forbid an LLM solver. JSON over stdio keeps the API in TypeScript and the solver replaceable |
+| 13 | Risk levels from fixed, explainable rules | Staff need to see why a student is flagged; there is no training data and no black box |
+| 14 | AI summaries are opt-in, send only totals and averages, and use the official Anthropic SDK | No personal data leaves the system; without credentials the feature is simply off, never faked |
+| 15 | Report designer over fixed datasets, not free-form SQL | Every column and filter goes through the permission and scope checks; no SQL-injection surface |
 
 ## 4. Database (ERD)
 
 Source of truth: [`apps/api/prisma/schema.prisma`](apps/api/prisma/schema.prisma) and
-[`migrations/`](apps/api/prisma/migrations). 24 tables; all primary keys are UUIDv7.
+[`migrations/`](apps/api/prisma/migrations). 72 tables (26 in Phase A, 13 in Phase B, 13 in Phase C, 10 in Phase D, 10 in Phase E); all primary keys are UUIDv7.
 
 ```mermaid
 erDiagram
@@ -280,6 +692,227 @@ erDiagram
 Unique business keys: `(organization_id, code)` for years, subjects, departments and designations;
 `(campus_id, code)` for classes, shifts and rooms; `(class_id, code)` for sections;
 `(organization_id, type, code)` for lookups. Percentages use `DECIMAL(5,2)`.
+
+### Phase B tables (migration `phase_b_students_academics`)
+
+```mermaid
+erDiagram
+  CAMPUSES ||--o{ STUDENTS : enrolls
+  STUDENTS ||--o{ STUDENT_GUARDIANS : "linked to"
+  GUARDIANS ||--o{ STUDENT_GUARDIANS : "cares for"
+  STUDENTS ||--o| STUDENT_MEDICAL : "sensitive"
+  STUDENTS ||--o{ ENROLLMENTS : "history"
+  SECTIONS ||--o{ ENROLLMENTS : contains
+  ACADEMIC_YEARS ||--o{ ENROLLMENTS : "per year"
+  CLASSES ||--o{ CLASS_SUBJECTS : curriculum
+  SUBJECTS ||--o{ CLASS_SUBJECTS : "taught in"
+  SECTIONS ||--o{ TEACHING_ASSIGNMENTS : staffed
+  USERS ||--o{ TEACHING_ASSIGNMENTS : teaches
+  CAMPUSES ||--o{ ADMISSION_ENQUIRIES : receives
+  ADMISSION_ENQUIRIES |o--o{ ADMISSION_APPLICATIONS : "converted to"
+  ADMISSION_APPLICATIONS |o--o| STUDENTS : "admitted as"
+  STUDENTS ||--o{ STUDENT_ATTENDANCE : marked
+  STUDENT_ATTENDANCE ||--o{ ATTENDANCE_CORRECTIONS : "corrected by"
+  ORGANIZATIONS ||--o{ SEQUENCES : numbers
+  ORGANIZATIONS ||--o{ IMPORT_JOBS : imports
+
+  STUDENTS { uuid id PK; varchar admission_number UK; enum status; date date_of_birth; date admission_date; uuid user_id FK }
+  ENROLLMENTS { uuid id PK; uuid student_id FK; uuid section_id FK; enum status; int roll_number; date start_date; date end_date; varchar end_reason }
+  STUDENT_ATTENDANCE { uuid id PK; uuid student_id FK; uuid section_id FK; date date; enum status; uuid marked_by_id FK }
+  ADMISSION_APPLICATIONS { uuid id PK; varchar application_number UK; enum status; json guardian; uuid student_id FK }
+  SEQUENCES { uuid organization_id PK; varchar key PK; int value }
+```
+
+| Integrity rule (hand-written SQL) | Purpose |
+|---|---|
+| `enrollments_one_active_per_student` (partial unique) | At most one ACTIVE enrollment; history rows are closed, never overwritten |
+| `student_attendance_daily_unique` / `_period_unique` | No duplicate attendance per student per date (or period) |
+| `attendance_corrections_one_pending` | One pending correction per attendance record |
+| `teaching_assignments_one_class_teacher` / `_unique` | One class teacher per section and year; no duplicate assignment |
+| `student_guardians_one_primary` | One primary guardian per student |
+| CHECK constraints | Enrollment date range, positive roll numbers, DOB before admission, 0–60 periods/week, non-negative sequences, consistent import counts |
+
+Admission (`PREFIX-YEAR-0001`) and application (`APP-YEAR-0001`) numbers come from the `sequences`
+table via `INSERT … ON CONFLICT … RETURNING`, which is atomic under concurrency.
+
+### Phase C tables (migration `phase_c_assessment`)
+
+```mermaid
+erDiagram
+  EXAMS ||--o{ EXAM_PAPERS : "date sheet"
+  GRADING_SCALES ||--o{ EXAMS : grades
+  ACADEMIC_YEARS ||--o{ EXAMS : "held in"
+  EXAM_PAPERS ||--o{ MARK_SHEETS : "per section"
+  EXAM_PAPERS ||--o{ MARKS : scores
+  STUDENTS ||--o{ MARKS : earns
+  EXAMS ||--o{ EXAM_PUBLICATIONS : "published as"
+  EXAM_PUBLICATIONS ||--o{ EXAM_RESULTS : snapshot
+  STUDENTS ||--o{ EXAM_RESULTS : receives
+  SECTIONS ||--o{ ASSIGNMENTS : "set for"
+  ASSIGNMENTS ||--o{ ASSIGNMENT_SUBMISSIONS : tracks
+  STUDENTS ||--o{ ASSIGNMENT_SUBMISSIONS : "hands in"
+
+  EXAMS { uuid id PK; uuid campus_id FK; enum type; enum status; date start_date; date end_date; uuid grading_scale_id FK }
+  EXAM_PAPERS { uuid id PK; uuid exam_id FK; uuid class_id FK; uuid subject_id FK; date paper_date; decimal max_marks; decimal pass_marks }
+  MARK_SHEETS { uuid id PK; uuid paper_id FK; uuid section_id FK; enum status; uuid submitted_by_id FK; uuid reviewed_by_id FK; text review_note }
+  MARKS { uuid id PK; uuid paper_id FK; uuid student_id FK; decimal marks_obtained; bool is_absent }
+  EXAM_PUBLICATIONS { uuid id PK; uuid exam_id FK; timestamptz published_at; timestamptz withdrawn_at; text withdraw_reason }
+  EXAM_RESULTS { uuid id PK; uuid publication_id FK; uuid student_id FK; decimal percentage; varchar grade; bool is_pass; int section_rank; int class_rank; json subjects }
+  ASSIGNMENTS { uuid id PK; uuid section_id FK; uuid subject_id FK; date due_date; decimal max_marks; enum status; uuid created_by_id FK }
+  ASSIGNMENT_SUBMISSIONS { uuid id PK; uuid assignment_id FK; uuid student_id FK; enum status; date submitted_on; decimal marks }
+```
+
+| Integrity rule (hand-written SQL) | Purpose |
+|---|---|
+| `exam_publications_one_live_per_exam` (partial unique, `withdrawn_at IS NULL`) | At most one live publication per exam; withdrawn ones stay as history |
+| Trigger `exam_results_immutable` | `UPDATE` on published results is rejected by the database |
+| Unique keys | One paper per exam × class × subject; one sheet per paper × section; one mark per paper × student; one result per publication × student; one submission per assignment × student |
+| CHECK constraints | Exam and assignment date ranges; `0 < pass ≤ max` marks; `HH:MM` start time; duration 1–600 min; a mark is *either* absent *or* a score; result percentage 0–100 and positive ranks; positive assignment maximum; non-negative submission marks |
+
+### Phase C quiz tables (migration `phase_c_quizzes`)
+
+```mermaid
+erDiagram
+  SUBJECTS ||--o{ QUESTION_BANK_ITEMS : "bank for"
+  SECTIONS ||--o{ QUIZZES : "set for"
+  QUIZZES ||--o{ QUIZ_QUESTIONS : contains
+  QUESTION_BANK_ITEMS |o--o{ QUIZ_QUESTIONS : "copied from"
+  QUIZZES ||--o{ QUIZ_ATTEMPTS : "attempted in"
+  STUDENTS ||--o{ QUIZ_ATTEMPTS : takes
+  QUIZ_ATTEMPTS ||--o{ QUIZ_ANSWERS : records
+
+  QUESTION_BANK_ITEMS { uuid id PK; uuid campus_id FK; uuid subject_id FK; uuid class_id FK; enum type; enum difficulty; json options; text[] correct_option_ids; text[] accepted_answers; decimal marks; bool is_active }
+  QUIZZES { uuid id PK; uuid section_id FK; uuid subject_id FK; enum status; timestamptz opens_at; timestamptz closes_at; int time_limit_minutes; int max_attempts; bool shuffle_questions; bool show_answers }
+  QUIZ_QUESTIONS { uuid id PK; uuid quiz_id FK; int position; enum type; json options; decimal marks; uuid source_item_id FK }
+  QUIZ_ATTEMPTS { uuid id PK; uuid quiz_id FK; uuid student_id FK; int attempt_number; enum status; uuid[] question_order; timestamptz deadline_at; decimal score; decimal max_score; int pending_review; bool auto_submitted }
+  QUIZ_ANSWERS { uuid id PK; uuid attempt_id FK; uuid question_id FK; text[] selected_option_ids; text text_answer; bool is_correct; decimal marks_awarded; uuid graded_by_id FK }
+```
+
+| Integrity rule (hand-written SQL) | Purpose |
+|---|---|
+| `quiz_attempts_one_open` (partial unique, `status = 'IN_PROGRESS'`) | One open attempt per student per quiz, even under concurrent starts |
+| Trigger `quiz_questions_frozen` | Inserting, changing or deleting questions of a non-draft quiz is rejected by the database |
+| `quiz_attempts_state` CHECK | A submitted attempt always has a submission time and a score; an open one has neither |
+| Unique keys | One attempt number per quiz × student; one answer per attempt × question |
+| CHECK constraints | Closing after opening; time limit 1–600 min; 1–10 attempts; positive question marks; score within 0…maximum; non-negative awarded marks |
+
+### Phase D finance tables (migration `phase_d_finance`)
+
+```mermaid
+erDiagram
+  FEE_HEADS ||--o{ FEE_STRUCTURE_ITEMS : "priced in"
+  FEE_STRUCTURES ||--o{ FEE_STRUCTURE_ITEMS : lists
+  SCHOOL_CLASSES ||--o{ FEE_STRUCTURES : "billed by"
+  STUDENTS ||--o{ STUDENT_CONCESSIONS : receives
+  STUDENTS ||--o{ FEE_VOUCHERS : "billed on"
+  FEE_VOUCHERS ||--o{ FEE_VOUCHER_LINES : itemises
+  FEE_VOUCHERS ||--o{ FEE_PAYMENTS : "paid by"
+  FEE_PAYMENTS |o--o| FEE_PAYMENTS : "reversed by"
+  LEDGER_ACCOUNTS ||--o{ JOURNAL_LINES : "posted to"
+  JOURNAL_ENTRIES ||--o{ JOURNAL_LINES : contains
+  JOURNAL_ENTRIES |o--o| JOURNAL_ENTRIES : "reversed by"
+
+  FEE_HEADS { uuid id PK; uuid organization_id FK; string code; string name; enum default_frequency; bool is_active }
+  FEE_STRUCTURES { uuid id PK; uuid campus_id FK; uuid academic_year_id FK; uuid class_id FK; int due_day; decimal late_fee }
+  FEE_STRUCTURE_ITEMS { uuid id PK; uuid structure_id FK; uuid fee_head_id FK; decimal amount; enum frequency }
+  STUDENT_CONCESSIONS { uuid id PK; uuid student_id FK; uuid academic_year_id FK; uuid fee_head_id FK; enum type; decimal value; enum status; uuid requested_by_id FK; uuid decided_by_id FK }
+  FEE_VOUCHERS { uuid id PK; string number; uuid student_id FK; string period; date issue_date; date due_date; decimal gross_amount; decimal concession_amount; decimal net_amount; decimal fine_amount; decimal paid_amount; enum status }
+  FEE_VOUCHER_LINES { uuid id PK; uuid voucher_id FK; uuid fee_head_id FK; decimal amount; decimal concession; decimal net }
+  FEE_PAYMENTS { uuid id PK; string receipt_number; uuid voucher_id FK; decimal amount; enum method; date paid_on; uuid reversal_of_id FK; uuid received_by_id FK }
+  LEDGER_ACCOUNTS { uuid id PK; uuid organization_id FK; string code; enum type; string system_key; bool is_active }
+  JOURNAL_ENTRIES { uuid id PK; string number; uuid campus_id FK; date entry_date; enum source; uuid source_id; uuid reversal_of_id FK }
+  JOURNAL_LINES { uuid id PK; uuid entry_id FK; uuid account_id FK; decimal debit; decimal credit }
+```
+
+| Integrity rule (hand-written SQL) | Purpose |
+|---|---|
+| `fee_vouchers_one_live_per_period` (partial unique, `status <> 'CANCELLED'`) | One live voucher per student per month, even under concurrent generation |
+| Trigger `finance_immutable` | `UPDATE`/`DELETE` on payments, journal entries, journal lines and voucher lines is rejected; `TRUNCATE` too on payments and journal lines |
+| Trigger `fee_vouchers_no_delete` | Vouchers are cancelled, never deleted |
+| Deferred constraint triggers `journal_lines_balanced`, `journal_entries_have_lines` | At commit, every journal has lines and total debits equal total credits |
+| Voucher CHECKs | `net = gross − concession`; `0 ≤ paid ≤ net + fine`; due date not before issue date; only unpaid vouchers can be cancelled, and they carry who, when and why |
+| Payment CHECK | An original payment is positive; a reversal is negative, links to the original and has a reason |
+| Other CHECKs | Due day 1–28; non-negative late fee; positive item amounts; percentage concessions ≤ 100; decided concessions carry the decider; each journal line is either a debit or a credit |
+| Unique keys | One structure per class × academic year; one reversal per payment and per journal; voucher, receipt and journal numbers unique per organization |
+
+### Phase E HR & payroll tables (migrations `phase_e_hr_payroll`, `phase_e_payroll_journals`)
+
+```mermaid
+erDiagram
+  USERS |o--o| EMPLOYEES : "signs in as"
+  CAMPUSES ||--o{ EMPLOYEES : employs
+  EMPLOYEES ||--o{ STAFF_ATTENDANCE : "marked in"
+  EMPLOYEES ||--o{ LEAVE_REQUESTS : requests
+  LEAVE_TYPES ||--o{ LEAVE_REQUESTS : "of type"
+  EMPLOYEES ||--o{ EMPLOYEE_SALARIES : "paid by"
+  EMPLOYEE_SALARIES ||--o{ EMPLOYEE_SALARY_ITEMS : lists
+  PAY_COMPONENTS ||--o{ EMPLOYEE_SALARY_ITEMS : "priced in"
+  PAYROLL_RUNS ||--o{ PAYSLIPS : contains
+  EMPLOYEES ||--o{ PAYSLIPS : receives
+  EMPLOYEE_SALARIES ||--o{ PAYSLIPS : "calculated from"
+  PAYSLIPS ||--o{ PAYSLIP_LINES : itemises
+
+  EMPLOYEES { uuid id PK; uuid campus_id FK; uuid user_id FK; string employee_number; enum employment_type; enum status; date join_date; date left_on }
+  STAFF_ATTENDANCE { uuid id PK; uuid employee_id FK; date date; enum status; string check_in; string check_out; uuid marked_by_id FK }
+  LEAVE_TYPES { uuid id PK; uuid organization_id FK; string code; int days_per_year; bool is_paid }
+  LEAVE_REQUESTS { uuid id PK; uuid employee_id FK; uuid leave_type_id FK; date start_date; date end_date; decimal days; enum status; uuid requested_by_id FK; uuid decided_by_id FK }
+  PAY_COMPONENTS { uuid id PK; uuid organization_id FK; string code; enum type; int sort_order }
+  EMPLOYEE_SALARIES { uuid id PK; uuid employee_id FK; date effective_from; decimal basic_salary; enum payment_method; string account_number }
+  EMPLOYEE_SALARY_ITEMS { uuid id PK; uuid salary_id FK; uuid component_id FK; decimal amount }
+  PAYROLL_RUNS { uuid id PK; uuid campus_id FK; string number; string period; enum status; decimal gross_total; decimal net_total; uuid created_by_id FK; uuid finalized_by_id FK }
+  PAYSLIPS { uuid id PK; uuid run_id FK; uuid employee_id FK; uuid salary_id FK; decimal payable_days; decimal unpaid_days; decimal gross_pay; decimal net_pay }
+  PAYSLIP_LINES { uuid id PK; uuid payslip_id FK; string name; enum type; decimal amount }
+```
+
+| Integrity rule (hand-written SQL) | Purpose |
+|---|---|
+| Exclusion constraint `leave_requests_no_overlap` (`btree_gist`, pending/approved only) | No overlapping live leave for an employee, even under concurrent requests |
+| Trigger `salary_history_append_only` | Salary revisions and their items are never updated |
+| `payroll_runs_one_live_per_period` (partial unique, `status <> 'REVERSED'`) | One live payroll per campus per month |
+| Trigger `payroll_runs_guard` | Only drafts can be deleted; after the draft stage the only changes are finalized → paid or reversed, with figures untouched; paid and reversed runs are immutable |
+| Triggers `payslips_frozen`, `payslip_lines_frozen` | Payslips and lines are written or removed only while the run is a draft, and never updated |
+| CHECKs | Leaving needs a date on or after joining; birth date before joining; check-out after check-in; leave within one year with positive days, and a decider once decided; positive salary amounts; payroll totals add up and lifecycle fields match the status; payslip amounts non-negative |
+| Unique keys | One user per employee; one attendance record per employee per day; one salary revision per employee per date; one payslip per employee per run; employee and payroll numbers unique per organization |
+
+### Phase F tables (migrations `phase_f_timetable`, `phase_f_workflows`, `phase_f_reports`)
+
+```mermaid
+erDiagram
+  CAMPUSES ||--o{ TIMETABLES : has
+  ACADEMIC_YEARS ||--o{ TIMETABLES : "for"
+  TIMETABLES ||--o{ TIMETABLE_ENTRIES : contains
+  SECTIONS ||--o{ TIMETABLE_ENTRIES : attends
+  SUBJECTS ||--o{ TIMETABLE_ENTRIES : teaches
+  PERIOD_DEFINITIONS ||--o{ TIMETABLE_ENTRIES : "held in period"
+  ROOMS |o--o{ TIMETABLE_ENTRIES : "held in room"
+  USERS |o--o{ TIMETABLE_ENTRIES : "taught by"
+  WORKFLOW_DEFINITIONS ||--o{ WORKFLOW_VERSIONS : versions
+  WORKFLOW_DEFINITIONS ||--o{ APPROVAL_REQUESTS : "of type"
+  WORKFLOW_VERSIONS ||--o{ APPROVAL_REQUESTS : "follows"
+  CAMPUSES ||--o{ APPROVAL_REQUESTS : "raised at"
+  APPROVAL_REQUESTS ||--o{ APPROVAL_ACTIONS : history
+  USERS ||--o{ REPORT_DEFINITIONS : owns
+
+  TIMETABLES { uuid id PK; uuid campus_id FK; uuid academic_year_id FK; string number; enum status; string solver_status; int objective; int solve_ms; int lesson_count; json warnings; uuid published_by_id FK }
+  TIMETABLE_ENTRIES { uuid id PK; uuid timetable_id FK; uuid section_id FK; uuid subject_id FK; uuid teacher_id FK; uuid room_id FK; uuid period_id FK; enum weekday }
+  WORKFLOW_DEFINITIONS { uuid id PK; uuid organization_id FK; string name; uuid_array requester_role_ids; bool uses_amount; bool is_active; int current_version }
+  WORKFLOW_VERSIONS { uuid id PK; uuid definition_id FK; int version; json steps }
+  APPROVAL_REQUESTS { uuid id PK; uuid campus_id FK; string number; uuid version_id FK; string title; decimal amount; json steps; int current_step; enum status; uuid requested_by_id FK; timestamp decided_at }
+  APPROVAL_ACTIONS { uuid id PK; uuid request_id FK; int step_index; enum action; uuid actor_id FK; string note }
+  REPORT_DEFINITIONS { uuid id PK; uuid organization_id FK; uuid created_by_id FK; string name; string dataset; string_array columns; json filters; string sort_by; bool is_shared }
+```
+
+| Integrity rule (hand-written SQL) | Purpose |
+|---|---|
+| `timetables_one_published` (partial unique, `status = 'PUBLISHED'`) | At most one published timetable per campus and academic year |
+| Trigger `timetables_guard` | Only drafts can be deleted. A published timetable can only be archived, and archived ones are read-only |
+| Trigger `timetable_entries_frozen` | Lessons change only while their timetable is a draft |
+| Trigger `workflow_versions_immutable` | Workflow versions are never updated or deleted |
+| Trigger `approval_requests_guard` | Requests are never deleted. Decided requests are final, identity fields never change and steps never go backwards |
+| Trigger `approval_actions_append_only` | Approval history is never edited or removed |
+| `report_definitions_shape` CHECK | A saved report uses one of the five known datasets, has 1–30 columns, stores filters as an object and sorts `asc` or `desc` |
+| Other CHECKs | Timetable lifecycle fields match the status. Workflow version ≥ 1 with 1–10 steps. Request amount ≥ 0, current step within the chain, decision time set exactly when decided, and an approved request has passed every step |
+| Unique keys | One lesson per section, weekday and period in a timetable. Timetable and request numbers are unique per organization. Workflow names are unique per organization; report names are unique per owner |
 
 ## 5. API reference
 
@@ -348,9 +981,237 @@ Entities: `academic-years`, `academic-sessions`, `classes`, `sections`, `subject
 | DELETE | `/{entity}/:id` | `master_data:delete` (same rule; 409 if referenced; built-in lookups protected) |
 
 ### Audit & dashboard
+
+`GET /dashboard/today` (signed in) returns the "today" widgets: attendance (campus totals, or the teacher's own sections), admissions, staff, leave, payroll and upcoming exams. A widget is `null` when you lack its permission.
+
 GET `/audit-logs` (filters: `entityType, entityId, actorUserId, action, module, from, to`), `/audit-logs/:id`, `/audit-logs/timeline/:entityType/:entityId` — `audit_logs:view` C.
 GET `/dashboard/overview` — session; each widget is computed only for permissions the user holds.
 GET `/health` — public.
+
+### Academics — `/academics`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/academics/options` | `academics:view` C | Years, classes and sections the viewer may use (teachers: assigned sections only) |
+| GET | `/academics/subjects`, `/academics/teachers` | `academics:view` C | Pickers |
+| GET / POST | `/academics/class-subjects` | `academics:view` / `academics:create` C | Class curriculum with periods per week |
+| PATCH / DELETE | `/academics/class-subjects/:id` | `academics:edit` / `academics:delete` C | Delete blocked while teachers are assigned |
+| GET / POST / DELETE | `/academics/teaching-assignments[/:id]` | `academics:view/create/delete` C | Subject must be in the class curriculum; teacher must hold a teaching role at the campus |
+
+### Students & guardians — `/students`, `/guardians`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/students`, `/students/:id`, `/:id/timeline` | `students:view` C | Record-scoped (teachers: own sections) |
+| POST | `/students` | `students:create` C | Capacity check, auto admission and roll numbers, sibling guardian matching |
+| PATCH | `/students/:id` | `students:edit` C | Full campus scope required |
+| POST | `/:id/status`, `/:id/transfer`, `/:id/withdraw` | `students:edit` C | Enrollment history is closed and reopened, never overwritten |
+| GET / PUT | `/:id/medical` | `student_medical:view` / `student_medical:edit` C | Sensitive; values never audited |
+| PUT / DELETE | `/:id/account` | `students:edit` C | Link or unlink a student sign-in account (full campus scope and `users:edit` at the campus; the user must have only `OWN_RECORDS` roles) |
+| POST / PATCH / DELETE | `/:id/guardians[/:guardianId]` | `students:edit` C | Keeps at least one guardian and exactly one primary |
+| POST | `/students/promotions` | `promotions:create` C | Promote (higher grade) or repeat into another academic year |
+| POST / GET | `/students/import`, `/students/imports` | `students:import` C | Dry run or all-or-nothing commit, up to 2,000 rows; import history |
+| GET / PATCH | `/guardians`, `/guardians/:id` | `guardians:view` / `guardians:edit` C | |
+
+### Admissions — `/admissions`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET / POST / PATCH / DELETE | `/admissions/enquiries[/:id]` | `admissions:view/create/edit/delete` C | Delete blocked once applications exist |
+| GET | `/admissions/pipeline` | `admissions:view` C | Application counts by status |
+| GET / POST / PATCH | `/admissions/applications[/:id]` | `admissions:view/create/edit` C | Editable only while submitted, under review or waitlisted |
+| POST | `/applications/:id/decision` | review → `admissions:edit`; approve or waitlist → `admissions:approve`; reject → `admissions:reject` | Transition rules enforced; a second concurrent decision gets 409 |
+| POST | `/applications/:id/admit` | `students:create` C | Approved applications only; creates the student, guardian and enrollment once |
+
+### Student attendance — `/attendance`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/attendance/sections/:id?date=` | `student_attendance:view` C | Register for the date (history-aware roster, holidays, working days) |
+| PUT | `/attendance/sections/:id` | `student_attendance:create` C | Today only for teachers; past changes need `student_attendance:edit` or a correction |
+| GET | `/attendance/overview`, `/defaulters`, `/sections/:id/report`, `/students/:id` | `student_attendance:view` C | Real records only; default low-attendance threshold comes from settings |
+| GET / POST | `/attendance/corrections` | `student_attendance:view` / `:create` C | One pending request per record |
+| POST | `/attendance/corrections/:id/decision` | `student_attendance:approve` or `:reject` at the campus | No self-approval; a second decision gets 409 |
+
+Dates are calendar dates (`YYYY-MM-DD`). "Today" uses the organization's time zone (e.g. `Asia/Karachi`), not the server's.
+
+### Exams — `/exams`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/exams`, `/exams/:id` | `exams:view` C | Filters: `status`, `academicYearId`; detail includes the date sheet |
+| POST / PATCH / DELETE | `/exams[/:id]` | `exams:create/edit/delete` C | Dates inside the academic year; no edits once published; delete only drafts |
+| POST | `/exams/:id/status` | `exams:edit` C | `SCHEDULED` needs ≥ 1 paper; back to `DRAFT` only without marks |
+| POST / PATCH / DELETE | `/exams/:id/papers[/:paperId]` | `exams:edit` C | Subject must be in the class curriculum; max/pass locked while sheets are submitted or approved; a paper with marks can't be removed |
+| POST | `/exams/:id/papers/from-curriculum` | `exams:edit` C | One paper per curriculum subject for the chosen classes; existing ones skipped |
+
+### Marks — `/marks`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/marks/sheets?examId=` | `marks:view` C | Paper × section sheets the viewer may work on, with progress and status |
+| GET / PUT | `/marks/sheets/:paperId/:sectionId` | `marks:view` / `marks:create` C | Roster with marks; teachers only for subjects they teach; locked when the exam is a draft, the paper isn't held yet, or the sheet is submitted, approved or published |
+| POST | `…/submit` | `marks:create` C | Every roster student needs a mark or absent |
+| POST | `…/review` | `marks:approve` at the campus | `APPROVE` or `RETURN` (note required); not your own submission; second decision gets 409 |
+| POST | `…/reopen` | `marks:approve` at the campus | Approved → draft with a note, while the exam is scheduled |
+
+### Results & report cards — `/results`, `/report-cards`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/results/exams/:id/readiness` | `results:view` C | Sheet counts by status and publication history |
+| GET | `/results/exams/:id` | `results:view` C | Published snapshot, or a live preview before publishing; teachers see only their sections |
+| POST | `/results/exams/:id/publish` | `results:approve` at the campus | All sheets approved, no missing marks; writes the immutable snapshot |
+| POST | `/results/exams/:id/withdraw` | `results:reject` at the campus | Reason required; snapshot kept in history |
+| GET | `/results/students/:id` | `results:view` C | Published results for one student (record scope applies) |
+| GET | `/report-cards/:examId/students/:studentId` | `report_cards:view` C | From the live publication only |
+
+### Assignments — `/assignments`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/assignments`, `/assignments/:id` | `assignments:view` C | Teachers see their sections; detail lists the roster with submission status |
+| GET | `/assignments/options` | `assignments:create` C | Section × subject pairs the viewer may set work for (current year) |
+| POST / PATCH / DELETE | `/assignments[/:id]` | `assignments:create/edit/delete` C | Teachers only for subjects they teach; owner or full campus to change; delete refused once work is handed in |
+| PUT | `/assignments/:id/submissions` | `assignments:edit` C | Status, hand-in date, marks (graded only, ≤ maximum), feedback |
+
+### Quizzes — `/question-bank`, `/quizzes`, `/quiz-attempts`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET / POST | `/question-bank` | `quizzes:create` C | Teachers see and add questions for subjects they teach |
+| PATCH / DELETE | `/question-bank/:id` | `quizzes:edit` / `quizzes:delete` C | Owner or full campus; delete archives the item |
+| GET | `/quizzes`, `/quizzes/:id` | `quizzes:view` C | Teachers see their sections; detail includes questions with the key (staff only) |
+| GET | `/quizzes/my` | `quizzes:view` C | The signed-in student's quizzes, availability, attempts and best score (empty for staff) |
+| GET | `/quizzes/options` | `quizzes:create` C | Section × subject pairs the viewer may set quizzes for |
+| POST / PATCH / DELETE | `/quizzes[/:id]` | `quizzes:create/edit/delete` C | Delete only while draft; published quizzes accept limited changes |
+| POST / PATCH / DELETE | `/quizzes/:id/questions[/:questionId]`, `/questions/from-bank` | `quizzes:edit` C | Draft only |
+| PUT | `/quizzes/:id/questions/order` | `quizzes:edit` C | Draft only; must list every question once |
+| POST | `/quizzes/:id/publish`, `/quizzes/:id/close` | `quizzes:edit` C | Close submits every open attempt |
+| GET | `/quizzes/:id/results` | `quizzes:view` C | Staff: per-student best attempt and per-question analysis |
+| POST | `/quizzes/:id/attempts` | `quizzes:view` C | Student starts (or resumes) an attempt |
+| GET | `/quiz-attempts/:id` | `quizzes:view` C | Student: own attempt, key only after the quiz ends; staff: full view |
+| PUT / POST | `/quiz-attempts/:id/answers`, `/quiz-attempts/:id/submit` | `quizzes:view` C | Student only, before the server-side deadline |
+| PUT | `/quiz-attempts/:id/grades` | `quizzes:edit` C | Short answers only, up to the question's marks; owner or full campus |
+
+### Fees — `/fee-heads`, `/fee-structures`, `/fee-concessions`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/fee-heads` | `fees:view` | |
+| POST / PATCH / DELETE | `/fee-heads[/:id]` | `fees:configure` | Delete refused (409) once a head is used |
+| GET | `/fee-structures/options` | `fees:view` C | Campuses, years, classes, sections and heads for fee forms |
+| GET | `/fee-structures`, `/fee-structures/:id` | `fees:view` C | Filter by campus, academic year, class |
+| POST / PATCH / DELETE | `/fee-structures[/:id]` | `fees:configure` C | One per class × year; items replaced on update; delete refused once billed |
+| GET | `/fee-concessions` | `fee_concessions:view` C | Rows say whether the viewer may approve, reject or revoke |
+| POST | `/fee-concessions` | `fee_concessions:create` C | Starts as awaiting approval |
+| POST | `/fee-concessions/:id/decision` | `fee_concessions:approve` / `:reject` C | Not by the requester; revoking needs a reason |
+
+### Vouchers & payments — `/fee-vouchers`, `/fee-payments`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/fee-vouchers` | `fees:view` C | Filters: status, overdue, month, class, section, student; balance and payable-today per row |
+| POST | `/fee-vouchers/generate` | `fees:create` C | `dryRun` returns counts and totals without writing |
+| GET | `/fee-vouchers/:id` | `fees:view` C | Printable voucher with lines, payments and allowed actions |
+| POST | `/fee-vouchers/:id/cancel` | `fees:delete` C | Only with no payments; posts a reversing journal |
+| POST | `/fee-vouchers/:id/payments` | `fee_collection:create` C | Charges the late fee once when overdue; no overpayment |
+| GET | `/fee-payments`, `/fee-payments/:id` | `fee_collection:view` C | Receipts list (with total) and printable receipt |
+| POST | `/fee-payments/:id/reverse` | `finance:approve` C | Negative reversal row with a reason; once per receipt |
+
+### Fee reports — `/fees`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/fees/overview` | `fees:view` C | Collections, outstanding, overdue, collection rate, 30-day series |
+| GET | `/fees/defaulters` | `fees:view` C | Overdue balance per student, paginated |
+| GET | `/fees/collections` | `fee_collection:view` C | By day, method and cashier for a date range, with reversals |
+| GET | `/fees/students/:studentId` | `fees:view` C | Student fee ledger: vouchers, payments, concessions, totals |
+
+### Accounting — `/finance`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/finance/accounts` | `finance:view` | Chart of accounts with balances |
+| POST / PATCH | `/finance/accounts[/:id]` | `finance:configure` | System accounts cannot be deactivated |
+| GET | `/finance/accounts/:id/ledger` | `finance:view` C | Lines with running balance |
+| GET | `/finance/journals`, `/finance/journals/:id` | `finance:view` C | Filter by campus, account and date range |
+| POST | `/finance/journals` | `finance:create` C | Balanced manual journal |
+| POST | `/finance/journals/:id/reverse` | `finance:approve` C | Manual journals only, once |
+| GET | `/finance/trial-balance` | `finance:view` C | As of a date; debit and credit totals must match |
+
+### Employees — `/employees`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/employees/options` | `employees:view` | Campuses, departments, designations; linkable accounts only for editors |
+| GET | `/employees`, `/employees/:id` | `employees:view` C | Filter by campus, status, department, designation; detail carries what the caller may do |
+| POST / PATCH | `/employees[/:id]` | `employees:create` / `employees:edit` C | |
+| POST | `/employees/:id/status` | `employees:edit` C | Leaving needs a date and a reason |
+| DELETE | `/employees/:id` | `employees:delete` C | Refused once there is any history |
+| GET / POST | `/employees/:id/salaries` | `payroll:view` / `payroll:edit` C | Append-only revisions |
+| DELETE | `/employees/:id/salaries/:salaryId` | `payroll:edit` C | Only revisions never used in a payroll |
+
+### Staff attendance — `/staff-attendance`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/staff-attendance/register` | `staff_attendance:view` C | One campus and date, with approved leave and lock status |
+| PUT | `/staff-attendance` | `staff_attendance:create` C | Past dates also need `staff_attendance:edit`; refused in a finalized month |
+| GET | `/staff-attendance/report` | `staff_attendance:view` C | Monthly totals per employee |
+
+### Leave — `/leave-types`, `/leave-requests`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/leave-types` | `leave:view` | |
+| POST / PATCH / DELETE | `/leave-types[/:id]` | `leave:configure` | |
+| GET | `/leave-requests` | `leave:view` | Campus requests for HR plus your own (`mine=true` for only yours) |
+| GET | `/leave-requests/balances` | `leave:view` | Your balances, or an employee's for HR |
+| POST | `/leave-requests` | `leave:create` | For yourself, or for an employee with full campus scope |
+| POST | `/leave-requests/:id/decision` | `leave:approve` / `leave:reject` C | Not by the employee or the requester |
+| POST | `/leave-requests/:id/cancel` | `leave:view` | Employee, requester or approver; before it starts |
+
+### Payroll — `/pay-components`, `/payroll-runs`, `/payslips`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/pay-components` | `payroll:view` | |
+| POST / PATCH / DELETE | `/pay-components[/:id]` | `payroll:configure` | |
+| GET | `/payroll-runs`, `/payroll-runs/:id` | `payroll:view` C | Detail includes payslips, employees missing a salary and allowed actions |
+| POST | `/payroll-runs` | `payroll:create` C | Campus and month; not a future month |
+| POST | `/payroll-runs/:id/recalculate` | `payroll:edit` C | Drafts only |
+| DELETE | `/payroll-runs/:id` | `payroll:edit` C | Drafts only |
+| POST | `/payroll-runs/:id/finalize` | `payroll:approve` C | Not by the preparer; posts the salary journal |
+| POST | `/payroll-runs/:id/pay` | `payroll:approve` C | Date, method, reference; posts the payment journal |
+| POST | `/payroll-runs/:id/reverse` | `payroll:approve` C | Finalized, unpaid runs; reason required |
+| GET | `/payslips/mine` | signed in | Your payslips from finalized runs |
+| GET | `/payslips/:id` | signed in | Payroll staff in scope, or the employee once finalized |
+
+### Timetables — `/timetables`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/timetables/check` | `timetable:create` C | Campus and academic year: problems found before solving (errors block, warnings don't) |
+| POST | `/timetables` | `timetable:create` C | Generates a draft with the CP-SAT solver. 422 if no timetable exists or none is found in time; 503 if the solver isn't installed |
+| GET | `/timetables`, `/timetables/:id` | `timetable:view` C | Detail includes every lesson, the warnings and the allowed actions |
+| PATCH | `/timetables/:id/entries/:entryId` | `timetable:edit` C | Moves a draft lesson; 409 on any clash |
+| POST | `/timetables/:id/publish` | `timetable:approve` C | Archives the previously published timetable |
+| DELETE | `/timetables/:id` | `timetable:delete` C | Drafts only |
+| GET | `/timetables/mine` | `timetable:view` | The signed-in teacher's or student's lessons from the published timetable |
+
+### Analytics — `/analytics`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/analytics/at-risk` | `analytics:view` C | Paged list with score, level and reasons. Filters: section, level, search |
+| GET | `/analytics/overview` | `analytics:view` C | Risk counts, sections, subjects, top reasons, `aiSummaryAvailable` |
+| POST | `/analytics/summary` | `analytics:view` C | AI summary built from totals and averages only. 503 when no API key is set |
+| GET | `/analytics/campuses?academicYearId=&from=&to=` | `analytics:view` C (campus-wide) + each module's permission | Campus comparison; `available` lists the figures you may see |
+
+### Workflows & approvals — `/workflows`, `/approvals`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/workflows/options`, `/workflows`, `/workflows/:id` | `workflows:view` O | Detail includes the version history |
+| POST | `/workflows` | `workflows:create` O | Name, submitting roles, amount switch, 1–10 steps |
+| PATCH | `/workflows/:id` | `workflows:edit` O | New steps create a new version; `isActive` turns new requests on or off |
+| GET | `/approvals/types` | signed in | Workflows you may submit, and the campuses where you can |
+| GET | `/approvals?box=inbox\|mine\|all` | signed in | `all` needs `approvals:view` |
+| POST | `/approvals` | signed in | Submit (requester roles checked at the campus) |
+| GET | `/approvals/:id` | signed in | Requester, current approvers or `approvals:view` |
+| POST | `/approvals/:id/approve`, `/approvals/:id/reject` | `approvals:approve` / `approvals:reject` + step role at the campus | Not by the requester; rejecting needs a note |
+| POST | `/approvals/:id/cancel` | signed in | Requester only, while it is waiting |
+
+### Reports — `/reports`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/reports/datasets` | `reports:view` | Only the datasets you may run |
+| POST | `/reports/run` | `reports:view` + the dataset's permission | Up to 5,000 rows, within your scope |
+| POST | `/reports/export` | `reports:export` + the dataset's permission | CSV attachment; audited |
+| GET | `/reports`, `/reports/:id` | `reports:view` | Your own reports and those shared with you |
+| POST / PATCH | `/reports[/:id]` | `reports:create` / `reports:edit` | Only the owner can edit |
+| DELETE | `/reports/:id` | `reports:delete` | The owner, or someone with this permission organization-wide |
 
 ## 6. RBAC permission matrix
 
@@ -472,6 +1333,10 @@ The API validates its environment at startup and refuses to boot in production w
 | `COOKIE_SECURE` | `false` | Must be `true` behind HTTPS |
 | `MAIL_TRANSPORT` | `log` | `log` (development) or `smtp` (requires `SMTP_*`, `MAIL_FROM`) |
 | `SEED_DEMO_PASSWORD` | `Demo-Password-2026` | Password for seeded demo users (never in production) |
+| `TIMETABLE_SOLVER_PYTHON` | `services/timetable-solver/.venv` if present, else `python3` / `python` | Python interpreter that has OR-Tools installed |
+| `TIMETABLE_SOLVER_SCRIPT` | `services/timetable-solver/solver.py` | Location of the CP-SAT solver script |
+| `ANTHROPIC_API_KEY` | — (off) | Turns on optional AI summaries of aggregate analytics |
+| `AI_SUMMARY_MODEL` | `claude-opus-5-5` | Claude model used for AI summaries |
 
 ### Database migrations & seeding
 
@@ -483,6 +1348,7 @@ The API validates its environment at startup and refuses to boot in production w
 
 - `docker-compose.yml` provides PostgreSQL 18 (UTF-8). Application containers arrive with Phase H.
 - `.github/workflows/ci.yml` runs install → build → typecheck → lint → unit tests → integration tests against a PostgreSQL service.
+  It doesn't set up Python yet. Until a Python step is added, the solver's unit tests don't run in CI and the timetable integration tests fail there.
 - Both files are provided but have **not** been executed yet (see the audit report).
 
 ### Regenerating the RBAC matrix

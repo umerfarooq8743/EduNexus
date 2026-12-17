@@ -39,6 +39,11 @@ export const previousSchoolSchema = z
   .nullish()
   .transform((v) => v ?? null);
 
+/** Optional roll number; empty form inputs ("") mean "assign the next free number". */
+const optionalRollNumber = z
+  .preprocess((v) => (v === '' ? null : v), z.coerce.number().int().min(1).max(9999).nullish())
+  .transform((v) => v ?? null);
+
 // ── Guardians ────────────────────────────────────────────────────────────────
 export const guardianSchema = z.object({
   firstName: requiredText('First name', 80),
@@ -94,7 +99,7 @@ export const createStudentSchema = z
     ...studentProfile,
     admissionDate: dateSchema.default(today),
     sectionId: idSchema,
-    rollNumber: z.coerce.number().int().min(1).max(9999).nullish().transform((v) => v ?? null),
+    rollNumber: optionalRollNumber,
     guardians: z
       .array(guardianLinkSchema.extend({ guardian: guardianSchema }))
       .min(1, 'Add at least one guardian')
@@ -232,7 +237,7 @@ export type ApplicationDecisionInput = z.infer<typeof applicationDecisionSchema>
 export const admitApplicationSchema = z.object({
   sectionId: idSchema,
   admissionDate: dateSchema,
-  rollNumber: z.coerce.number().int().min(1).max(9999).nullish().transform((v) => v ?? null),
+  rollNumber: optionalRollNumber,
 });
 export type AdmitApplicationInput = z.infer<typeof admitApplicationSchema>;
 
@@ -348,7 +353,7 @@ export const studentImportRowSchema = z.object({
   sectionName: requiredText('Section', 30),
   admissionNumber: optionalText(30),
   admissionDate: dateSchema.nullish().transform((v) => v ?? null),
-  rollNumber: z.coerce.number().int().min(1).max(9999).nullish().transform((v) => v ?? null),
+  rollNumber: optionalRollNumber,
   guardianFirstName: requiredText('Guardian first name', 80),
   guardianLastName: requiredText('Guardian last name', 80),
   guardianPhone: requiredPhone,

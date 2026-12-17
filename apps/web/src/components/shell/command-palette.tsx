@@ -45,7 +45,7 @@ export function CommandPalette({
           <CommandList>
             <CommandEmpty>No results found.</CommandEmpty>
             {NAV_SECTIONS.map((section) => {
-              const items = section.items.filter((i) => !i.permission || canAny(i.permission));
+              const items = section.items.filter((i) => (!i.permission || canAny(i.permission)) && (!i.anyOf || i.anyOf.some((k) => canAny(k))));
               if (!items.length) return null;
               return (
                 <CommandGroup key={section.title} heading={section.title}>

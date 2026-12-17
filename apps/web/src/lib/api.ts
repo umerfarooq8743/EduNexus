@@ -102,3 +102,31 @@ export const api = {
   put: <T>(path: string, body: unknown) => request<T>('PUT', path, body),
   delete: <T = void>(path: string) => request<T>('DELETE', path),
 };
+
+/** A message for a toast: the first field problem when the server rejected the input, else the error's own message. */
+export function errorText(error: unknown, fallback: string): string {
+  if (error instanceof ApiError && error.issues.length) return error.issues[0]!.message;
+  return error instanceof Error ? error.message : fallback;
+}
+
+/** POST that returns a file (e.g. a CSV export) and saves it in the browser. */
+export async function downloadFile(path: string, body: unknown, fallbackName: string): Promise<void> {
+  const headers: Record<string, string> = { 'content-type': 'application/json', [CAMPUS_HEADER]: getSelectedCampus() };
+  const csrf = readCookie(CSRF_COOKIE);
+  if (csrf) headers[CSRF_HEADER] = csrf;
+  const res = await fetch(`/api/v1${path}`, { method: 'POST', headers, credentials: 'same-origin', body: JSON.stringify(body) });
+  if (!res.ok) {
+    const err = ((await res.json().catch(() => null)) ?? {}) as { message?: string; issues?: ValidationIssue[]; requestId?: string };
+    if (res.status === 401) onUnauthorized?.();
+    throw new ApiError(res.status, err.message ?? `Request failed (${res.status})`, err.issues ?? [], err.requestId);
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}

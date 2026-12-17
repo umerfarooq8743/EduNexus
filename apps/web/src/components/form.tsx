@@ -88,3 +88,9 @@ export function FormError({ message }: { message?: string }) {
     </div>
   );
 }
+
+/**
+ * `setValueAs` for optional numeric inputs. React Hook Form also runs it on
+ * default values, so null/undefined must stay null (Number(null) would be 0).
+ */
+export const numberOrNull = (v: unknown): number | null => (v === '' || v === null || v === undefined ? null : Number(v));

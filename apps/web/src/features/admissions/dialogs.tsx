@@ -32,7 +32,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { api } from '@/lib/api';
 import { formatDate, formatRelative } from '@/lib/format';
 import { useSession } from '@/lib/session';
-import { applyServerErrors, Field, FormError } from '@/components/form';
+import { applyServerErrors, Field, FormError, numberOrNull } from '@/components/form';
 import { emptyGuardian } from '@/features/students/guardian-fields';
 import { ApplicationStatusBadge, DetailItem, formatAddress, localToday, SectionSelect, useAcademicOptions } from '@/features/students/shared';
 import type { ApplicationRow, EnquiryRow } from '@/features/students/types';
@@ -443,7 +443,7 @@ function AdmitDialog({ application, open, onOpenChange }: { application: Applica
             {(p) => <Input {...p} type="date" {...form.register('admissionDate')} />}
           </Field>
           <Field label="Roll number" error={errors.rollNumber?.message} hint="Leave empty for the next free number">
-            {(p) => <Input {...p} type="number" min={1} {...form.register('rollNumber', { setValueAs: (v: string) => (v === '' ? null : Number(v)) })} />}
+            {(p) => <Input {...p} type="number" min={1} {...form.register('rollNumber', { setValueAs: numberOrNull })} />}
           </Field>
         </form>
         <DialogFooter>

@@ -1,5 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import {
+  ClipboardCheck,
+  Workflow,
   Building2,
   CalendarRange,
   ClipboardList,
@@ -23,6 +25,22 @@ import {
   CalendarCheck,
   School,
   TrendingUp,
+  FileSpreadsheet,
+  NotebookPen,
+  Wallet,
+  ReceiptText,
+  BadgePercent,
+  AlertTriangle,
+  Calculator,
+  Landmark,
+  FileStack,
+  CalendarClock,
+  LayoutGrid,
+  IdCard,
+  UserCheck,
+  Plane,
+  HandCoins,
+  CircleUserRound,
 } from 'lucide-react';
 import type { PermissionKey } from '@school/shared';
 
@@ -32,6 +50,8 @@ export interface NavItem {
   icon: LucideIcon;
   /** Shown only if the user holds this permission somewhere. */
   permission?: PermissionKey;
+  /** Shown only if the user holds at least one of these somewhere. */
+  anyOf?: PermissionKey[];
   keywords?: string[];
 }
 
@@ -88,12 +108,84 @@ export const NAV_SECTIONS: NavSection[] = [
         keywords: ['curriculum', 'class subjects', 'teachers', 'class teacher'],
       },
       {
+        title: 'Timetables',
+        href: '/timetable',
+        icon: LayoutGrid,
+        anyOf: ['timetable:create', 'timetable:edit', 'timetable:approve'],
+        keywords: ['schedule', 'generate timetable', 'cp-sat', 'periods', 'publish timetable'],
+      },
+      {
+        title: 'My timetable',
+        href: '/timetable/mine',
+        icon: CalendarClock,
+        permission: 'timetable:view',
+        keywords: ['my schedule', 'my lessons', 'classes today'],
+      },
+      {
         title: 'Promotions',
         href: '/students/promotions',
         icon: TrendingUp,
         permission: 'promotions:create',
         keywords: ['promote', 'year end', 'next class', 'repeat'],
       },
+    ],
+  },
+  {
+    title: 'Assessment',
+    items: [
+      {
+        title: 'Exams & results',
+        href: '/exams',
+        icon: FileSpreadsheet,
+        permission: 'exams:view',
+        keywords: ['examination', 'marks entry', 'results', 'report card', 'date sheet', 'grades'],
+      },
+      {
+        title: 'Assignments',
+        href: '/assignments',
+        icon: NotebookPen,
+        permission: 'assignments:view',
+        keywords: ['homework', 'submissions', 'classwork'],
+      },
+      {
+        title: 'Quizzes',
+        href: '/quizzes',
+        icon: ListChecks,
+        permission: 'quizzes:view',
+        keywords: ['online test', 'question bank', 'mcq', 'attempts'],
+      },
+    ],
+  },
+  {
+    title: 'Finance',
+    items: [
+      { title: 'Fees overview', href: '/fees', icon: Wallet, permission: 'fees:view', keywords: ['finance', 'collections', 'outstanding'] },
+      { title: 'Fee vouchers', href: '/fees/vouchers', icon: FileStack, permission: 'fees:view', keywords: ['challan', 'invoice', 'bill', 'generate', 'collect payment'] },
+      { title: 'Receipts', href: '/fees/payments', icon: ReceiptText, permission: 'fee_collection:view', keywords: ['payments', 'cash', 'reversal', 'collection report'] },
+      { title: 'Defaulters', href: '/fees/defaulters', icon: AlertTriangle, permission: 'fees:view', keywords: ['overdue', 'dues', 'arrears'] },
+      { title: 'Concessions', href: '/fees/concessions', icon: BadgePercent, permission: 'fee_concessions:view', keywords: ['discount', 'scholarship', 'waiver'] },
+      { title: 'Fee setup', href: '/fees/setup', icon: Calculator, permission: 'fees:view', keywords: ['fee heads', 'fee structure', 'late fee'] },
+      { title: 'Accounting', href: '/finance', icon: Landmark, permission: 'finance:view', keywords: ['ledger', 'journal', 'trial balance', 'chart of accounts'] },
+    ],
+  },
+  {
+    title: 'People',
+    items: [
+      { title: 'Employees', href: '/hr/employees', icon: IdCard, permission: 'employees:view', keywords: ['staff', 'teachers', 'hr', 'salary'] },
+      { title: 'Staff attendance', href: '/hr/attendance', icon: UserCheck, permission: 'staff_attendance:view', keywords: ['staff register', 'absent', 'late'] },
+      { title: 'Leave', href: '/hr/leave', icon: Plane, permission: 'leave:approve', keywords: ['leave requests', 'approve leave', 'holiday'] },
+      { title: 'Payroll', href: '/payroll', icon: HandCoins, permission: 'payroll:view', keywords: ['salaries', 'payslips', 'pay run'] },
+      { title: 'My leave & pay', href: '/hr/me', icon: CircleUserRound, permission: 'leave:view', keywords: ['my payslip', 'apply leave', 'leave balance'] },
+    ],
+  },
+  {
+    title: 'Insights & automation',
+    items: [
+      { title: 'Performance analytics', href: '/analytics', icon: TrendingUp, permission: 'analytics:view', keywords: ['at risk', 'risk', 'weak students', 'section comparison', 'subject difficulty', 'ai summary'] },
+      { title: 'Campus comparison', href: '/analytics/campuses', icon: Building2, permission: 'analytics:view', keywords: ['compare campuses', 'campus performance', 'branches', 'retention', 'collections by campus'] },
+      { title: 'Approvals', href: '/approvals', icon: ClipboardCheck, keywords: ['requests', 'approve', 'reject', 'purchase request', 'sign-off'] },
+      { title: 'Reports', href: '/reports', icon: FileSpreadsheet, permission: 'reports:view', keywords: ['report designer', 'export', 'csv', 'custom report', 'student list'] },
+      { title: 'Workflows', href: '/workflows', icon: Workflow, permission: 'workflows:view', keywords: ['approval chain', 'workflow builder', 'request types'] },
     ],
   },
   {

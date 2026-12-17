@@ -16,7 +16,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@scho
 import { Checkbox, Input, Label, NativeSelect } from '@school/ui/form-controls';
 import { api, type Paginated } from '@/lib/api';
 import { useSession } from '@/lib/session';
-import { applyServerErrors, Field, FormError, useUnsavedChangesWarning } from '@/components/form';
+import { applyServerErrors, Field, FormError, numberOrNull, useUnsavedChangesWarning } from '@/components/form';
 import { PageHeader } from '@/components/page-header';
 import { emptyGuardian, GuardianFields } from '@/features/students/guardian-fields';
 import { localToday, SectionSelect, useAcademicOptions } from '@/features/students/shared';
@@ -165,7 +165,7 @@ export default function RegisterStudentPage() {
               {(p) => <Input {...p} type="date" {...form.register('admissionDate')} />}
             </Field>
             <Field label="Roll number" error={errors.rollNumber?.message} hint="Optional">
-              {(p) => <Input {...p} type="number" min={1} {...form.register('rollNumber', { setValueAs: (v: string) => (v === '' ? null : Number(v)) })} />}
+              {(p) => <Input {...p} type="number" min={1} {...form.register('rollNumber', { setValueAs: numberOrNull })} />}
             </Field>
             {categories.data && (
               <Field label="Admission category" error={errors.admissionCategoryId?.message}>

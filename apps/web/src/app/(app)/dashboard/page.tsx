@@ -33,6 +33,8 @@ import { api } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import { EmptyState, PageHeader } from '@/components/page-header';
 import { formatDate, formatRelative } from '@/lib/format';
+import { TodayWidgets } from '@/features/dashboard/today';
+import { CampusComparisonCard } from '@/features/analytics/campus-comparison';
 
 interface Overview {
   campuses:
@@ -150,14 +152,17 @@ export default function DashboardPage() {
         }
       />
 
+      <TodayWidgets />
+      <CampusComparisonCard />
+
       {isLoading ? (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {Array.from({ length: 4 }).map((_, i) => (
             <Skeleton key={i} className="h-[108px] rounded-xl" />
           ))}
         </div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {data?.campuses && (
             <Kpi
               label="Campuses"
@@ -198,7 +203,7 @@ export default function DashboardPage() {
         </div>
       )}
 
-      <div className="mt-6 grid gap-6 xl:grid-cols-3">
+      <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-3">
         {data?.campuses && data.campuses.length > 0 && (
           <Card className="xl:col-span-2">
             <CardHeader>

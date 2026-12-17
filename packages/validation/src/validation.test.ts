@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  admitApplicationSchema,
+  applicationDecisionSchema,
+  attendanceRangeQuerySchema,
+  createStudentSchema,
+  markAttendanceSchema,
+  studentImportRowSchema,
   changePasswordSchema,
   codeSchema,
   createAcademicYearSchema,
@@ -197,5 +203,78 @@ describe('master data', () => {
       ],
     });
     expect(r.success).toBe(true);
+  });
+});
+
+describe('students', () => {
+  const sectionId = '01a247c8-9984-74c8-a60c-912816697bec';
+  it('treats an empty roll number as "next free number" and rejects zero', () => {
+    const parse = (rollNumber: unknown) => admitApplicationSchema.safeParse({ sectionId, admissionDate: '2026-12-01', rollNumber });
+    expect(parse('').data?.rollNumber).toBeNull();
+    expect(parse(null).data?.rollNumber).toBeNull();
+    expect(parse(undefined).data?.rollNumber).toBeNull();
+    expect(parse('12').data?.rollNumber).toBe(12);
+    expect(parse(0).success).toBe(false);
+    expect(parse('abc').success).toBe(false);
+  });
+
+  const guardian = { firstName: 'Imran', lastName: 'Khan', phone: '+92 300 1234567' };
+  const student = {
+    firstName: 'Ayesha',
+    lastName: 'Khan',
+    gender: 'FEMALE',
+    dateOfBirth: '2016-03-14',
+    admissionDate: '2026-04-01',
+    sectionId,
+    guardians: [{ relationship: 'FATHER', isPrimary: true, guardian }],
+  };
+
+  it('registers a student with one primary guardian and an admission date after birth', () => {
+    expect(createStudentSchema.safeParse(student).success).toBe(true);
+    expect(createStudentSchema.safeParse({ ...student, guardians: [] }).success).toBe(false);
+    expect(createStudentSchema.safeParse({ ...student, admissionDate: '2015-01-01' }).success).toBe(false);
+    const twoPrimary = { ...student, guardians: [student.guardians[0], { relationship: 'MOTHER', isPrimary: true, guardian: { ...guardian, firstName: 'Sana' } }] };
+    expect(createStudentSchema.safeParse(twoPrimary).success).toBe(false);
+  });
+
+  it('requires a reason only when rejecting an application', () => {
+    expect(applicationDecisionSchema.safeParse({ status: 'APPROVED' }).success).toBe(true);
+    expect(applicationDecisionSchema.safeParse({ status: 'REJECTED' }).success).toBe(false);
+    expect(applicationDecisionSchema.safeParse({ status: 'REJECTED', reason: 'Class is full' }).success).toBe(true);
+    expect(applicationDecisionSchema.safeParse({ status: 'ADMITTED' }).success).toBe(false);
+  });
+
+  it('rejects future attendance dates and duplicate students in one register', () => {
+    const rec = { studentId: sectionId, status: 'PRESENT' };
+    expect(markAttendanceSchema.safeParse({ date: '2026-01-05', records: [rec] }).success).toBe(true);
+    expect(markAttendanceSchema.safeParse({ date: '2999-01-01', records: [rec] }).success).toBe(false);
+    expect(markAttendanceSchema.safeParse({ date: '2026-01-05', records: [rec, rec] }).success).toBe(false);
+    expect(markAttendanceSchema.safeParse({ date: '2026-01-05', records: [] }).success).toBe(false);
+  });
+
+  it('limits attendance report ranges to one year in order', () => {
+    expect(attendanceRangeQuerySchema.safeParse({ from: '2026-01-01', to: '2026-06-30' }).success).toBe(true);
+    expect(attendanceRangeQuerySchema.safeParse({ from: '2026-06-30', to: '2026-01-01' }).success).toBe(false);
+    expect(attendanceRangeQuerySchema.safeParse({ from: '2024-01-01', to: '2026-01-01' }).success).toBe(false);
+  });
+
+  it('normalizes import rows (case-insensitive gender and relationship)', () => {
+    const row = {
+      firstName: 'Ali',
+      lastName: 'Raza',
+      gender: 'male',
+      dateOfBirth: '2015-05-05',
+      className: 'Grade 4',
+      sectionName: 'A',
+      guardianFirstName: 'Asif',
+      guardianLastName: 'Raza',
+      guardianPhone: '+92 321 7654321',
+      guardianRelationship: 'father',
+    };
+    const parsed = studentImportRowSchema.parse(row);
+    expect(parsed.gender).toBe('MALE');
+    expect(parsed.guardianRelationship).toBe('FATHER');
+    expect(studentImportRowSchema.safeParse({ ...row, gender: 'x' }).success).toBe(false);
+    expect(studentImportRowSchema.safeParse({ ...row, guardianRelationship: 'neighbour' }).success).toBe(false);
   });
 });

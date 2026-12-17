@@ -29,7 +29,7 @@ import { useSession } from '@/lib/session';
 import type { CampusRow, UserRow } from '@/lib/types';
 import { DataTable, type AppColumnDef } from '@/components/data-table';
 import { ConfirmDialog } from '@/components/confirm-dialog';
-import { applyServerErrors, Field, FormError } from '@/components/form';
+import { applyServerErrors, Field, FormError, numberOrNull } from '@/components/form';
 import { PageHeader } from '@/components/page-header';
 
 type FormValues = Omit<CreateCampusInput, 'address'> & {
@@ -158,7 +158,7 @@ function CampusDialog({
                   type="number"
                   min={0}
                   {...form.register('capacity', {
-                    setValueAs: (v: string) => (v === '' ? null : Number(v)),
+                    setValueAs: numberOrNull,
                   })}
                 />
               )}

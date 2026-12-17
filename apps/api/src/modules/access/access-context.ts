@@ -84,6 +84,16 @@ export class AccessContext {
     return PLATFORM_PERMISSION_KEYS.includes(permission);
   }
 
+  /** Does the user hold this role at the campus (or organization-wide)? Used for workflow approval steps. */
+  holdsRoleAt(roleId: string, campusId: string): boolean {
+    return this.grants.some((g) => g.roleId === roleId && (g.campusId === null || g.campusId === campusId));
+  }
+
+  /** Role ids the user holds at a campus, including organization-wide roles. */
+  roleIdsAt(campusId: string): string[] {
+    return [...new Set(this.grants.filter((g) => g.campusId === null || g.campusId === campusId).map((g) => g.roleId))];
+  }
+
   /** Does the user hold the permission organization-wide? */
   hasOrganizationWide(permission: PermissionKey): boolean {
     if (this.isPlatformAdmin) return true;
