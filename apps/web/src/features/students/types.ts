@@ -141,6 +141,8 @@ export interface StudentProfile {
   attendance: (AttendanceSummaryData & { academicYear: { id: string; name: string } }) | null;
   medical?: StudentMedical | null;
   canViewMedical: boolean;
+  account: { id: string; email: string; firstName: string; lastName: string; status: string } | null;
+  canManageAccount: boolean;
 }
 
 export interface TimelineEntry {

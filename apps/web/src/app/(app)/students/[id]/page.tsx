@@ -2,6 +2,7 @@
 
 import { use, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
@@ -20,6 +21,7 @@ import {
   Trash2,
   UserRound,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -27,8 +29,12 @@ import {
   ENROLLMENT_STATUS_LABELS,
   GENDER_LABELS,
   GUARDIAN_RELATIONSHIP_LABELS,
+  PAYMENT_METHOD_LABELS,
+  periodLabel,
   type AuditAction,
 } from '@school/shared';
+import { ConcessionStatusBadge, Money, VoucherStatusBadge } from '@/features/fees/shared';
+import type { StudentFees } from '@/features/fees/types';
 import { Button } from '@school/ui/button';
 import {
   Alert,
@@ -59,6 +65,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@school/ui/overlays';
+import { Input } from '@school/ui/form-controls';
 import { initials } from '@school/ui/lib/utils';
 import { api, ApiError } from '@/lib/api';
 import { formatDate, formatDateTime } from '@/lib/format';
@@ -84,6 +91,10 @@ import {
   StudentStatusBadge,
 } from '@/features/students/shared';
 import type { StudentAttendanceReport, StudentProfile, TimelineEntry } from '@/features/students/types';
+import { EXAM_TYPE_LABELS } from '@school/shared';
+import { FileSpreadsheet } from 'lucide-react';
+import { formatMarks, ordinal, PassBadge, Percent } from '@/features/assessment/shared';
+import type { StudentResultRow } from '@/features/assessment/types';
 
 const CLOSED = ['WITHDRAWN', 'GRADUATED', 'TRANSFERRED_OUT'];
 
@@ -165,6 +176,232 @@ function AttendanceTab({ studentId }: { studentId: string }) {
   );
 }
 
+function FeesTab({ studentId }: { studentId: string }) {
+  const query = useQuery({ queryKey: ['fees', 'student', studentId], queryFn: () => api.get<StudentFees>(`/fees/students/${studentId}`) });
+  if (query.isLoading) return <Skeleton className="h-48" />;
+  if (query.error || !query.data) return <Alert variant="destructive">{query.error?.message ?? 'Could not load fees.'}</Alert>;
+  const f = query.data;
+  if (f.vouchers.length === 0 && f.concessions.length === 0) {
+    return <EmptyState icon={Wallet} title="No fee vouchers yet" description="Vouchers appear here once they are generated for this student." />;
+  }
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-4">
+        <StatCard label="Billed" value={<Money value={f.totals.billed} />} icon={Wallet} />
+        <StatCard label="Paid" value={<Money value={f.totals.paid} />} icon={Wallet} tone="teal" />
+        <StatCard label="Balance" value={<Money value={f.totals.balance} />} icon={Wallet} tone="info" />
+        <StatCard label="Overdue" value={<Money value={f.totals.overdue} />} icon={Wallet} tone="destructive" />
+      </div>
+      <Card>
+        <CardContent className="p-0">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Voucher</TableHead>
+                <TableHead>Month</TableHead>
+                <TableHead className="hidden sm:table-cell">Due</TableHead>
+                <TableHead className="text-right">Amount</TableHead>
+                <TableHead className="text-right">Balance</TableHead>
+                <TableHead>Status</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {f.vouchers.map((v) => (
+                <TableRow key={v.id}>
+                  <TableCell>
+                    <Link href={`/fees/vouchers/${v.id}`} className="font-mono text-xs hover:underline">
+                      {v.number}
+                    </Link>
+                  </TableCell>
+                  <TableCell>{periodLabel(v.period)}</TableCell>
+                  <TableCell className="hidden sm:table-cell">{formatDate(v.dueDate)}</TableCell>
+                  <TableCell className="text-right">
+                    <Money value={v.netAmount + v.fineAmount} />
+                  </TableCell>
+                  <TableCell className="text-right font-medium">
+                    <Money value={v.balance} />
+                  </TableCell>
+                  <TableCell>
+                    <VoucherStatusBadge status={v.status} overdue={v.overdue} />
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+      {f.payments.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Receipts</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="divide-y text-sm">
+              {f.payments.map((p) => (
+                <li key={p.id} className="flex justify-between gap-3 py-2">
+                  <span>
+                    <span className="font-mono text-xs">{p.receiptNumber}</span> · {formatDate(p.paidOn)} · {PAYMENT_METHOD_LABELS[p.method]} · voucher {p.voucher.number}
+                    {p.reversalOfId ? <span className="text-destructive"> · reversal: {p.reason}</span> : null}
+                  </span>
+                  <Money value={p.amount} className={p.amount < 0 ? 'text-destructive' : 'font-medium'} />
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
+      {f.concessions.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Concessions</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="divide-y text-sm">
+              {f.concessions.map((c) => (
+                <li key={c.id} className="flex items-center justify-between gap-3 py-2">
+                  <span>
+                    {c.type === 'PERCENTAGE' ? `${c.value}%` : <Money value={c.value} />} on {c.feeHead?.name ?? 'all fees'} · {c.academicYear.name} · {c.reason}
+                  </span>
+                  <ConcessionStatusBadge status={c.status} />
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+function ResultsTab({ studentId, canPrint }: { studentId: string; canPrint: boolean }) {
+  const query = useQuery({
+    queryKey: ['student', studentId, 'results'],
+    queryFn: () => api.get<StudentResultRow[]>(`/results/students/${studentId}`),
+  });
+  if (query.isLoading) return <Skeleton className="h-48" />;
+  if (query.error) return <Alert variant="destructive">{query.error.message}</Alert>;
+  const rows = query.data ?? [];
+  if (rows.length === 0) return <EmptyState icon={FileSpreadsheet} title="No published results" description="Results appear here once an exam's results are published." />;
+  return (
+    <Card>
+      <CardContent className="p-0">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Exam</TableHead>
+              <TableHead className="hidden md:table-cell">Class</TableHead>
+              <TableHead className="text-right">Marks</TableHead>
+              <TableHead className="text-right">%</TableHead>
+              <TableHead>Grade</TableHead>
+              <TableHead>Result</TableHead>
+              <TableHead className="hidden sm:table-cell">Position</TableHead>
+              {canPrint && <TableHead />}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((r) => (
+              <TableRow key={r.exam.id}>
+                <TableCell>
+                  <p className="font-medium">{r.exam.name}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {EXAM_TYPE_LABELS[r.exam.type]} · {r.exam.academicYear.name} · {formatDate(r.exam.startDate)}
+                  </p>
+                </TableCell>
+                <TableCell className="hidden md:table-cell">
+                  {r.schoolClass.name} – {r.section.name}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {formatMarks(r.totalObtained)}/{formatMarks(r.totalMax)}
+                </TableCell>
+                <TableCell className="text-right">
+                  <Percent value={r.percentage} />
+                </TableCell>
+                <TableCell>{r.grade ?? '—'}</TableCell>
+                <TableCell>
+                  <PassBadge isPass={r.isPass} />
+                </TableCell>
+                <TableCell className="hidden sm:table-cell">{r.sectionRank ? `${ordinal(r.sectionRank)} in section` : '—'}</TableCell>
+                {canPrint && (
+                  <TableCell className="text-right">
+                    <Button size="sm" variant="ghost" asChild>
+                      <Link href={`/report-cards/${r.exam.id}/${studentId}`}>Report card</Link>
+                    </Button>
+                  </TableCell>
+                )}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
+function AccountCard({ student }: { student: StudentProfile }) {
+  const queryClient = useQueryClient();
+  const [email, setEmail] = useState('');
+  const [busy, setBusy] = useState(false);
+  if (!student.account && !student.canManageAccount) return null;
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['student', student.id] });
+  const link = async () => {
+    setBusy(true);
+    try {
+      await api.put(`/students/${student.id}/account`, { email });
+      toast.success('Sign-in account linked');
+      setEmail('');
+      await refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not link the account.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const unlink = async () => {
+    setBusy(true);
+    try {
+      await api.delete(`/students/${student.id}/account`);
+      toast.success('Sign-in account unlinked');
+      await refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not unlink the account.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Student sign-in</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        {student.account ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="font-medium">{student.account.email}</p>
+              <p className="text-muted-foreground">The student can sign in to take quizzes and see published results.</p>
+            </div>
+            {student.canManageAccount && (
+              <Button variant="outline" size="sm" onClick={unlink} loading={busy}>
+                Unlink
+              </Button>
+            )}
+          </div>
+        ) : (
+          <>
+            <p className="text-muted-foreground">Link the student&apos;s own sign-in account (a user with the Student role at this campus) for quizzes and results.</p>
+            <div className="flex gap-2">
+              <Input aria-label="Student account email" type="email" placeholder="student@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+              <Button onClick={link} loading={busy} disabled={!email.includes('@')}>
+                Link account
+              </Button>
+            </div>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 function TimelineTab({ studentId }: { studentId: string }) {
   const timeline = useQuery({
     queryKey: ['student', studentId, 'timeline'],
@@ -197,6 +434,7 @@ function TimelineTab({ studentId }: { studentId: string }) {
 export default function StudentProfilePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const { can } = useSession();
+  const initialTab = useSearchParams().get('tab') ?? 'overview';
   const queryClient = useQueryClient();
   const [dialog, setDialog] = useState<null | 'edit' | 'transfer' | 'withdraw' | 'status' | 'guardian' | 'medical'>(null);
   const [unlink, setUnlink] = useState<{ id: string; name: string } | null>(null);
@@ -323,12 +561,14 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
         <StatCard label="Age" value={age(s.dateOfBirth)} icon={UserRound} tone="info" hint={`Born ${formatDate(s.dateOfBirth)}`} />
       </div>
 
-      <Tabs defaultValue="overview">
+      <Tabs defaultValue={initialTab}>
         <TabsList className="flex-wrap">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="guardians">Guardians</TabsTrigger>
           <TabsTrigger value="academics">Enrollment history</TabsTrigger>
           {can('student_attendance:view') && <TabsTrigger value="attendance">Attendance</TabsTrigger>}
+          {can('results:view') && <TabsTrigger value="results">Results</TabsTrigger>}
+          {can('fees:view') && <TabsTrigger value="fees">Fees</TabsTrigger>}
           {s.canViewMedical && <TabsTrigger value="medical">Medical</TabsTrigger>}
           <TabsTrigger value="timeline">Timeline</TabsTrigger>
         </TabsList>
@@ -380,6 +620,7 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
               </dl>
             </CardContent>
           </Card>
+          <AccountCard student={s} />
         </TabsContent>
 
         <TabsContent value="guardians" className="space-y-4">
@@ -491,6 +732,16 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
         <TabsContent value="attendance">
           <AttendanceTab studentId={id} />
         </TabsContent>
+
+        <TabsContent value="results">
+          <ResultsTab studentId={id} canPrint={can('report_cards:view')} />
+        </TabsContent>
+
+        {can('fees:view') && (
+          <TabsContent value="fees">
+            <FeesTab studentId={id} />
+          </TabsContent>
+        )}
 
         {s.canViewMedical && (
           <TabsContent value="medical">

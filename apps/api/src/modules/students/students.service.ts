@@ -168,6 +168,8 @@ export class StudentsService {
   async profile(viewer: Viewer, access: AccessContext, id: string) {
     const { campusId } = await this.findVisible(viewer, id);
     const canViewMedical = access.hasAtCampus('student_medical:view', campusId);
+    const canSeeAccount = access.hasAtCampus('users:view', campusId);
+    const canManageAccount = fullCampusIds(viewer.scope).includes(campusId) && access.hasAtCampus('students:edit', campusId) && access.hasAtCampus('users:edit', campusId);
     const student = await this.prisma.student.findUniqueOrThrow({
       where: { id },
       select: {
@@ -233,6 +235,7 @@ export class StudentsService {
         },
         application: { select: { id: true, applicationNumber: true, status: true, createdAt: true } },
         medical: canViewMedical,
+        user: { select: { id: true, email: true, firstName: true, lastName: true, status: true } },
       },
     });
 
@@ -248,7 +251,8 @@ export class StudentsService {
       for (const c of counts) map[c.status] = c._count._all;
       attendance = { academicYear: current.academicYear, counts: map, ...summarizeAttendance(map) };
     }
-    return presentDateOnly({ ...student, currentEnrollment: current, attendance, canViewMedical });
+    const { user, ...rest } = student;
+    return presentDateOnly({ ...rest, account: canSeeAccount ? user : null, canManageAccount, currentEnrollment: current, attendance, canViewMedical });
   }
 
   /** Activity timeline built from the immutable audit log (no before/after payloads). */

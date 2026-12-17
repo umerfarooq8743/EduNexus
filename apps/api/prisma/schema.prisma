@@ -140,6 +140,40 @@ model Organization {
   studentAttendance     StudentAttendance[]
   attendanceCorrections AttendanceCorrection[]
   importJobs            ImportJob[]
+  exams                 Exam[]
+  examPapers            ExamPaper[]
+  markSheets            MarkSheet[]
+  marks                 Mark[]
+  examPublications      ExamPublication[]
+  examResults           ExamResult[]
+  assignments           Assignment[]
+  assignmentSubmissions AssignmentSubmission[]
+  questionBankItems     QuestionBankItem[]
+  quizzes               Quiz[]
+  quizAttempts          QuizAttempt[]
+  feeHeads              FeeHead[]
+  feeStructures         FeeStructure[]
+  concessions           StudentConcession[]
+  feeVouchers           FeeVoucher[]
+  feePayments           FeePayment[]
+  ledgerAccounts        LedgerAccount[]
+  journalEntries        JournalEntry[]
+  employees             Employee[]
+  staffAttendance       StaffAttendance[]
+  leaveTypes            LeaveType[]
+  leaveRequests         LeaveRequest[]
+  payComponents         PayComponent[]
+  employeeSalaries      EmployeeSalary[]
+  payrollRuns           PayrollRun[]
+  payslips              Payslip[]
+  timetables            Timetable[]
+  workflowDefinitions   WorkflowDefinition[]
+  approvalRequests      ApprovalRequest[]
+  reportDefinitions     ReportDefinition[]
+  notificationSettings   NotificationSetting[]
+  notifications          Notification[]
+  notificationDeliveries NotificationDelivery[]
+  notificationBroadcasts NotificationBroadcast[]
 
   @@map("organizations")
 }
@@ -196,6 +230,27 @@ model Campus {
   admissionApplications AdmissionApplication[]
   studentAttendance     StudentAttendance[]
   attendanceCorrections AttendanceCorrection[]
+  exams                 Exam[]
+  examPapers            ExamPaper[]
+  markSheets            MarkSheet[]
+  examPublications      ExamPublication[]
+  examResults           ExamResult[]
+  assignments           Assignment[]
+  questionBankItems     QuestionBankItem[]
+  quizzes               Quiz[]
+  feeStructures         FeeStructure[]
+  concessions           StudentConcession[]
+  feeVouchers           FeeVoucher[]
+  feePayments           FeePayment[]
+  journalEntries        JournalEntry[]
+  employees             Employee[]
+  staffAttendance       StaffAttendance[]
+  leaveRequests         LeaveRequest[]
+  payrollRuns           PayrollRun[]
+  payslips              Payslip[]
+  timetables            Timetable[]
+  approvalRequests      ApprovalRequest[]
+  notificationBroadcasts NotificationBroadcast[]
 
   @@unique([organizationId, code])
   @@index([organizationId, status])
@@ -225,25 +280,64 @@ model User {
   updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt         DateTime?  @map("deleted_at") @db.Timestamptz(3)
 
-  organization         Organization?          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  defaultCampus        Campus?                @relation("UserDefaultCampus", fields: [defaultCampusId], references: [id], onDelete: SetNull)
-  sessions             Session[]
-  tokens               UserToken[]
-  roles                UserRole[]             @relation("UserRoleUser")
-  grantedRoles         UserRole[]             @relation("UserRoleGrantedBy")
-  revokedRoles         UserRole[]             @relation("UserRoleRevokedBy")
-  principalOf          Campus[]               @relation("CampusPrincipal")
-  administratorOf      Campus[]               @relation("CampusAdministrator")
-  loginAttempts        LoginAttempt[]
-  auditLogs            AuditLog[]
-  studentProfile       Student?               @relation("StudentUser")
-  teachingAssignments  TeachingAssignment[]   @relation("TeacherAssignments")
-  assignedEnquiries    AdmissionEnquiry[]     @relation("EnquiryAssignee")
-  reviewedApplications AdmissionApplication[] @relation("ApplicationReviewer")
-  markedAttendance     StudentAttendance[]    @relation("AttendanceMarkedBy")
-  requestedCorrections AttendanceCorrection[] @relation("CorrectionRequester")
-  reviewedCorrections  AttendanceCorrection[] @relation("CorrectionReviewer")
-  importJobs           ImportJob[]            @relation("ImportCreator")
+  organization          Organization?          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  defaultCampus         Campus?                @relation("UserDefaultCampus", fields: [defaultCampusId], references: [id], onDelete: SetNull)
+  sessions              Session[]
+  tokens                UserToken[]
+  roles                 UserRole[]             @relation("UserRoleUser")
+  grantedRoles          UserRole[]             @relation("UserRoleGrantedBy")
+  revokedRoles          UserRole[]             @relation("UserRoleRevokedBy")
+  principalOf           Campus[]               @relation("CampusPrincipal")
+  administratorOf       Campus[]               @relation("CampusAdministrator")
+  loginAttempts         LoginAttempt[]
+  auditLogs             AuditLog[]
+  studentProfile        Student?               @relation("StudentUser")
+  teachingAssignments   TeachingAssignment[]   @relation("TeacherAssignments")
+  assignedEnquiries     AdmissionEnquiry[]     @relation("EnquiryAssignee")
+  reviewedApplications  AdmissionApplication[] @relation("ApplicationReviewer")
+  markedAttendance      StudentAttendance[]    @relation("AttendanceMarkedBy")
+  requestedCorrections  AttendanceCorrection[] @relation("CorrectionRequester")
+  reviewedCorrections   AttendanceCorrection[] @relation("CorrectionReviewer")
+  importJobs            ImportJob[]            @relation("ImportCreator")
+  examsCreated          Exam[]                 @relation("ExamCreator")
+  markSheetsSubmitted   MarkSheet[]            @relation("MarkSheetSubmitter")
+  markSheetsReviewed    MarkSheet[]            @relation("MarkSheetReviewer")
+  marksEntered          Mark[]                 @relation("MarkEnteredBy")
+  examsPublished        ExamPublication[]      @relation("ExamPublisher")
+  examsWithdrawn        ExamPublication[]      @relation("ExamWithdrawer")
+  assignmentsCreated    Assignment[]           @relation("AssignmentCreator")
+  submissionsGraded     AssignmentSubmission[] @relation("SubmissionGrader")
+  quizzesCreated        Quiz[]                 @relation("QuizCreator")
+  bankItemsCreated      QuestionBankItem[]     @relation("BankItemCreator")
+  quizAnswersGraded     QuizAnswer[]           @relation("QuizAnswerGrader")
+  createdFeeStructures  FeeStructure[]         @relation("FeeStructureCreator")
+  requestedConcessions  StudentConcession[]    @relation("ConcessionRequester")
+  decidedConcessions    StudentConcession[]    @relation("ConcessionDecider")
+  createdVouchers       FeeVoucher[]           @relation("VoucherCreator")
+  cancelledVouchers     FeeVoucher[]           @relation("VoucherCanceller")
+  receivedPayments      FeePayment[]           @relation("PaymentReceiver")
+  createdJournals       JournalEntry[]         @relation("JournalCreator")
+  employeeProfile       Employee?              @relation("EmployeeUser")
+  staffAttendanceMarked StaffAttendance[]      @relation("StaffAttendanceMarker")
+  leaveRequested        LeaveRequest[]         @relation("LeaveRequester")
+  leaveDecided          LeaveRequest[]         @relation("LeaveDecider")
+  leaveCancelled        LeaveRequest[]         @relation("LeaveCanceller")
+  salariesCreated       EmployeeSalary[]       @relation("SalaryCreator")
+  payrollCreated        PayrollRun[]           @relation("PayrollCreator")
+  payrollFinalized      PayrollRun[]           @relation("PayrollFinalizer")
+  payrollPaid           PayrollRun[]           @relation("PayrollPayer")
+  payrollReversed       PayrollRun[]           @relation("PayrollReverser")
+  timetablesCreated     Timetable[]            @relation("TimetableCreatedBy")
+  timetablesPublished   Timetable[]            @relation("TimetablePublishedBy")
+  timetableLessons      TimetableEntry[]       @relation("TimetableTeacher")
+  workflowsCreated      WorkflowDefinition[]   @relation("WorkflowCreatedBy")
+  workflowVersions      WorkflowVersion[]      @relation("WorkflowVersionBy")
+  approvalRequests      ApprovalRequest[]      @relation("ApprovalRequester")
+  approvalActions       ApprovalAction[]       @relation("ApprovalActor")
+  reportsCreated        ReportDefinition[]     @relation("ReportCreatedBy")
+  notifications           Notification[]
+  notificationPreferences NotificationPreference[]
+  broadcastsCreated       NotificationBroadcast[] @relation("BroadcastCreatedBy")
 
   @@index([organizationId, status])
   @@map("users")
@@ -428,6 +522,13 @@ model AcademicYear {
   enrollments           Enrollment[]
   teachingAssignments   TeachingAssignment[]
   admissionApplications AdmissionApplication[]
+  exams                 Exam[]
+  assignments           Assignment[]
+  quizzes               Quiz[]
+  feeStructures         FeeStructure[]
+  concessions           StudentConcession[]
+  feeVouchers           FeeVoucher[]
+  timetables            Timetable[]
 
   @@unique([organizationId, code])
   @@map("academic_years")
@@ -448,6 +549,7 @@ model AcademicSession {
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  exams        Exam[]
 
   @@unique([academicYearId, code])
   @@index([organizationId])
@@ -474,6 +576,11 @@ model SchoolClass {
   classSubjects         ClassSubject[]
   admissionEnquiries    AdmissionEnquiry[]
   admissionApplications AdmissionApplication[]
+  examPapers            ExamPaper[]
+  questionBankItems     QuestionBankItem[]
+  examResults           ExamResult[]
+  feeStructures         FeeStructure[]
+  feeVouchers           FeeVoucher[]
 
   @@unique([campusId, code])
   @@index([organizationId, campusId])
@@ -502,6 +609,12 @@ model Section {
   enrollments         Enrollment[]
   teachingAssignments TeachingAssignment[]
   attendance          StudentAttendance[]
+  markSheets          MarkSheet[]
+  examResults         ExamResult[]
+  assignments         Assignment[]
+  quizzes             Quiz[]
+  feeVouchers         FeeVoucher[]
+  timetableEntries    TimetableEntry[]
 
   @@unique([classId, code])
   @@index([organizationId, campusId])
@@ -521,6 +634,7 @@ model Department {
   organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   subjects     Subject[]
   designations Designation[]
+  employees    Employee[]
 
   @@unique([organizationId, code])
   @@map("departments")
@@ -539,6 +653,7 @@ model Designation {
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   department   Department?  @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  employees    Employee[]
 
   @@unique([organizationId, code])
   @@map("designations")
@@ -562,6 +677,11 @@ model Subject {
   department          Department?          @relation(fields: [departmentId], references: [id], onDelete: Restrict)
   classSubjects       ClassSubject[]
   teachingAssignments TeachingAssignment[]
+  examPapers          ExamPaper[]
+  assignments         Assignment[]
+  quizzes             Quiz[]
+  questionBankItems   QuestionBankItem[]
+  timetableEntries    TimetableEntry[]
 
   @@unique([organizationId, code])
   @@map("subjects")
@@ -625,10 +745,11 @@ model PeriodDefinition {
   createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  campus       Campus              @relation(fields: [campusId], references: [id], onDelete: Restrict)
-  shift        Shift               @relation(fields: [shiftId], references: [id], onDelete: Restrict)
-  attendance   StudentAttendance[]
+  organization     Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus           Campus              @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  shift            Shift               @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  attendance       StudentAttendance[]
+  timetableEntries TimetableEntry[]
 
   @@index([shiftId, sortOrder])
   @@map("period_definitions")
@@ -649,10 +770,11 @@ model Room {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
-  category     Lookup?      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  sections     Section[]
+  organization     Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus           Campus           @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  category         Lookup?          @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  sections         Section[]
+  timetableEntries TimetableEntry[]
 
   @@unique([campusId, code])
   @@map("rooms")
@@ -671,6 +793,7 @@ model GradingScale {
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   bands        GradeBand[]
+  exams        Exam[]
 
   @@unique([organizationId, name])
   @@map("grading_scales")
@@ -862,15 +985,22 @@ model Student {
   updatedAt           DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt           DateTime?     @map("deleted_at") @db.Timestamptz(3)
 
-  organization      Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  campus            Campus                @relation(fields: [campusId], references: [id], onDelete: Restrict)
-  admissionCategory Lookup?               @relation("StudentAdmissionCategory", fields: [admissionCategoryId], references: [id], onDelete: Restrict)
-  user              User?                 @relation("StudentUser", fields: [userId], references: [id], onDelete: SetNull)
-  guardians         StudentGuardian[]
-  medical           StudentMedical?
-  enrollments       Enrollment[]
-  attendance        StudentAttendance[]
-  application       AdmissionApplication?
+  organization          Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus                Campus                 @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  admissionCategory     Lookup?                @relation("StudentAdmissionCategory", fields: [admissionCategoryId], references: [id], onDelete: Restrict)
+  user                  User?                  @relation("StudentUser", fields: [userId], references: [id], onDelete: SetNull)
+  guardians             StudentGuardian[]
+  medical               StudentMedical?
+  enrollments           Enrollment[]
+  attendance            StudentAttendance[]
+  application           AdmissionApplication?
+  marks                 Mark[]
+  examResults           ExamResult[]
+  assignmentSubmissions AssignmentSubmission[]
+  quizAttempts          QuizAttempt[]
+  concessions           StudentConcession[]
+  feeVouchers           FeeVoucher[]
+  feePayments           FeePayment[]
 
   @@unique([organizationId, admissionNumber])
   @@index([organizationId, campusId, status])
@@ -1131,4 +1261,1389 @@ model ImportJob {
 
   @@index([organizationId, createdAt(sort: Desc)])
   @@map("import_jobs")
+}
+
+// ==================== Phase C — Assessment ====================
+
+enum ExamType {
+  UNIT_TEST
+  MIDTERM
+  FINAL
+  MOCK
+  OTHER
+}
+
+/// DRAFT: setup only · SCHEDULED: schedule visible, marks entry open · PUBLISHED: results published, marks locked.
+enum ExamStatus {
+  DRAFT
+  SCHEDULED
+  PUBLISHED
+}
+
+/// DRAFT (teacher entering) → SUBMITTED → APPROVED; reviewers can return or reopen with a note.
+enum MarkSheetStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+}
+
+enum AssignmentStatus {
+  OPEN
+  CLOSED
+}
+
+enum SubmissionStatus {
+  PENDING
+  SUBMITTED
+  LATE
+  GRADED
+  MISSING
+}
+
+enum QuestionType {
+  SINGLE_CHOICE
+  MULTIPLE_CHOICE
+  TRUE_FALSE
+  SHORT_ANSWER
+}
+
+enum QuestionDifficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum QuizStatus {
+  DRAFT
+  PUBLISHED
+  CLOSED
+}
+
+enum QuizAttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+}
+
+model Exam {
+  id                String     @id @default(uuid(7)) @db.Uuid
+  organizationId    String     @map("organization_id") @db.Uuid
+  campusId          String     @map("campus_id") @db.Uuid
+  academicYearId    String     @map("academic_year_id") @db.Uuid
+  academicSessionId String?    @map("academic_session_id") @db.Uuid
+  gradingScaleId    String     @map("grading_scale_id") @db.Uuid
+  name              String     @db.VarChar(120)
+  type              ExamType   @default(OTHER)
+  startDate         DateTime   @map("start_date") @db.Date
+  endDate           DateTime   @map("end_date") @db.Date
+  status            ExamStatus @default(DRAFT)
+  instructions      String?    @db.VarChar(2000)
+  createdById       String     @map("created_by_id") @db.Uuid
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization    Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus          Campus            @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  academicYear    AcademicYear      @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  academicSession AcademicSession?  @relation(fields: [academicSessionId], references: [id], onDelete: Restrict)
+  gradingScale    GradingScale      @relation(fields: [gradingScaleId], references: [id], onDelete: Restrict)
+  createdBy       User              @relation("ExamCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  papers          ExamPaper[]
+  publications    ExamPublication[]
+  results         ExamResult[]
+
+  @@unique([campusId, academicYearId, name])
+  @@index([organizationId, campusId, status])
+  @@map("exams")
+}
+
+model ExamPaper {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  organizationId  String    @map("organization_id") @db.Uuid
+  campusId        String    @map("campus_id") @db.Uuid
+  examId          String    @map("exam_id") @db.Uuid
+  classId         String    @map("class_id") @db.Uuid
+  subjectId       String    @map("subject_id") @db.Uuid
+  paperDate       DateTime? @map("paper_date") @db.Date
+  startTime       String?   @map("start_time") @db.VarChar(5)
+  durationMinutes Int?      @map("duration_minutes")
+  maxMarks        Decimal   @map("max_marks") @db.Decimal(6, 2)
+  passMarks       Decimal   @map("pass_marks") @db.Decimal(6, 2)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  exam         Exam         @relation(fields: [examId], references: [id], onDelete: Restrict)
+  schoolClass  SchoolClass  @relation(fields: [classId], references: [id], onDelete: Restrict)
+  subject      Subject      @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  markSheets   MarkSheet[]
+  marks        Mark[]
+
+  @@unique([examId, classId, subjectId])
+  @@index([classId])
+  @@map("exam_papers")
+}
+
+model MarkSheet {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  campusId       String          @map("campus_id") @db.Uuid
+  paperId        String          @map("paper_id") @db.Uuid
+  sectionId      String          @map("section_id") @db.Uuid
+  status         MarkSheetStatus @default(DRAFT)
+  submittedById  String?         @map("submitted_by_id") @db.Uuid
+  submittedAt    DateTime?       @map("submitted_at") @db.Timestamptz(3)
+  reviewedById   String?         @map("reviewed_by_id") @db.Uuid
+  reviewedAt     DateTime?       @map("reviewed_at") @db.Timestamptz(3)
+  reviewNote     String?         @map("review_note") @db.VarChar(500)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  paper        ExamPaper    @relation(fields: [paperId], references: [id], onDelete: Restrict)
+  section      Section      @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  submittedBy  User?        @relation("MarkSheetSubmitter", fields: [submittedById], references: [id], onDelete: SetNull)
+  reviewedBy   User?        @relation("MarkSheetReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  marks        Mark[]
+
+  @@unique([paperId, sectionId])
+  @@index([organizationId, campusId, status])
+  @@map("mark_sheets")
+}
+
+model Mark {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  markSheetId    String   @map("mark_sheet_id") @db.Uuid
+  paperId        String   @map("paper_id") @db.Uuid
+  studentId      String   @map("student_id") @db.Uuid
+  marksObtained  Decimal? @map("marks_obtained") @db.Decimal(6, 2)
+  isAbsent       Boolean  @default(false) @map("is_absent")
+  remarks        String?  @db.VarChar(300)
+  enteredById    String   @map("entered_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  markSheet    MarkSheet    @relation(fields: [markSheetId], references: [id], onDelete: Restrict)
+  paper        ExamPaper    @relation(fields: [paperId], references: [id], onDelete: Restrict)
+  student      Student      @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  enteredBy    User         @relation("MarkEnteredBy", fields: [enteredById], references: [id], onDelete: Restrict)
+
+  @@unique([paperId, studentId])
+  @@index([studentId])
+  @@map("marks")
+}
+
+/// One row per publication. Withdrawing keeps the row (and its results) for history.
+model ExamPublication {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  campusId       String    @map("campus_id") @db.Uuid
+  examId         String    @map("exam_id") @db.Uuid
+  publishedById  String    @map("published_by_id") @db.Uuid
+  publishedAt    DateTime  @default(now()) @map("published_at") @db.Timestamptz(3)
+  withdrawnById  String?   @map("withdrawn_by_id") @db.Uuid
+  withdrawnAt    DateTime? @map("withdrawn_at") @db.Timestamptz(3)
+  withdrawReason String?   @map("withdraw_reason") @db.VarChar(500)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  exam         Exam         @relation(fields: [examId], references: [id], onDelete: Restrict)
+  publishedBy  User         @relation("ExamPublisher", fields: [publishedById], references: [id], onDelete: Restrict)
+  withdrawnBy  User?        @relation("ExamWithdrawer", fields: [withdrawnById], references: [id], onDelete: SetNull)
+  results      ExamResult[]
+
+  @@index([examId])
+  @@map("exam_publications")
+}
+
+/// Immutable result snapshot computed at publication time.
+model ExamResult {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  campusId       String   @map("campus_id") @db.Uuid
+  publicationId  String   @map("publication_id") @db.Uuid
+  examId         String   @map("exam_id") @db.Uuid
+  studentId      String   @map("student_id") @db.Uuid
+  classId        String   @map("class_id") @db.Uuid
+  sectionId      String   @map("section_id") @db.Uuid
+  totalObtained  Decimal  @map("total_obtained") @db.Decimal(8, 2)
+  totalMax       Decimal  @map("total_max") @db.Decimal(8, 2)
+  percentage     Decimal  @db.Decimal(5, 2)
+  grade          String?  @db.VarChar(10)
+  gradePoint     Decimal? @map("grade_point") @db.Decimal(4, 2)
+  isPass         Boolean  @map("is_pass")
+  sectionRank    Int?     @map("section_rank")
+  classRank      Int?     @map("class_rank")
+  subjects       Json
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus          @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  publication  ExamPublication @relation(fields: [publicationId], references: [id], onDelete: Restrict)
+  exam         Exam            @relation(fields: [examId], references: [id], onDelete: Restrict)
+  student      Student         @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  schoolClass  SchoolClass     @relation(fields: [classId], references: [id], onDelete: Restrict)
+  section      Section         @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+
+  @@unique([publicationId, studentId])
+  @@index([studentId])
+  @@index([examId, sectionId])
+  @@map("exam_results")
+}
+
+model Assignment {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  campusId       String           @map("campus_id") @db.Uuid
+  academicYearId String           @map("academic_year_id") @db.Uuid
+  sectionId      String           @map("section_id") @db.Uuid
+  subjectId      String           @map("subject_id") @db.Uuid
+  title          String           @db.VarChar(160)
+  instructions   String?          @db.VarChar(4000)
+  assignedDate   DateTime         @map("assigned_date") @db.Date
+  dueDate        DateTime         @map("due_date") @db.Date
+  maxMarks       Decimal?         @map("max_marks") @db.Decimal(6, 2)
+  status         AssignmentStatus @default(OPEN)
+  createdById    String           @map("created_by_id") @db.Uuid
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus                 @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  academicYear AcademicYear           @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  section      Section                @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  subject      Subject                @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  createdBy    User                   @relation("AssignmentCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  submissions  AssignmentSubmission[]
+
+  @@index([organizationId, campusId, sectionId])
+  @@map("assignments")
+}
+
+model AssignmentSubmission {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  assignmentId   String           @map("assignment_id") @db.Uuid
+  studentId      String           @map("student_id") @db.Uuid
+  status         SubmissionStatus @default(PENDING)
+  submittedOn    DateTime?        @map("submitted_on") @db.Date
+  marks          Decimal?         @db.Decimal(6, 2)
+  feedback       String?          @db.VarChar(1000)
+  gradedById     String?          @map("graded_by_id") @db.Uuid
+  gradedAt       DateTime?        @map("graded_at") @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  assignment   Assignment   @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  student      Student      @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  gradedBy     User?        @relation("SubmissionGrader", fields: [gradedById], references: [id], onDelete: SetNull)
+
+  @@unique([assignmentId, studentId])
+  @@index([studentId])
+  @@map("assignment_submissions")
+}
+
+/// Reusable questions per campus and subject. Quizzes copy them, so editing the bank never changes a quiz.
+model QuestionBankItem {
+  id               String             @id @default(uuid(7)) @db.Uuid
+  organizationId   String             @map("organization_id") @db.Uuid
+  campusId         String             @map("campus_id") @db.Uuid
+  subjectId        String             @map("subject_id") @db.Uuid
+  classId          String?            @map("class_id") @db.Uuid
+  type             QuestionType
+  difficulty       QuestionDifficulty @default(MEDIUM)
+  text             String             @db.VarChar(2000)
+  options          Json               @default("[]")
+  correctOptionIds String[]           @map("correct_option_ids") @db.VarChar(20)
+  acceptedAnswers  String[]           @map("accepted_answers") @db.VarChar(200)
+  marks            Decimal            @db.Decimal(6, 2)
+  explanation      String?            @db.VarChar(2000)
+  isActive         Boolean            @default(true) @map("is_active")
+  createdById      String             @map("created_by_id") @db.Uuid
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus        Campus         @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  subject       Subject        @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  schoolClass   SchoolClass?   @relation(fields: [classId], references: [id], onDelete: Restrict)
+  createdBy     User           @relation("BankItemCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  quizQuestions QuizQuestion[]
+
+  @@index([organizationId, campusId, subjectId])
+  @@map("question_bank_items")
+}
+
+/// An online quiz for one section and subject, open between `opensAt` and `closesAt`.
+model Quiz {
+  id               String     @id @default(uuid(7)) @db.Uuid
+  organizationId   String     @map("organization_id") @db.Uuid
+  campusId         String     @map("campus_id") @db.Uuid
+  academicYearId   String     @map("academic_year_id") @db.Uuid
+  sectionId        String     @map("section_id") @db.Uuid
+  subjectId        String     @map("subject_id") @db.Uuid
+  title            String     @db.VarChar(160)
+  instructions     String?    @db.VarChar(4000)
+  status           QuizStatus @default(DRAFT)
+  opensAt          DateTime   @map("opens_at") @db.Timestamptz(3)
+  closesAt         DateTime   @map("closes_at") @db.Timestamptz(3)
+  timeLimitMinutes Int?       @map("time_limit_minutes")
+  maxAttempts      Int        @default(1) @map("max_attempts")
+  shuffleQuestions Boolean    @default(false) @map("shuffle_questions")
+  showAnswers      Boolean    @default(true) @map("show_answers")
+  publishedAt      DateTime?  @map("published_at") @db.Timestamptz(3)
+  closedAt         DateTime?  @map("closed_at") @db.Timestamptz(3)
+  createdById      String     @map("created_by_id") @db.Uuid
+  createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus         @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  academicYear AcademicYear   @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  section      Section        @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  subject      Subject        @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  createdBy    User           @relation("QuizCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  questions    QuizQuestion[]
+  attempts     QuizAttempt[]
+
+  @@index([organizationId, campusId, status])
+  @@index([sectionId, subjectId])
+  @@map("quizzes")
+}
+
+/// A quiz's own copy of a question. Frozen by a database trigger once the quiz is published.
+model QuizQuestion {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  quizId           String       @map("quiz_id") @db.Uuid
+  position         Int
+  type             QuestionType
+  text             String       @db.VarChar(2000)
+  options          Json         @default("[]")
+  correctOptionIds String[]     @map("correct_option_ids") @db.VarChar(20)
+  acceptedAnswers  String[]     @map("accepted_answers") @db.VarChar(200)
+  marks            Decimal      @db.Decimal(6, 2)
+  explanation      String?      @db.VarChar(2000)
+  sourceItemId     String?      @map("source_item_id") @db.Uuid
+
+  quiz       Quiz              @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  sourceItem QuestionBankItem? @relation(fields: [sourceItemId], references: [id], onDelete: SetNull)
+  answers    QuizAnswer[]
+
+  @@index([quizId, position])
+  @@map("quiz_questions")
+}
+
+model QuizAttempt {
+  id             String            @id @default(uuid(7)) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  quizId         String            @map("quiz_id") @db.Uuid
+  studentId      String            @map("student_id") @db.Uuid
+  attemptNumber  Int               @map("attempt_number")
+  status         QuizAttemptStatus @default(IN_PROGRESS)
+  questionOrder  String[]          @map("question_order") @db.Uuid
+  startedAt      DateTime          @default(now()) @map("started_at") @db.Timestamptz(3)
+  deadlineAt     DateTime          @map("deadline_at") @db.Timestamptz(3)
+  submittedAt    DateTime?         @map("submitted_at") @db.Timestamptz(3)
+  autoSubmitted  Boolean           @default(false) @map("auto_submitted")
+  score          Decimal?          @db.Decimal(8, 2)
+  maxScore       Decimal           @map("max_score") @db.Decimal(8, 2)
+  pendingReview  Int               @default(0) @map("pending_review")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  quiz         Quiz         @relation(fields: [quizId], references: [id], onDelete: Restrict)
+  student      Student      @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  answers      QuizAnswer[]
+
+  @@unique([quizId, studentId, attemptNumber])
+  @@index([studentId])
+  @@map("quiz_attempts")
+}
+
+model QuizAnswer {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  attemptId         String    @map("attempt_id") @db.Uuid
+  questionId        String    @map("question_id") @db.Uuid
+  selectedOptionIds String[]  @map("selected_option_ids") @db.VarChar(20)
+  textAnswer        String?   @map("text_answer") @db.VarChar(2000)
+  isCorrect         Boolean?  @map("is_correct")
+  marksAwarded      Decimal?  @map("marks_awarded") @db.Decimal(6, 2)
+  gradedById        String?   @map("graded_by_id") @db.Uuid
+  gradedAt          DateTime? @map("graded_at") @db.Timestamptz(3)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  attempt  QuizAttempt  @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  gradedBy User?        @relation("QuizAnswerGrader", fields: [gradedById], references: [id], onDelete: SetNull)
+
+  @@unique([attemptId, questionId])
+  @@index([questionId])
+  @@map("quiz_answers")
+}
+
+// ── Phase D: Finance ─────────────────────────────────────────────────────────
+
+enum FeeFrequency {
+  MONTHLY
+  ANNUAL
+  ONE_TIME
+}
+
+enum FeeVoucherStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+  CANCELLED
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+  CHEQUE
+  CARD
+  ONLINE
+}
+
+enum ConcessionType {
+  PERCENTAGE
+  FIXED
+}
+
+enum ConcessionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  REVOKED
+}
+
+enum LedgerAccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  INCOME
+  EXPENSE
+}
+
+enum JournalSource {
+  FEE_VOUCHER
+  FEE_VOUCHER_CANCEL
+  LATE_FEE
+  FEE_PAYMENT
+  FEE_PAYMENT_REVERSAL
+  MANUAL
+  MANUAL_REVERSAL
+  PAYROLL
+  PAYROLL_PAYMENT
+  PAYROLL_REVERSAL
+}
+
+model FeeHead {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  organizationId   String       @map("organization_id") @db.Uuid
+  name             String       @db.VarChar(80)
+  code             String       @db.VarChar(20)
+  description      String?      @db.VarChar(300)
+  defaultFrequency FeeFrequency @default(MONTHLY) @map("default_frequency")
+  sortOrder        Int          @default(0) @map("sort_order")
+  isActive         Boolean      @default(true) @map("is_active")
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  structureItems FeeStructureItem[]
+  voucherLines   FeeVoucherLine[]
+  concessions    StudentConcession[]
+
+  @@unique([organizationId, code])
+  @@map("fee_heads")
+}
+
+model FeeStructure {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  campusId       String   @map("campus_id") @db.Uuid
+  academicYearId String   @map("academic_year_id") @db.Uuid
+  classId        String   @map("class_id") @db.Uuid
+  name           String   @db.VarChar(120)
+  dueDay         Int      @default(10) @map("due_day")
+  lateFee        Decimal  @default(0) @map("late_fee") @db.Decimal(12, 2)
+  isActive       Boolean  @default(true) @map("is_active")
+  createdById    String   @map("created_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus             @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  academicYear AcademicYear       @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  schoolClass  SchoolClass        @relation(fields: [classId], references: [id], onDelete: Restrict)
+  createdBy    User               @relation("FeeStructureCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  items        FeeStructureItem[]
+  vouchers     FeeVoucher[]
+
+  @@unique([academicYearId, classId])
+  @@index([organizationId, campusId])
+  @@map("fee_structures")
+}
+
+model FeeStructureItem {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  structureId String       @map("structure_id") @db.Uuid
+  feeHeadId   String       @map("fee_head_id") @db.Uuid
+  amount      Decimal      @db.Decimal(12, 2)
+  frequency   FeeFrequency
+
+  structure FeeStructure @relation(fields: [structureId], references: [id], onDelete: Cascade)
+  feeHead   FeeHead      @relation(fields: [feeHeadId], references: [id], onDelete: Restrict)
+
+  @@unique([structureId, feeHeadId])
+  @@map("fee_structure_items")
+}
+
+model StudentConcession {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  campusId       String           @map("campus_id") @db.Uuid
+  studentId      String           @map("student_id") @db.Uuid
+  academicYearId String           @map("academic_year_id") @db.Uuid
+  feeHeadId      String?          @map("fee_head_id") @db.Uuid
+  type           ConcessionType
+  value          Decimal          @db.Decimal(12, 2)
+  reason         String           @db.VarChar(500)
+  status         ConcessionStatus @default(PENDING)
+  requestedById  String           @map("requested_by_id") @db.Uuid
+  decidedById    String?          @map("decided_by_id") @db.Uuid
+  decidedAt      DateTime?        @map("decided_at") @db.Timestamptz(3)
+  decisionNote   String?          @map("decision_note") @db.VarChar(500)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  student      Student      @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  feeHead      FeeHead?     @relation(fields: [feeHeadId], references: [id], onDelete: Restrict)
+  requestedBy  User         @relation("ConcessionRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  decidedBy    User?        @relation("ConcessionDecider", fields: [decidedById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, campusId, status])
+  @@index([studentId, academicYearId])
+  @@map("student_concessions")
+}
+
+model FeeVoucher {
+  id               String           @id @default(uuid(7)) @db.Uuid
+  organizationId   String           @map("organization_id") @db.Uuid
+  campusId         String           @map("campus_id") @db.Uuid
+  academicYearId   String           @map("academic_year_id") @db.Uuid
+  studentId        String           @map("student_id") @db.Uuid
+  sectionId        String           @map("section_id") @db.Uuid
+  classId          String           @map("class_id") @db.Uuid
+  structureId      String?          @map("structure_id") @db.Uuid
+  number           String           @db.VarChar(30)
+  period           String           @db.Char(7)
+  issueDate        DateTime         @map("issue_date") @db.Date
+  dueDate          DateTime         @map("due_date") @db.Date
+  grossAmount      Decimal          @map("gross_amount") @db.Decimal(12, 2)
+  concessionAmount Decimal          @map("concession_amount") @db.Decimal(12, 2)
+  netAmount        Decimal          @map("net_amount") @db.Decimal(12, 2)
+  lateFee          Decimal          @default(0) @map("late_fee") @db.Decimal(12, 2)
+  fineAmount       Decimal          @default(0) @map("fine_amount") @db.Decimal(12, 2)
+  paidAmount       Decimal          @default(0) @map("paid_amount") @db.Decimal(12, 2)
+  status           FeeVoucherStatus @default(UNPAID)
+  cancelledAt      DateTime?        @map("cancelled_at") @db.Timestamptz(3)
+  cancelledById    String?          @map("cancelled_by_id") @db.Uuid
+  cancelReason     String?          @map("cancel_reason") @db.VarChar(500)
+  createdById      String           @map("created_by_id") @db.Uuid
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus           @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  academicYear AcademicYear     @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  student      Student          @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  section      Section          @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  schoolClass  SchoolClass      @relation(fields: [classId], references: [id], onDelete: Restrict)
+  structure    FeeStructure?    @relation(fields: [structureId], references: [id], onDelete: SetNull)
+  cancelledBy  User?            @relation("VoucherCanceller", fields: [cancelledById], references: [id], onDelete: Restrict)
+  createdBy    User             @relation("VoucherCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  lines        FeeVoucherLine[]
+  payments     FeePayment[]
+
+  @@unique([organizationId, number])
+  @@index([organizationId, campusId, period])
+  @@index([studentId])
+  @@index([status, dueDate])
+  @@map("fee_vouchers")
+}
+
+model FeeVoucherLine {
+  id          String  @id @default(uuid(7)) @db.Uuid
+  voucherId   String  @map("voucher_id") @db.Uuid
+  feeHeadId   String  @map("fee_head_id") @db.Uuid
+  position    Int
+  description String  @db.VarChar(120)
+  amount      Decimal @db.Decimal(12, 2)
+  concession  Decimal @db.Decimal(12, 2)
+  net         Decimal @db.Decimal(12, 2)
+
+  voucher FeeVoucher @relation(fields: [voucherId], references: [id], onDelete: Restrict)
+  feeHead FeeHead    @relation(fields: [feeHeadId], references: [id], onDelete: Restrict)
+
+  @@unique([voucherId, position])
+  @@index([feeHeadId])
+  @@map("fee_voucher_lines")
+}
+
+model FeePayment {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  campusId       String        @map("campus_id") @db.Uuid
+  voucherId      String        @map("voucher_id") @db.Uuid
+  studentId      String        @map("student_id") @db.Uuid
+  receiptNumber  String        @map("receipt_number") @db.VarChar(30)
+  amount         Decimal       @db.Decimal(12, 2)
+  method         PaymentMethod
+  reference      String?       @db.VarChar(80)
+  paidOn         DateTime      @map("paid_on") @db.Date
+  note           String?       @db.VarChar(300)
+  receivedById   String        @map("received_by_id") @db.Uuid
+  reversalOfId   String?       @unique @map("reversal_of_id") @db.Uuid
+  reason         String?       @db.VarChar(500)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  voucher      FeeVoucher   @relation(fields: [voucherId], references: [id], onDelete: Restrict)
+  student      Student      @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  receivedBy   User         @relation("PaymentReceiver", fields: [receivedById], references: [id], onDelete: Restrict)
+  reversalOf   FeePayment?  @relation("PaymentReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
+  reversal     FeePayment?  @relation("PaymentReversal")
+
+  @@unique([organizationId, receiptNumber])
+  @@index([organizationId, campusId, paidOn])
+  @@index([voucherId])
+  @@map("fee_payments")
+}
+
+model LedgerAccount {
+  id             String            @id @default(uuid(7)) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  code           String            @db.VarChar(6)
+  name           String            @db.VarChar(120)
+  type           LedgerAccountType
+  description    String?           @db.VarChar(300)
+  systemKey      String?           @map("system_key") @db.VarChar(30)
+  isActive       Boolean           @default(true) @map("is_active")
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  lines        JournalLine[]
+
+  @@unique([organizationId, code])
+  @@unique([organizationId, systemKey])
+  @@map("ledger_accounts")
+}
+
+model JournalEntry {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  campusId       String?       @map("campus_id") @db.Uuid
+  number         String        @db.VarChar(30)
+  entryDate      DateTime      @map("entry_date") @db.Date
+  source         JournalSource
+  sourceId       String?       @map("source_id") @db.Uuid
+  memo           String        @db.VarChar(300)
+  createdById    String        @map("created_by_id") @db.Uuid
+  reversalOfId   String?       @unique @map("reversal_of_id") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus?       @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  createdBy    User          @relation("JournalCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  reversalOf   JournalEntry? @relation("JournalReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
+  reversal     JournalEntry? @relation("JournalReversal")
+  lines        JournalLine[]
+
+  @@unique([organizationId, number])
+  @@index([organizationId, entryDate])
+  @@index([source, sourceId])
+  @@map("journal_entries")
+}
+
+model JournalLine {
+  id        String  @id @default(uuid(7)) @db.Uuid
+  entryId   String  @map("entry_id") @db.Uuid
+  accountId String  @map("account_id") @db.Uuid
+  position  Int
+  debit     Decimal @default(0) @db.Decimal(14, 2)
+  credit    Decimal @default(0) @db.Decimal(14, 2)
+  note      String? @db.VarChar(200)
+
+  entry   JournalEntry  @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  account LedgerAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@unique([entryId, position])
+  @@index([accountId])
+  @@map("journal_lines")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Phase E — Human resources & payroll
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum EmploymentType {
+  PERMANENT
+  CONTRACT
+  PART_TIME
+  VISITING
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  SUSPENDED
+  RESIGNED
+  TERMINATED
+  RETIRED
+}
+
+enum StaffAttendanceStatus {
+  PRESENT
+  LATE
+  HALF_DAY
+  ABSENT
+  ON_LEAVE
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum PayComponentType {
+  EARNING
+  DEDUCTION
+}
+
+enum PayrollStatus {
+  DRAFT
+  FINALIZED
+  PAID
+  REVERSED
+}
+
+model Employee {
+  id                    String         @id @default(uuid(7)) @db.Uuid
+  organizationId        String         @map("organization_id") @db.Uuid
+  campusId              String         @map("campus_id") @db.Uuid
+  employeeNumber        String         @map("employee_number") @db.VarChar(30)
+  /// Optional sign-in account (self-service leave and payslips).
+  userId                String?        @unique @map("user_id") @db.Uuid
+  firstName             String         @map("first_name") @db.VarChar(80)
+  lastName              String         @map("last_name") @db.VarChar(80)
+  gender                Gender
+  dateOfBirth           DateTime?      @map("date_of_birth") @db.Date
+  nationalId            String?        @map("national_id") @db.VarChar(40)
+  email                 String?        @db.VarChar(254)
+  phone                 String?        @db.VarChar(30)
+  address               String?        @db.VarChar(300)
+  qualification         String?        @db.VarChar(200)
+  departmentId          String?        @map("department_id") @db.Uuid
+  designationId         String?        @map("designation_id") @db.Uuid
+  employmentType        EmploymentType @default(PERMANENT) @map("employment_type")
+  status                EmployeeStatus @default(ACTIVE)
+  joinDate              DateTime       @map("join_date") @db.Date
+  leftOn                DateTime?      @map("left_on") @db.Date
+  leftReason            String?        @map("left_reason") @db.VarChar(500)
+  emergencyContactName  String?        @map("emergency_contact_name") @db.VarChar(120)
+  emergencyContactPhone String?        @map("emergency_contact_phone") @db.VarChar(30)
+  createdAt             DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization  Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus        Campus            @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  user          User?             @relation("EmployeeUser", fields: [userId], references: [id], onDelete: SetNull)
+  department    Department?       @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  designation   Designation?      @relation(fields: [designationId], references: [id], onDelete: Restrict)
+  attendance    StaffAttendance[]
+  leaveRequests LeaveRequest[]
+  salaries      EmployeeSalary[]
+  payslips      Payslip[]
+
+  @@unique([organizationId, employeeNumber])
+  @@index([campusId, status])
+  @@index([organizationId, lastName, firstName])
+  @@map("employees")
+}
+
+model StaffAttendance {
+  id             String                @id @default(uuid(7)) @db.Uuid
+  organizationId String                @map("organization_id") @db.Uuid
+  campusId       String                @map("campus_id") @db.Uuid
+  employeeId     String                @map("employee_id") @db.Uuid
+  date           DateTime              @db.Date
+  status         StaffAttendanceStatus
+  checkIn        String?               @map("check_in") @db.VarChar(5)
+  checkOut       String?               @map("check_out") @db.VarChar(5)
+  note           String?               @db.VarChar(200)
+  markedById     String                @map("marked_by_id") @db.Uuid
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  markedBy     User         @relation("StaffAttendanceMarker", fields: [markedById], references: [id], onDelete: Restrict)
+
+  @@unique([employeeId, date])
+  @@index([campusId, date])
+  @@map("staff_attendance")
+}
+
+model LeaveType {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String   @db.VarChar(80)
+  code           String   @db.VarChar(20)
+  description    String?  @db.VarChar(300)
+  /// Days allowed per calendar year; 0 = no annual limit.
+  daysPerYear    Int      @map("days_per_year")
+  isPaid         Boolean  @default(true) @map("is_paid")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  requests     LeaveRequest[]
+
+  @@unique([organizationId, code])
+  @@map("leave_types")
+}
+
+model LeaveRequest {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  organizationId String      @map("organization_id") @db.Uuid
+  campusId       String      @map("campus_id") @db.Uuid
+  employeeId     String      @map("employee_id") @db.Uuid
+  leaveTypeId    String      @map("leave_type_id") @db.Uuid
+  startDate      DateTime    @map("start_date") @db.Date
+  endDate        DateTime    @map("end_date") @db.Date
+  /// Working days covered (weekly days off and holidays excluded).
+  days           Int
+  reason         String      @db.VarChar(500)
+  status         LeaveStatus @default(PENDING)
+  requestedById  String      @map("requested_by_id") @db.Uuid
+  decidedById    String?     @map("decided_by_id") @db.Uuid
+  decidedAt      DateTime?   @map("decided_at") @db.Timestamptz(3)
+  decisionNote   String?     @map("decision_note") @db.VarChar(500)
+  cancelledById  String?     @map("cancelled_by_id") @db.Uuid
+  cancelledAt    DateTime?   @map("cancelled_at") @db.Timestamptz(3)
+  cancelReason   String?     @map("cancel_reason") @db.VarChar(500)
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  leaveType    LeaveType    @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
+  requestedBy  User         @relation("LeaveRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  decidedBy    User?        @relation("LeaveDecider", fields: [decidedById], references: [id], onDelete: Restrict)
+  cancelledBy  User?        @relation("LeaveCanceller", fields: [cancelledById], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, startDate])
+  @@index([campusId, status])
+  @@map("leave_requests")
+}
+
+model PayComponent {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  name           String           @db.VarChar(80)
+  code           String           @db.VarChar(20)
+  type           PayComponentType
+  sortOrder      Int              @default(0) @map("sort_order")
+  isActive       Boolean          @default(true) @map("is_active")
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  salaryItems  EmployeeSalaryItem[]
+
+  @@unique([organizationId, code])
+  @@map("pay_components")
+}
+
+/// Salary history: each revision is a new row from its effective date; rows are never updated.
+model EmployeeSalary {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  employeeId     String        @map("employee_id") @db.Uuid
+  effectiveFrom  DateTime      @map("effective_from") @db.Date
+  basicSalary    Decimal       @map("basic_salary") @db.Decimal(12, 2)
+  paymentMethod  PaymentMethod @default(BANK_TRANSFER) @map("payment_method")
+  bankName       String?       @map("bank_name") @db.VarChar(80)
+  accountTitle   String?       @map("account_title") @db.VarChar(120)
+  accountNumber  String?       @map("account_number") @db.VarChar(40)
+  note           String?       @db.VarChar(300)
+  createdById    String        @map("created_by_id") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  employee     Employee             @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  createdBy    User                 @relation("SalaryCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  items        EmployeeSalaryItem[]
+  payslips     Payslip[]
+
+  @@unique([employeeId, effectiveFrom])
+  @@map("employee_salaries")
+}
+
+model EmployeeSalaryItem {
+  id          String  @id @default(uuid(7)) @db.Uuid
+  salaryId    String  @map("salary_id") @db.Uuid
+  componentId String  @map("component_id") @db.Uuid
+  amount      Decimal @db.Decimal(12, 2)
+
+  salary    EmployeeSalary @relation(fields: [salaryId], references: [id], onDelete: Cascade)
+  component PayComponent   @relation(fields: [componentId], references: [id], onDelete: Restrict)
+
+  @@unique([salaryId, componentId])
+  @@map("employee_salary_items")
+}
+
+model PayrollRun {
+  id               String         @id @default(uuid(7)) @db.Uuid
+  organizationId   String         @map("organization_id") @db.Uuid
+  campusId         String         @map("campus_id") @db.Uuid
+  number           String         @db.VarChar(30)
+  period           String         @db.Char(7)
+  status           PayrollStatus  @default(DRAFT)
+  workingDays      Int            @map("working_days")
+  employeeCount    Int            @default(0) @map("employee_count")
+  grossTotal       Decimal        @default(0) @map("gross_total") @db.Decimal(14, 2)
+  unpaidTotal      Decimal        @default(0) @map("unpaid_total") @db.Decimal(14, 2)
+  deductionTotal   Decimal        @default(0) @map("deduction_total") @db.Decimal(14, 2)
+  netTotal         Decimal        @default(0) @map("net_total") @db.Decimal(14, 2)
+  note             String?        @db.VarChar(300)
+  createdById      String         @map("created_by_id") @db.Uuid
+  calculatedAt     DateTime       @default(now()) @map("calculated_at") @db.Timestamptz(3)
+  finalizedById    String?        @map("finalized_by_id") @db.Uuid
+  finalizedAt      DateTime?      @map("finalized_at") @db.Timestamptz(3)
+  paidById         String?        @map("paid_by_id") @db.Uuid
+  paidAt           DateTime?      @map("paid_at") @db.Timestamptz(3)
+  paidOn           DateTime?      @map("paid_on") @db.Date
+  paymentMethod    PaymentMethod? @map("payment_method")
+  paymentReference String?        @map("payment_reference") @db.VarChar(80)
+  reversedById     String?        @map("reversed_by_id") @db.Uuid
+  reversedAt       DateTime?      @map("reversed_at") @db.Timestamptz(3)
+  reverseReason    String?        @map("reverse_reason") @db.VarChar(500)
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  createdBy    User         @relation("PayrollCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  finalizedBy  User?        @relation("PayrollFinalizer", fields: [finalizedById], references: [id], onDelete: Restrict)
+  paidBy       User?        @relation("PayrollPayer", fields: [paidById], references: [id], onDelete: Restrict)
+  reversedBy   User?        @relation("PayrollReverser", fields: [reversedById], references: [id], onDelete: Restrict)
+  payslips     Payslip[]
+
+  @@unique([organizationId, number])
+  @@index([campusId, period])
+  @@map("payroll_runs")
+}
+
+model Payslip {
+  id              String        @id @default(uuid(7)) @db.Uuid
+  organizationId  String        @map("organization_id") @db.Uuid
+  campusId        String        @map("campus_id") @db.Uuid
+  runId           String        @map("run_id") @db.Uuid
+  employeeId      String        @map("employee_id") @db.Uuid
+  salaryId        String        @map("salary_id") @db.Uuid
+  /// Snapshots so a payslip reads the same after the employee record changes.
+  employeeName    String        @map("employee_name") @db.VarChar(170)
+  designation     String?       @db.VarChar(100)
+  department      String?       @db.VarChar(100)
+  workingDays     Int           @map("working_days")
+  payableDays     Int           @map("payable_days")
+  unpaidDays      Decimal       @map("unpaid_days") @db.Decimal(5, 1)
+  basicSalary     Decimal       @map("basic_salary") @db.Decimal(12, 2)
+  grossPay        Decimal       @map("gross_pay") @db.Decimal(12, 2)
+  unpaidDeduction Decimal       @map("unpaid_deduction") @db.Decimal(12, 2)
+  totalDeductions Decimal       @map("total_deductions") @db.Decimal(12, 2)
+  netPay          Decimal       @map("net_pay") @db.Decimal(12, 2)
+  paymentMethod   PaymentMethod @map("payment_method")
+  bankName        String?       @map("bank_name") @db.VarChar(80)
+  accountNumber   String?       @map("account_number") @db.VarChar(40)
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus         @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  run          PayrollRun     @relation(fields: [runId], references: [id], onDelete: Cascade)
+  employee     Employee       @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  salary       EmployeeSalary @relation(fields: [salaryId], references: [id], onDelete: Restrict)
+  lines        PayslipLine[]
+
+  @@unique([runId, employeeId])
+  @@index([employeeId])
+  @@map("payslips")
+}
+
+model PayslipLine {
+  id        String           @id @default(uuid(7)) @db.Uuid
+  payslipId String           @map("payslip_id") @db.Uuid
+  position  Int
+  name      String           @db.VarChar(80)
+  type      PayComponentType
+  amount    Decimal          @db.Decimal(12, 2)
+
+  payslip Payslip @relation(fields: [payslipId], references: [id], onDelete: Cascade)
+
+  @@unique([payslipId, position])
+  @@map("payslip_lines")
+}
+
+// ─── Phase F: timetable ─────────────────────────────────────────────────────────
+
+enum TimetableStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+/// A timetable generated by the CP-SAT solver for one campus and academic year. Drafts can be
+/// adjusted lesson by lesson; publishing one archives the previously published timetable.
+model Timetable {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  campusId       String          @map("campus_id") @db.Uuid
+  academicYearId String          @map("academic_year_id") @db.Uuid
+  number         String          @db.VarChar(30)
+  name           String          @db.VarChar(120)
+  status         TimetableStatus @default(DRAFT)
+  /// CP-SAT result: OPTIMAL or FEASIBLE (only solved timetables are stored).
+  solverStatus   String          @map("solver_status") @db.VarChar(20)
+  objective      Int?
+  solveMs        Int             @map("solve_ms")
+  lessonCount    Int             @map("lesson_count")
+  /// Non-blocking findings, e.g. subjects without a teacher yet.
+  warnings       Json            @default("[]")
+  createdById    String          @map("created_by_id") @db.Uuid
+  publishedById  String?         @map("published_by_id") @db.Uuid
+  publishedAt    DateTime?       @map("published_at") @db.Timestamptz(3)
+  archivedAt     DateTime?       @map("archived_at") @db.Timestamptz(3)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus           @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  academicYear AcademicYear     @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  createdBy    User             @relation("TimetableCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  publishedBy  User?            @relation("TimetablePublishedBy", fields: [publishedById], references: [id], onDelete: Restrict)
+  entries      TimetableEntry[]
+
+  @@unique([organizationId, number])
+  @@index([campusId, academicYearId, status])
+  @@map("timetables")
+}
+
+/// One lesson: a section has a subject with a teacher in a room at a period on a weekday.
+model TimetableEntry {
+  id          String  @id @default(uuid(7)) @db.Uuid
+  timetableId String  @map("timetable_id") @db.Uuid
+  sectionId   String  @map("section_id") @db.Uuid
+  subjectId   String  @map("subject_id") @db.Uuid
+  /// null while the subject has no teacher assigned for the section.
+  teacherId   String? @map("teacher_id") @db.Uuid
+  roomId      String? @map("room_id") @db.Uuid
+  periodId    String  @map("period_id") @db.Uuid
+  weekday     Weekday
+
+  timetable Timetable        @relation(fields: [timetableId], references: [id], onDelete: Cascade)
+  section   Section          @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  subject   Subject          @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  teacher   User?            @relation("TimetableTeacher", fields: [teacherId], references: [id], onDelete: Restrict)
+  room      Room?            @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  period    PeriodDefinition @relation(fields: [periodId], references: [id], onDelete: Restrict)
+
+  @@unique([timetableId, sectionId, weekday, periodId])
+  @@index([timetableId, teacherId])
+  @@index([teacherId])
+  @@map("timetable_entries")
+}
+
+// ─── Phase F: workflow engine ────────────────────────────────────────────────
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum ApprovalActionType {
+  SUBMITTED
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+/// A request type with an ordered approval chain. Editing the chain creates a new version;
+/// requests keep the version they were submitted under.
+model WorkflowDefinition {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  organizationId   String   @map("organization_id") @db.Uuid
+  name             String   @db.VarChar(120)
+  description      String?  @db.VarChar(500)
+  /// Role ids allowed to submit this request type; empty = any staff member of the campus.
+  requesterRoleIds String[] @default([]) @map("requester_role_ids") @db.Uuid
+  /// Whether requests carry an amount (used by amount-based steps).
+  usesAmount       Boolean  @default(false) @map("uses_amount")
+  isActive         Boolean  @default(true) @map("is_active")
+  currentVersion   Int      @default(1) @map("current_version")
+  createdById      String   @map("created_by_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy    User              @relation("WorkflowCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  versions     WorkflowVersion[]
+  requests     ApprovalRequest[]
+
+  @@unique([organizationId, name])
+  @@map("workflow_definitions")
+}
+
+/// Immutable snapshot of an approval chain: [{ name, roleId, minAmount }].
+model WorkflowVersion {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  definitionId String   @map("definition_id") @db.Uuid
+  version      Int
+  steps        Json
+  createdById  String   @map("created_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  definition WorkflowDefinition @relation(fields: [definitionId], references: [id], onDelete: Restrict)
+  createdBy  User               @relation("WorkflowVersionBy", fields: [createdById], references: [id], onDelete: Restrict)
+  requests   ApprovalRequest[]
+
+  @@unique([definitionId, version])
+  @@map("workflow_versions")
+}
+
+/// One request moving through its approval chain. `steps` holds the steps that apply to it
+/// (amount conditions resolved at submission); `currentStep` indexes into it.
+model ApprovalRequest {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  campusId       String         @map("campus_id") @db.Uuid
+  number         String         @db.VarChar(30)
+  definitionId   String         @map("definition_id") @db.Uuid
+  versionId      String         @map("version_id") @db.Uuid
+  title          String         @db.VarChar(160)
+  details        String?        @db.VarChar(4000)
+  amount         Decimal?       @db.Decimal(14, 2)
+  steps          Json
+  currentStep    Int            @default(0) @map("current_step")
+  status         ApprovalStatus @default(PENDING)
+  requestedById  String         @map("requested_by_id") @db.Uuid
+  submittedAt    DateTime       @default(now()) @map("submitted_at") @db.Timestamptz(3)
+  decidedAt      DateTime?      @map("decided_at") @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus             @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  definition   WorkflowDefinition @relation(fields: [definitionId], references: [id], onDelete: Restrict)
+  version      WorkflowVersion    @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  requestedBy  User               @relation("ApprovalRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  actions      ApprovalAction[]
+
+  @@unique([organizationId, number])
+  @@index([campusId, status])
+  @@index([requestedById])
+  @@map("approval_requests")
+}
+
+/// Append-only history of a request.
+model ApprovalAction {
+  id        String             @id @default(uuid(7)) @db.Uuid
+  requestId String             @map("request_id") @db.Uuid
+  stepIndex Int?               @map("step_index")
+  stepName  String?            @map("step_name") @db.VarChar(120)
+  action    ApprovalActionType
+  actorId   String             @map("actor_id") @db.Uuid
+  note      String?            @db.VarChar(1000)
+  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  request ApprovalRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  actor   User            @relation("ApprovalActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([requestId])
+  @@map("approval_actions")
+}
+
+// ─── Phase F: report designer ────────────────────────────────────────────────
+
+/// A saved report: dataset, chosen columns, filters and sort. Running it re-checks the dataset's
+/// permission and campus scope for whoever runs it, so sharing never widens access to data.
+model ReportDefinition {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String   @db.VarChar(120)
+  description    String?  @db.VarChar(500)
+  dataset        String   @db.VarChar(40)
+  columns        String[]
+  filters        Json     @default("{}")
+  sortBy         String?  @map("sort_by") @db.VarChar(40)
+  sortOrder      String   @default("asc") @map("sort_order") @db.VarChar(4)
+  isShared       Boolean  @default(false) @map("is_shared")
+  createdById    String   @map("created_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy    User         @relation("ReportCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, createdById, name])
+  @@index([organizationId, dataset])
+  @@map("report_definitions")
+}
+
+
+// ── Phase G: notifications ─────────────────────────────────────────
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  SMS
+  WHATSAPP
+}
+
+enum DeliveryStatus {
+  QUEUED
+  SENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+enum BroadcastStatus {
+  SCHEDULED
+  SENDING
+  SENT
+  CANCELLED
+}
+
+/// Per-organization switch and wording for one event on one channel. No row = the built-in default.
+model NotificationSetting {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  organizationId String              @map("organization_id") @db.Uuid
+  event          String              @db.VarChar(40)
+  channel        NotificationChannel
+  isEnabled      Boolean             @map("is_enabled")
+  subject        String?             @db.VarChar(200)
+  body           String?             @db.Text
+  updatedById    String?             @map("updated_by_id") @db.Uuid
+  updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, event, channel])
+  @@map("notification_settings")
+}
+
+/// In-app notification for one user. Only `read_at` ever changes.
+model Notification {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  campusId       String?   @map("campus_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  event          String    @db.VarChar(40)
+  title          String    @db.VarChar(200)
+  body           String    @db.Text
+  link           String?   @db.VarChar(300)
+  readAt         DateTime? @map("read_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+  @@map("notifications")
+}
+
+/// One message to one address on an outbound channel (email, SMS, WhatsApp), with its delivery history.
+model NotificationDelivery {
+  id                String              @id @default(uuid(7)) @db.Uuid
+  organizationId    String              @map("organization_id") @db.Uuid
+  campusId          String?             @map("campus_id") @db.Uuid
+  broadcastId       String?             @map("broadcast_id") @db.Uuid
+  event             String              @db.VarChar(40)
+  channel           NotificationChannel
+  userId            String?             @map("user_id") @db.Uuid
+  recipientName     String?             @map("recipient_name") @db.VarChar(160)
+  recipient         String              @db.VarChar(254)
+  subject           String?             @db.VarChar(200)
+  body              String              @db.Text
+  status            DeliveryStatus      @default(QUEUED)
+  attempts          Int                 @default(0)
+  lastError         String?             @map("last_error") @db.VarChar(500)
+  provider          String?             @db.VarChar(40)
+  providerMessageId String?             @map("provider_message_id") @db.VarChar(120)
+  nextAttemptAt     DateTime            @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  sentAt            DateTime?           @map("sent_at") @db.Timestamptz(3)
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  broadcast    NotificationBroadcast? @relation(fields: [broadcastId], references: [id], onDelete: Restrict)
+
+  @@index([status, nextAttemptAt])
+  @@index([organizationId, createdAt])
+  @@map("notification_deliveries")
+}
+
+/// A user's opt-out of an event on a channel (in-app can't be turned off).
+model NotificationPreference {
+  userId    String              @map("user_id") @db.Uuid
+  event     String              @db.VarChar(40)
+  channel   NotificationChannel
+  isEnabled Boolean             @map("is_enabled")
+  updatedAt DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, event, channel])
+  @@map("notification_preferences")
+}
+
+/// An announcement to roles and/or guardians, sent now or at a scheduled time.
+model NotificationBroadcast {
+  id             String                @id @default(uuid(7)) @db.Uuid
+  organizationId String                @map("organization_id") @db.Uuid
+  campusId       String?               @map("campus_id") @db.Uuid
+  title          String                @db.VarChar(200)
+  body           String                @db.Text
+  roleIds        String[]              @map("role_ids") @db.Uuid
+  toGuardians    Boolean               @default(false) @map("to_guardians")
+  channels       NotificationChannel[]
+  scheduledFor   DateTime              @map("scheduled_for") @db.Timestamptz(3)
+  status         BroadcastStatus       @default(SCHEDULED)
+  recipientCount Int                   @default(0) @map("recipient_count")
+  createdById    String                @map("created_by_id") @db.Uuid
+  sentAt         DateTime?             @map("sent_at") @db.Timestamptz(3)
+  cancelledAt    DateTime?             @map("cancelled_at") @db.Timestamptz(3)
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus?                @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  createdBy    User                   @relation("BroadcastCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  deliveries   NotificationDelivery[]
+
+  @@index([status, scheduledFor])
+  @@map("notification_broadcasts")
 }

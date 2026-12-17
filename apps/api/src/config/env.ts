@@ -24,6 +24,14 @@ export const envSchema = z.object({
   MAIL_FROM: z.string().default('EduNexus <no-reply@example.com>'),
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(600),
   AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(20),
+  /** Python interpreter with OR-Tools installed (default: services/timetable-solver/.venv). */
+  TIMETABLE_SOLVER_PYTHON: z.string().optional(),
+  /** Path to services/timetable-solver/solver.py (default: found from the repository root). */
+  TIMETABLE_SOLVER_SCRIPT: z.string().optional(),
+  /** Anthropic API key for optional AI summaries of aggregate analytics. Unset = AI summaries off. */
+  ANTHROPIC_API_KEY: z.string().optional(),
+  /** Claude model for AI summaries. */
+  AI_SUMMARY_MODEL: z.string().default('claude-opus-5-5'),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -27,9 +27,35 @@ const DATE_ONLY_KEYS = new Set([
   'endDate',
   'date',
   'followUpDate',
+  'paperDate',
+  'assignedDate',
+  'dueDate',
+  'submittedOn',
+  'issueDate',
+  'paidOn',
+  'entryDate',
+  'joinDate',
+  'leftOn',
+  'effectiveFrom',
 ]);
 
-type DateOnlyKey = 'dateOfBirth' | 'admissionDate' | 'startDate' | 'endDate' | 'date' | 'followUpDate';
+type DateOnlyKey =
+  | 'dateOfBirth'
+  | 'admissionDate'
+  | 'startDate'
+  | 'endDate'
+  | 'date'
+  | 'followUpDate'
+  | 'paperDate'
+  | 'assignedDate'
+  | 'dueDate'
+  | 'submittedOn'
+  | 'issueDate'
+  | 'paidOn'
+  | 'entryDate'
+  | 'joinDate'
+  | 'leftOn'
+  | 'effectiveFrom';
 
 /** Type of a value after `presentDateOnly`: DATE-column fields become strings. */
 export type DateOnlyPresented<T> = T extends Date
@@ -95,4 +121,39 @@ export function addDays(date: string, days: number): string {
   const d = toDateOnly(date);
   d.setUTCDate(d.getUTCDate() + days);
   return fromDateOnly(d);
+}
+
+/** Like `DateOnlyPresented`, but Prisma Decimals also become plain numbers. */
+export type Presented<T> = T extends Date
+  ? T
+  : T extends { toFixed: (...args: never[]) => unknown }
+    ? number
+    : T extends readonly (infer U)[]
+      ? Presented<U>[]
+      : T extends object
+        ? {
+            [K in keyof T]: K extends DateOnlyKey
+              ? T[K] extends Date
+                ? string
+                : T[K] extends Date | null
+                  ? string | null
+                  : Presented<T[K]>
+              : Presented<T[K]>;
+          }
+        : T;
+
+/** API presenter for assessment data: DATE columns → YYYY-MM-DD, Decimal → number (marks never exceed 2 decimals). */
+export function present<T>(value: T): Presented<T>;
+export function present(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((v) => present(v as unknown));
+  if (value && typeof value === 'object' && !(value instanceof Date)) {
+    // Prisma Decimal: expose as a number (marks and percentages have at most two decimals).
+    if (typeof (value as { toNumber?: unknown }).toNumber === 'function') return (value as { toNumber: () => number }).toNumber();
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = v instanceof Date && DATE_ONLY_KEYS.has(k) ? fromDateOnly(v) : present(v);
+    }
+    return out;
+  }
+  return value;
 }

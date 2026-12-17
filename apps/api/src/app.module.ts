@@ -10,6 +10,63 @@ import { AdmissionsController } from './modules/admissions/admissions.controller
 import { AdmissionsService } from './modules/admissions/admissions.service.js';
 import { AttendanceController } from './modules/attendance/attendance.controller.js';
 import { AttendanceService } from './modules/attendance/attendance.service.js';
+import {
+  AssignmentsController,
+  ExamsController,
+  MarksController,
+  ReportCardsController,
+  ResultsController,
+} from './modules/assessment/assessment.controllers.js';
+import { AssessmentAccess } from './modules/assessment/assessment.helpers.js';
+import { AssignmentsService } from './modules/assessment/assignments.service.js';
+import { QuestionBankService } from './modules/assessment/question-bank.service.js';
+import { QuizAttemptsService } from './modules/assessment/quiz-attempts.service.js';
+import { QuizzesService } from './modules/assessment/quizzes.service.js';
+import { QuestionBankController, QuizAttemptsController, QuizzesController } from './modules/assessment/quizzes.controllers.js';
+import { AccountingService } from './modules/finance/accounting.service.js';
+import { ConcessionsService } from './modules/finance/concessions.service.js';
+import { FeeReportsService } from './modules/finance/fee-reports.service.js';
+import { FeeSetupService } from './modules/finance/fee-setup.service.js';
+import {
+  AccountingController,
+  ConcessionsController,
+  FeeHeadsController,
+  FeePaymentsController,
+  FeeReportsController,
+  FeeStructuresController,
+  FeeVouchersController,
+} from './modules/finance/finance.controllers.js';
+import { LedgerService } from './modules/finance/ledger.service.js';
+import { EmployeesService } from './modules/hr/employees.service.js';
+import {
+  EmployeesController,
+  LeaveRequestsController,
+  LeaveTypesController,
+  PayComponentsController,
+  PayrollRunsController,
+  PayslipsController,
+  StaffAttendanceController,
+} from './modules/hr/hr.controllers.js';
+import { LeaveService } from './modules/hr/leave.service.js';
+import { PayrollService } from './modules/hr/payroll.service.js';
+import { ApprovalsController, WorkflowsController } from './modules/workflows/workflows.controller.js';
+import { WorkflowsService } from './modules/workflows/workflows.service.js';
+import { ReportsController } from './modules/reports/reports.controller.js';
+import { ReportsService } from './modules/reports/reports.service.js';
+import { AnalyticsController } from './modules/analytics/analytics.controller.js';
+import { AnalyticsService } from './modules/analytics/analytics.service.js';
+import { AiSummaryService } from './modules/analytics/ai-summary.js';
+import { CampusComparisonService } from './modules/analytics/campus-comparison.service.js';
+import { DashboardTodayService } from './modules/dashboard/dashboard-today.service.js';
+import { TimetableController } from './modules/timetable/timetable.controller.js';
+import { TimetableService } from './modules/timetable/timetable.service.js';
+import { TimetableSolver } from './modules/timetable/timetable-solver.js';
+import { StaffAttendanceService } from './modules/hr/staff-attendance.service.js';
+import { PaymentsService } from './modules/finance/payments.service.js';
+import { VouchersService } from './modules/finance/vouchers.service.js';
+import { ExamsService } from './modules/assessment/exams.service.js';
+import { MarksService } from './modules/assessment/marks.service.js';
+import { ResultsService } from './modules/assessment/results.service.js';
 import { AccessGuard } from './modules/access/access.guard.js';
 import { AccessService } from './modules/access/access.service.js';
 import { RecordScopeService } from './modules/access/record-scope.js';
@@ -39,6 +96,7 @@ import { GuardiansService } from './modules/students/guardians.service.js';
 import { StudentImportService } from './modules/students/student-import.service.js';
 import { GuardiansController, StudentsController } from './modules/students/students.controller.js';
 import { StudentsService } from './modules/students/students.service.js';
+import { StudentAccountsService } from './modules/students/student-accounts.service.js';
 import { RolesService } from './modules/roles/roles.service.js';
 import { UsersController } from './modules/users/users.controller.js';
 import { UsersService } from './modules/users/users.service.js';
@@ -80,6 +138,33 @@ class CoreModule {}
     GuardiansController,
     AdmissionsController,
     AttendanceController,
+    ExamsController,
+    MarksController,
+    ResultsController,
+    ReportCardsController,
+    AssignmentsController,
+    QuestionBankController,
+    QuizzesController,
+    QuizAttemptsController,
+    FeeHeadsController,
+    FeeStructuresController,
+    ConcessionsController,
+    FeeVouchersController,
+    FeePaymentsController,
+    FeeReportsController,
+    AccountingController,
+    EmployeesController,
+    StaffAttendanceController,
+    LeaveTypesController,
+    LeaveRequestsController,
+    PayComponentsController,
+    PayrollRunsController,
+    PayslipsController,
+    TimetableController,
+    AnalyticsController,
+    WorkflowsController,
+    ApprovalsController,
+    ReportsController,
     ...MASTER_DATA_DEFINITIONS.map(createCrudController),
   ],
   providers: [
@@ -93,10 +178,38 @@ class CoreModule {}
     RecordScopeService,
     AcademicsService,
     StudentsService,
+    StudentAccountsService,
     GuardiansService,
     StudentImportService,
     AdmissionsService,
     AttendanceService,
+    AssessmentAccess,
+    ExamsService,
+    MarksService,
+    ResultsService,
+    AssignmentsService,
+    QuestionBankService,
+    QuizAttemptsService,
+    QuizzesService,
+    LedgerService,
+    FeeSetupService,
+    ConcessionsService,
+    VouchersService,
+    PaymentsService,
+    FeeReportsService,
+    AccountingService,
+    EmployeesService,
+    StaffAttendanceService,
+    LeaveService,
+    PayrollService,
+    TimetableService,
+    TimetableSolver,
+    AnalyticsService,
+    AiSummaryService,
+    CampusComparisonService,
+    DashboardTodayService,
+    WorkflowsService,
+    ReportsService,
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: AccessGuard },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },

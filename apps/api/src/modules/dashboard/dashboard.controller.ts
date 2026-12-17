@@ -5,7 +5,8 @@ import type { Request } from 'express';
 import { fromDateOnly, toDateOnly } from '../../common/dates.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import type { AccessContext } from '../access/access-context.js';
-import { Access, AuthenticatedOnly } from '../access/access.decorators.js';
+import { Access, AuthenticatedOnly, CurrentUser, type AuthenticatedUser } from '../access/access.decorators.js';
+import { DashboardTodayService } from './dashboard-today.service.js';
 
 /**
  * Role-aware overview. Each widget is computed only if the user holds the underlying
@@ -14,7 +15,18 @@ import { Access, AuthenticatedOnly } from '../access/access.decorators.js';
 @ApiTags('Dashboard')
 @Controller('dashboard')
 export class DashboardController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly todayWidgets: DashboardTodayService,
+  ) {}
+
+  /** Today's figures for the widgets the user may see: attendance, admissions, staff, leave, payroll, exams. */
+  @AuthenticatedOnly()
+  @Get('today')
+  today(@Access() access: AccessContext, @CurrentUser() user: AuthenticatedUser, @Req() req: Request) {
+    const header = req.headers[CAMPUS_HEADER];
+    return this.todayWidgets.today(access, user, Array.isArray(header) ? header[0] : header);
+  }
 
   @AuthenticatedOnly()
   @Get('overview')

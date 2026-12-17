@@ -19,6 +19,7 @@
     "db:seed:demo": "node --env-file-if-exists=.env dist/database/seed/run.js demo"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
     "@nestjs/common": "^12.6.3",
     "@nestjs/config": "^12.1.1",
     "@nestjs/core": "^12.6.3",

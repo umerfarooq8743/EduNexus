@@ -1,0 +1,246 @@
+import type {
+  EmployeeStatus,
+  EmploymentType,
+  Gender,
+  LeaveStatus,
+  PayComponentType,
+  PaymentMethod,
+  PayrollStatus,
+  StaffAttendanceStatus,
+} from '@school/shared';
+
+interface Named {
+  id: string;
+  name: string;
+}
+interface Person {
+  id: string;
+  firstName: string;
+  lastName: string;
+}
+
+export interface EmployeeBrief {
+  id: string;
+  employeeNumber: string;
+  firstName: string;
+  lastName: string;
+  campusId: string;
+  status: EmployeeStatus;
+  designation: Named | null;
+  department: Named | null;
+}
+
+export interface EmployeeRow {
+  id: string;
+  employeeNumber: string;
+  firstName: string;
+  lastName: string;
+  gender: Gender;
+  email: string | null;
+  phone: string | null;
+  employmentType: EmploymentType;
+  status: EmployeeStatus;
+  joinDate: string;
+  leftOn: string | null;
+  campusId: string;
+  userId: string | null;
+  campus: Named;
+  department: Named | null;
+  designation: (Named & { isTeaching: boolean }) | null;
+}
+
+export interface EmployeeDetail extends EmployeeRow {
+  dateOfBirth: string | null;
+  nationalId: string | null;
+  address: string | null;
+  qualification: string | null;
+  departmentId: string | null;
+  designationId: string | null;
+  leftReason: string | null;
+  emergencyContactName: string | null;
+  emergencyContactPhone: string | null;
+  user: { id: string; firstName: string; lastName: string; email: string; status: string } | null;
+  canEdit: boolean;
+  canDelete: boolean;
+  canViewPay: boolean;
+  canEditPay: boolean;
+  canViewAttendance: boolean;
+  canViewLeave: boolean;
+}
+
+export interface EmployeeOptions {
+  campuses: (Named & { code: string })[];
+  departments: Named[];
+  designations: (Named & { departmentId: string | null; isTeaching: boolean })[];
+  users: (Person & { email: string })[];
+}
+
+export interface PayComponent {
+  id: string;
+  name: string;
+  code: string;
+  type: PayComponentType;
+  sortOrder: number;
+  isActive: boolean;
+}
+
+export interface SalaryRevision {
+  id: string;
+  effectiveFrom: string;
+  basicSalary: number;
+  paymentMethod: PaymentMethod;
+  bankName: string | null;
+  accountTitle: string | null;
+  accountNumber: string | null;
+  note: string | null;
+  createdAt: string;
+  createdBy: { firstName: string; lastName: string };
+  items: { id: string; amount: number; component: { id: string; name: string; code: string; type: PayComponentType } }[];
+  gross: number;
+  fixedDeductions: number;
+  net: number;
+  isCurrent: boolean;
+  used: boolean;
+}
+
+export interface StaffRegister {
+  campusId: string;
+  date: string;
+  isWorkingDay: boolean;
+  isHoliday: boolean;
+  isFuture: boolean;
+  locked: boolean;
+  canMark: boolean;
+  employees: {
+    employee: EmployeeBrief;
+    record: { status: StaffAttendanceStatus; checkIn: string | null; checkOut: string | null; note: string | null; markedBy: { firstName: string; lastName: string } } | null;
+    leave: { name: string; isPaid: boolean } | null;
+  }[];
+}
+
+export interface StaffAttendanceReport {
+  period: string;
+  items: ({ employee: EmployeeBrief; name: string; workingDays: number; unmarked: number } & Record<StaffAttendanceStatus, number>)[];
+}
+
+export interface LeaveType {
+  id: string;
+  name: string;
+  code: string;
+  description: string | null;
+  daysPerYear: number;
+  isPaid: boolean;
+  isActive: boolean;
+}
+
+export interface LeaveRequest {
+  id: string;
+  campusId: string;
+  startDate: string;
+  endDate: string;
+  days: number;
+  reason: string;
+  status: LeaveStatus;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  createdAt: string;
+  employee: EmployeeBrief & { userId: string | null };
+  leaveType: { id: string; name: string; code: string; isPaid: boolean };
+  requestedBy: Person;
+  decidedBy: Person | null;
+  cancelledBy: Person | null;
+  canApprove: boolean;
+  canReject: boolean;
+  canCancel: boolean;
+}
+
+export interface LeaveBalances {
+  employee: EmployeeBrief | null;
+  year: number | null;
+  items: { leaveType: { id: string; name: string; code: string; isPaid: boolean }; allowed: number | null; approved: number; pending: number; remaining: number | null }[];
+}
+
+export interface PayrollRun {
+  id: string;
+  campusId: string;
+  number: string;
+  period: string;
+  status: PayrollStatus;
+  workingDays: number;
+  employeeCount: number;
+  grossTotal: number;
+  unpaidTotal: number;
+  deductionTotal: number;
+  netTotal: number;
+  note: string | null;
+  calculatedAt: string;
+  finalizedAt: string | null;
+  paidAt: string | null;
+  paidOn: string | null;
+  paymentMethod: PaymentMethod | null;
+  paymentReference: string | null;
+  reversedAt: string | null;
+  reverseReason: string | null;
+  createdAt: string;
+  campus: Named;
+  createdBy: Person;
+  finalizedBy: Person | null;
+  paidBy: Person | null;
+  reversedBy: Person | null;
+}
+
+export interface PayslipLine {
+  position: number;
+  name: string;
+  type: PayComponentType;
+  amount: number;
+}
+
+export interface PayslipRow {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  designation: string | null;
+  department: string | null;
+  workingDays: number;
+  payableDays: number;
+  unpaidDays: number;
+  basicSalary: number;
+  grossPay: number;
+  unpaidDeduction: number;
+  totalDeductions: number;
+  netPay: number;
+  paymentMethod: PaymentMethod;
+  bankName: string | null;
+  accountNumber: string | null;
+  employee: { id: string; employeeNumber: string; userId: string | null };
+  lines: PayslipLine[];
+}
+
+export interface PayrollRunDetail extends PayrollRun {
+  periodLabel: string;
+  payslips: PayslipRow[];
+  missingSalary: { id: string; employeeNumber: string; name: string }[];
+  canRecalculate: boolean;
+  canDelete: boolean;
+  canFinalize: boolean;
+  finalizeBlockedReason: string | null;
+  canPay: boolean;
+  canReverse: boolean;
+}
+
+export interface PayslipDetail extends PayslipRow {
+  createdAt: string;
+  periodLabel: string;
+  run: { id: string; number: string; period: string; status: PayrollStatus; paidOn: string | null; finalizedAt: string | null };
+  campus: { name: string; address: Record<string, string | null | undefined> | null; phone: string | null };
+  employee: { id: string; employeeNumber: string; userId: string | null; joinDate: string };
+  organization: { name: string; currency: string } | null;
+}
+
+export interface MyPayslips {
+  employee: EmployeeBrief | null;
+  items: { id: string; grossPay: number; totalDeductions: number; netPay: number; periodLabel: string; run: { number: string; period: string; status: PayrollStatus; paidOn: string | null } }[];
+}

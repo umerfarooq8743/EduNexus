@@ -31,10 +31,11 @@ test.describe('student administration', () => {
     const guardian = page.locator('fieldset').first();
     await guardian.getByLabel('First name').fill('Imran');
     await guardian.getByLabel('Last name').fill(last);
-    await guardian.getByLabel('Phone').fill('+92 300 5550101');
+    await guardian.getByLabel('Phone', { exact: true }).fill('+92 300 5550101');
     await page.getByRole('button', { name: 'Register student' }).click();
 
-    await expect(page).toHaveURL(/\/students\/[0-9a-f-]{36}$/);
+    // The first visit compiles the profile route under `next dev`, which can take a while.
+    await expect(page).toHaveURL(/\/students\/[0-9a-f-]{36}$/, { timeout: 60_000 });
     await expect(page.getByRole('heading', { name: `Zara ${last}` })).toBeVisible();
     await expect(page.getByText(/[A-Z]+-\d{4}-\d{4}/).first()).toBeVisible();
 
@@ -77,7 +78,8 @@ test.describe('student administration', () => {
     const admit = page.getByRole('dialog').last();
     await selectFirstReal(admit.getByLabel('Section'));
     await admit.getByRole('button', { name: 'Admit student' }).click();
-    await expect(page).toHaveURL(/\/students\/[0-9a-f-]{36}$/);
+    // The first visit compiles the profile route under `next dev`, which can take a while.
+    await expect(page).toHaveURL(/\/students\/[0-9a-f-]{36}$/, { timeout: 60_000 });
     await expect(page.getByRole('heading', { name: `Hamza ${last}` })).toBeVisible();
   });
 
@@ -137,6 +139,7 @@ test.describe('teacher access', () => {
   test('sees only assigned sections in the attendance register', async ({ page }) => {
     await page.goto('/attendance');
     const section = page.getByLabel('Section');
+    await expect(section.locator('option')).toHaveCount(4); // placeholder + 3 assigned sections
     const labels = (await section.locator('option').allTextContents()).slice(1);
     expect(labels.sort()).toEqual(['Grade 5 – A', 'Grade 5 – B', 'Grade 6 – A']);
     await selectByText(section, 'Grade 5 – A');

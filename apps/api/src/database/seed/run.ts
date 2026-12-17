@@ -16,7 +16,11 @@ import {
   syncSystemRolePermissions,
 } from '../../modules/organizations/provisioning.js';
 import { DEMO_USERS, demoEmail, seedDemoOrganization } from './demo-organization.js';
-import { seedDemoStudents } from './demo-students.js';
+import { seedDemoFees } from './demo-fees.js';
+import { seedDemoHr } from './demo-hr.js';
+import { seedDemoTimetable } from './demo-timetable.js';
+import { seedDemoWorkflows } from './demo-workflows.js';
+import { linkDemoStudentAccount, seedDemoStudents } from './demo-students.js';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 
@@ -69,6 +73,16 @@ try {
   const { created, organizationId } = await seedDemoOrganization(prisma, password);
   const studentSeed = await seedDemoStudents(prisma, organizationId);
   if (studentSeed.created) console.info(`Seeded ${studentSeed.students} demo students with attendance history.`);
+  const linked = await linkDemoStudentAccount(prisma, organizationId);
+  if (linked) console.info(`Linked ${demoEmail('student')} to the student ${linked}.`);
+  const fees = await seedDemoFees(prisma, organizationId);
+  if (fees.structures) console.info(`Seeded ${fees.heads} fee heads and ${fees.structures} fee structures.`);
+  const hr = await seedDemoHr(prisma, organizationId, new Date().toISOString().slice(0, 10));
+  if (hr) console.info(`Seeded ${hr.employees} employees with salaries and ${hr.attendance} staff attendance records.`);
+  const tt = await seedDemoTimetable(prisma, organizationId);
+  if (tt.labsAdded) console.info(`Added ${tt.labsAdded} laboratory room(s) for timetabling.`);
+  const wf = await seedDemoWorkflows(prisma, organizationId);
+  if (wf.created) console.info('Added the “Purchase request” approval workflow.');
 
   console.info(
     `Seed (${mode}) complete. Demo organization ${created ? 'created' : 'already present'}.`,

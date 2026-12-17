@@ -1,6 +1,6 @@
 # EduNexus — Audit Report
 
-_Last updated: 2026-11-30 · Scope: Phase A (Foundation) · Companion to [DOCUMENTATION.md](DOCUMENTATION.md)._
+_Last updated: 2026-12-17 · Scope: Phase A (Foundation), Phase B (Students & Academics), Phase C (Assessment), Phase D (Finance), Phase E (HR & Payroll) and Phase F (Intelligence & Automation) · Companion to [DOCUMENTATION.md](DOCUMENTATION.md)._
 
 Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not implemented · ⛔ blocked.
 "Verified" means the stated tests or commands actually ran and passed on this codebase. Nothing is claimed without evidence.
@@ -8,22 +8,80 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 ## 1. Executive summary
 
 - **Phase A (Foundation) is complete and verified:** monorepo, authentication, sessions, RBAC with a visual permission matrix, multi-campus and organization isolation, organizations, campuses, users, roles, 13 master-data entities, the immutable audit log, the design system and a real-data dashboard.
-- **Overall programme progress is about 18%.** Phases B–H (students, attendance, exams, fees, HR/payroll, AI analytics, timetable solver, workflow engine, report designer, operations modules, hardening and deployment) haven't started.
-- **Quality gates:** 143 automated unit and integration tests plus 26 browser E2E tests pass. Strict typecheck, lint and the production build are clean.
-- **5 defects** were found and fixed during verification, including one **security** issue (cross-campus access by id).
+- **Phase B (Students & Academics) is complete and verified:**
+  - Admissions: enquiry → application → review → admit.
+  - Students: registration with guardians and sibling matching, 360° profile, sensitive medical records.
+  - Enrollment: history kept for transfers, withdrawals and promotions.
+  - Attendance: daily registers with a correction workflow, overview and low-attendance reports.
+  - Curriculum and teacher assignments with **record-level data scope** (teachers see only their sections).
+  - CSV student import.
+- **Phase C (Assessment) is complete and verified, with three honest gaps listed below:**
+  - Exams with date sheets built from the curriculum.
+  - Marks entry by subject teachers with a submit → approve/return → reopen workflow.
+  - Exact result calculation: grades, pass rules, section and class ranks.
+  - Results are published as an immutable snapshot and can be withdrawn with a reason.
+  - Printable report cards.
+  - Assignments with hand-in tracking and grading.
+  - Students' published results on their profile.
+  - Online quizzes: question bank, timed attempts with server-side deadlines, automatic marking, teacher marking of written answers, per-question analysis. Students sign in with an account linked to their student record.
+  - **Not implemented:** weighted term/annual results across several exams, bulk report-card download and marks CSV import (see §8).
+- **Phase D (Finance) is implemented and verified for fee management and core accounting, with honest gaps listed below:**
+  - Fee heads and per-class fee structures (monthly, annual and one-time fees, due day, late fee).
+  - Concessions and scholarships with an approval step by someone other than the requester.
+  - Monthly voucher generation with a dry-run preview, printable vouchers, cancellation with a reason.
+  - Payment receipts (cash, bank, cheque, card, online) with late fees, no overpayment, printable receipts.
+  - Corrections by authorized **reversals only**: payments and journals can't be edited or deleted (database triggers).
+  - Automatic double-entry journals, chart of accounts, manual journals, trial balance and account ledgers.
+  - Reports from live data: collections, outstanding, overdue, defaulters, cashier summaries, student fee ledger.
+  - **Not implemented:** refunds, expenses, profit-and-loss and balance-sheet statements, online payment gateway, bulk voucher printing and payment reminders (see §8).
+- **Phase E (HR & Payroll) is implemented and verified, with honest gaps listed below:**
+  - Employee records linked to sign-in accounts, with status changes (suspension, resignation, termination, retirement) that need a reason.
+  - Daily staff attendance with check-in/out, refused on holidays and non-working days, locked once the month's payroll is finalized.
+  - Leave types with yearly allowances; requests counted in working days; no overlaps (database exclusion constraint); approval by someone other than the employee or requester; cancellation before the leave starts.
+  - Append-only salary revisions with allowances and deductions; amounts and bank details never written to the audit log; account numbers masked.
+  - Monthly payroll: HR prepares, someone else (finance) finalizes, pays or reverses. Unpaid days come from absences and unpaid leave; joiners and leavers are prorated; payslips are frozen by database triggers; salary journals are posted to the books.
+  - Printable payslips, and **My leave & pay** for every employee: balances, requests and their own payslips.
+  - **Not implemented:** bank transfer file and payroll export, loans and advances, overtime, tax slabs, leave carry-forward and half-day leave, biometric attendance devices (see §8).
+- **Phase F (Intelligence & Automation) is implemented and verified. Its gaps are listed below:**
+  - **Smart timetable.** The Google OR-Tools CP-SAT solver runs in a Python process; **no LLM is used**.
+    - A pre-solve check explains what blocks generation.
+    - Hard rules: no section, teacher or lab clash, and exact weekly lesson counts.
+    - Soft goals: spread lessons across the week, and keep free periods at the end of the day.
+    - Lifecycle: draft → manual moves with clash checks → publish, which archives the previous timetable. Published timetables are frozen by database triggers.
+    - **My timetable** shows teachers and students their own lessons.
+  - **Performance analytics.** Explainable risk levels come from fixed rules on live attendance, results and, for fee viewers only, overdue fees. Every flag lists its reasons.
+    - Also shows section comparison, subject difficulty and the most common warning signs, with charts and tables.
+    - Respects the viewer's scope: teachers see only their sections.
+    - **Optional AI summary.** Off without `ANTHROPIC_API_KEY`. When on, it sends only totals and averages, never student data.
+  - **Workflow engine.** Versioned approval chains built by role, with amount thresholds and a history that can't be edited.
+    - Separate inboxes for the requester and the approvers.
+    - Nobody can approve their own request, and simultaneous decisions get 409.
+    - A demo "Purchase request" workflow is seeded.
+  - **Report designer.** Five fixed datasets, with columns, filters and sorting chosen by the user. Reports can be saved privately or shared.
+    - Every run checks permission and scope again.
+    - CSV export is protected against formula injection and is audited.
+  - **Not implemented:**
+    - The existing module approvals (leave, payroll, concessions, marks) don't run through the workflow engine yet.
+    - No teacher availability or period preferences in the timetable.
+    - No scheduled reports and no Excel/PDF export.
+    - The AI summary hasn't been run against the live provider (no key on this machine).
+    - See §8.
+- **Overall programme progress is about 72%.** Phases G (operations modules such as notifications, library, transport and inventory) and H (hardening and deployment) remain.
+- **Quality gates:** 191 unit tests (plus 5 solver tests in Python), 164 integration tests and __E2E__ browser E2E tests pass. Strict typecheck, lint and the production build are clean.
+- **Phase B defects:** 3 were found and fixed during verification (see §6), including a form bug that blocked admitting a student without a roll number.
 
 ## 2. Phase status
 
 | Phase | Scope | Status |
 |---|---|---|
 | A — Foundation | Monorepo, auth, RBAC, multi-campus, organizations, master data, design system, audit | ✅ |
-| B — Students & academics | Admissions, students, guardians, enrollment, student attendance, timetable foundation | ⬜ |
-| C — Assessment | Exams, quizzes, assignments, marks, results, report cards | ⬜ |
-| D — Finance | Fees, vouchers, payments, concessions, accounting | ⬜ |
-| E — HR & payroll | Employees, staff attendance, leave, salary, payroll | ⬜ |
-| F — Intelligence & automation | AI analytics, CP-SAT timetable, workflow engine, report designer | ⬜ |
+| B — Students & academics | Admissions, students, guardians, enrollment, promotions, student attendance, curriculum, teacher assignments, CSV import | ✅ (timetable generation was added in Phase F) |
+| C — Assessment | Exams, quizzes, assignments, marks, results, report cards | ✅ exams, marks, results, report cards, assignments, quizzes · multi-exam term results ⬜ |
+| D — Finance | Fees, vouchers, payments, concessions, accounting | ✅ fee setup, concessions, vouchers, payments, reversals, journals, trial balance, fee reports · refunds, expenses, financial statements ⬜ |
+| E — HR & payroll | Employees, staff attendance, leave, salary, payroll | ✅ employees, staff attendance, leave, salary revisions, payroll, payslips, self-service · bank file/export, loans, overtime, tax slabs ⬜ |
+| F — Intelligence & automation | AI analytics, CP-SAT timetable, workflow engine, report designer | ✅ CP-SAT timetable, explainable analytics with optional AI summary, workflow engine and approvals, report designer with CSV export · module approvals not yet routed through workflows, scheduled reports, timetable preferences ⬜ |
 | G — Additional modules | Notifications, library, transport, inventory, search, documents | ⬜ |
-| H — Quality & production | Mutation testing, MFA, performance, accessibility audit, deployment | ⬜ |
+| H — Quality & production | Mutation testing, MFA, performance, accessibility audit, deployment | 🟡 (test infrastructure only) |
 
 ## 3. Feature verification matrix
 
@@ -41,16 +99,45 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 | Organization settings | ✅ | ✅ | ✅ | ✅ | ✅ (schemas) | ⬜ | ⬜ |
 | Audit logs | ✅ | ✅ | ✅ (immutable trigger) | ✅ | ✅ | ✅ | ✅ |
 | Dashboard (real data) | ✅ | ✅ | ✅ | ✅ | — | ⬜ | ✅ |
-| Admissions | ⬜ | ⬜ | ⬜ | 🟡 (permissions defined) | ⬜ | ⬜ | ⬜ |
-| Students | ⬜ | ⬜ | ⬜ | 🟡 | ⬜ | ⬜ | ⬜ |
-| Attendance | ⬜ | ⬜ | ⬜ | 🟡 | ⬜ | ⬜ | ⬜ |
-| Examinations | ⬜ | ⬜ | ⬜ | 🟡 | ⬜ | ⬜ | ⬜ |
-| Fees | ⬜ | ⬜ | ⬜ | 🟡 | ⬜ | ⬜ | ⬜ |
-| Payroll | ⬜ | ⬜ | ⬜ | 🟡 | ⬜ | ⬜ | ⬜ |
-| AI analytics | ⬜ | ⬜ | ⬜ | 🟡 | ⬜ | ⬜ | ⬜ |
-| Smart timetable | ⬜ | ⬜ | 🟡 (shifts/periods/rooms) | 🟡 | ⬜ | ⬜ | ⬜ |
-| Workflow engine | ⬜ | ⬜ | ⬜ | 🟡 | ⬜ | ⬜ | ⬜ |
-| Report designer | ⬜ | ⬜ | ⬜ | 🟡 | ⬜ | ⬜ | ⬜ |
+| Record-level data scope (teachers) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Admissions (enquiries, applications, decisions, admit) | ✅ | ✅ | ✅ | ✅ | ✅ (transitions, schemas) | ✅ | ✅ |
+| Students & guardians (register, profile, edit, guardians) | ✅ | ✅ | ✅ | ✅ | ✅ (schemas) | ✅ | ✅ (register, list, profile) |
+| Medical records (sensitive) | ✅ | ✅ | ✅ | ✅ | — | ✅ | ⬜ |
+| Enrollment lifecycle (transfer, withdraw, status) | ✅ | ✅ | ✅ | ✅ | — | ✅ | ⬜ |
+| Promotions | ✅ | ✅ | ✅ | ✅ | — | ✅ | 🟡 (teacher denial only) |
+| Student attendance (mark, reports, defaulters) | ✅ | ✅ | ✅ | ✅ | ✅ (summaries) | ✅ | 🟡 (overview, teacher register scope) |
+| Attendance corrections | ✅ | ✅ | ✅ | ✅ | — | ✅ | ⬜ |
+| Curriculum & teacher assignments | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ (views) |
+| CSV student import | ✅ | ✅ | ✅ | ✅ | ✅ (CSV parser) | ✅ | ⬜ |
+| Exams & date sheets (papers from curriculum, schedule) | ✅ | ✅ | ✅ | ✅ | ✅ (schemas) | ✅ | ✅ |
+| Marks entry & approval (submit, approve/return, reopen) | ✅ | ✅ | ✅ | ✅ | ✅ (schemas) | ✅ | ✅ |
+| Result calculation (grades, pass rules, ranks) | ✅ | ✅ | ✅ | ✅ | ✅ (exact arithmetic, ranking) | ✅ | ✅ |
+| Result publication & withdrawal (immutable snapshot) | ✅ | ✅ | ✅ (trigger) | ✅ | — | ✅ | 🟡 (publish; withdrawal tested at integration level) |
+| Report cards (print / Save as PDF) | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ |
+| Assignments & submissions | ✅ | ✅ | ✅ | ✅ | ✅ (schemas) | ✅ | ✅ |
+| Student results on profile | ✅ | ✅ | ✅ | ✅ | — | ✅ | ⬜ |
+| Quizzes (question bank, attempts, auto-marking) | ✅ | ✅ | ✅ (one-open-attempt index, frozen-questions trigger) | ✅ | ✅ (grading, normalization, schemas) | ✅ | ✅ |
+| Student sign-in accounts (linked to a student record) | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ (student takes a quiz) |
+| Fee heads & fee structures | ✅ | ✅ | ✅ | ✅ | ✅ (schemas) | ✅ | ✅ (view; edit button hidden for accountants) |
+| Concessions (request → approve/reject → revoke) | ✅ | ✅ | ✅ | ✅ | ✅ (line arithmetic, schemas) | ✅ | ✅ |
+| Fee vouchers (generate, print, cancel) | ✅ | ✅ | ✅ (one live voucher per month, no delete) | ✅ | ✅ (billing rules) | ✅ | ✅ (generate; cancel tested at integration level) |
+| Fee payments & receipts | ✅ | ✅ | ✅ (immutable trigger) | ✅ | ✅ (late fee, status) | ✅ | ✅ |
+| Payment reversals (authorized) | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ |
+| Accounting core (accounts, journals, trial balance, ledgers) | ✅ | ✅ | ✅ (balanced-at-commit trigger) | ✅ | ✅ (balance checks) | ✅ | ✅ (trial balance, journals) |
+| Fee reports (overview, defaulters, collections, student ledger) | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ (overview, receipts) |
+| Refunds, expenses, financial statements | ⬜ | ⬜ | ⬜ | 🟡 (permissions exist) | ⬜ | ⬜ | ⬜ |
+| Employees (profiles, status, account link) | ✅ | ✅ | ✅ | ✅ | ✅ (schemas) | ✅ | ✅ (add employee) |
+| Staff attendance (daily register, monthly report) | ✅ | ✅ | ✅ (one record per day, time CHECKs) | ✅ | ✅ (calendar helpers) | ✅ | ⬜ (integration only) |
+| Leave (types, requests, approval, balances) | ✅ | ✅ | ✅ (no-overlap exclusion constraint) | ✅ | ✅ (working days, schemas) | ✅ | ✅ (apply → approve → cancel) |
+| Salary revisions (append-only) | ✅ | ✅ | ✅ (append-only trigger) | ✅ | ✅ (schemas) | ✅ | ⬜ (integration only) |
+| Payroll runs (prepare → finalize → pay / reverse) | ✅ | ✅ | ✅ (one live run per month, guard and frozen triggers) | ✅ | ✅ (payslip arithmetic) | ✅ | ✅ (prepare, finalize, reverse; pay at integration level) |
+| Payslips & self-service (My leave & pay) | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ (teacher sees own payslip) |
+| Smart timetable (check, CP-SAT generate, move, publish, My timetable) | ✅ | ✅ | ✅ (one published per campus and year, frozen-lessons triggers) | ✅ | ✅ (slot maths; 5 solver tests in Python) | ✅ | ✅ (generate → publish; teacher's own timetable) |
+| Performance analytics (risk levels, sections, subjects) | ✅ | ✅ | n/a (computed from live data) | ✅ | ✅ (risk rules, statistics) | ✅ | ✅ (campus admin, teacher scope, accountant denied) |
+| AI summary of analytics (optional) | ✅ | ✅ | n/a | ✅ | ✅ (facts contain no names or ids) | 🟡 (off state and 503 tested; never run with a real key) | 🟡 (off state shown) |
+| Workflow engine (builder, versions) | ✅ | ✅ | ✅ (immutable versions, CHECKs) | ✅ | ✅ (step thresholds) | ✅ | ✅ |
+| Approvals (submit, approve, reject, cancel, inboxes) | ✅ | ✅ | ✅ (guard and append-only triggers) | ✅ | ✅ (schemas) | ✅ | ✅ (submit → two-step approval; rejection) |
+| Report designer (run, save, share, CSV export) | ✅ | ✅ | ✅ (shape CHECK) | ✅ | ✅ (CSV cell guard) | ✅ | ✅ (build → export → share → delete) |
 
 ## 4. Quality gates
 
@@ -58,26 +145,27 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 
 | Suite | Result |
 |---|---|
-| `@school/shared` unit (Vitest) | 13 passed |
-| `@school/validation` unit | 24 passed |
-| `@school/api` unit | 46 passed |
-| `@school/api` integration (real PostgreSQL 18) | 57 passed |
-| `@school/web` unit | 3 passed |
-| Playwright E2E (desktop Chrome + Pixel 7) | 26 passed |
-| TypeScript strict typecheck (all workspaces) | clean |
-| ESLint (type-aware) | clean |
+| `@school/shared` unit (Vitest) | 82 passed (14 finance, 9 HR, 13 Phase F) |
+| `@school/validation` unit | 48 passed (6 finance, 5 HR) |
+| `@school/api` unit | 51 passed |
+| `@school/api` integration (real PostgreSQL 18) | 164 passed (35 Phase C, 14 Phase D, 10 Phase E, 27 Phase F: timetable 6, analytics 6, workflows 8, reports 7) |
+| `@school/web` unit | 10 passed |
+| Timetable solver unit (Python `unittest`, OR-Tools 9.15) | 5 passed |
+| Playwright E2E (desktop Chrome + Pixel 7) | __E2E_ROW__ |
+| TypeScript strict typecheck | clean (api, web, packages) |
+| ESLint (type-aware) | clean (api, web) |
 | Mutation testing (Stryker) | ⬜ not run yet (Phase H) |
 
 ### 4.2 Build, type-check, lint & migrations
 
 | Gate | Command | Result |
 |---|---|---|
-| Type-check (all 7 workspaces) | `pnpm typecheck` | ✅ 7/7 tasks successful |
-| Lint (type-aware ESLint) | `pnpm lint` | ✅ 7/7 tasks successful, 0 errors |
-| API build | `pnpm --filter @school/api build` | ✅ |
-| Web production build | `next build` | ✅ 16 routes compiled, TypeScript clean |
-| Database migration | `prisma migrate deploy` (dev + test DB) | ✅ `20261129193338_init` applied |
-| Seed | `pnpm db:seed` | ✅ demo organization, 3 campuses, 18 role accounts + super admin |
+| Type-check | `tsc --noEmit` per workspace | ✅ |
+| Lint (type-aware ESLint) | `eslint` (api `src test`, web `src e2e`) | ✅ 0 errors, 0 warnings |
+| API build | `tsc -p tsconfig.build.json` | ✅ |
+| Web production build | `next build` | __BUILD_ROW__ |
+| Database migrations | `prisma migrate deploy` (dev + test DB) | ✅ `init`, `phase_b_students_academics`, `phase_c_assessment`, `phase_c_quizzes`, `phase_d_finance`, `phase_e_hr_payroll`, `phase_e_payroll_journals`, `phase_f_timetable`, `phase_f_workflows`, `phase_f_reports` |
+| Seed | `pnpm db:seed` | ✅ demo org, 3 campuses, role accounts; 504 students, 844 guardians, 838 enrollments, 19,656 attendance records; 4 fee heads, 30 fee structures; 4 leave types, 5 pay components, an employee with a salary for every demo staff account plus 8 teachers per demo campus, 3 weeks of Main-campus staff attendance; a third lab room for campuses that teach Grades 9–10; the "Purchase request" workflow |
 | Mutation testing | Stryker | ⬜ not run (Phase H) |
 
 ### 4.3 What the tests prove
@@ -85,14 +173,40 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 | Area | Evidence |
 |---|---|
 | Deny-by-default | Routes without a permission decorator return 403; teachers get 403 on `/users` and `/audit-logs` (integration + E2E) |
-| Campus isolation | Campus admins see only their campus; other campus records return 404 on read, update and delete; foreign campus context is rejected (integration + E2E) |
-| Organization isolation | Records of another tenant return 404; cross-tenant roles and campuses can't be assigned; the `x-organization-id` override is ignored for tenants (integration) |
-| Privilege escalation | Can't create roles or grant assignments beyond your own permissions at that scope; can't manage higher-scoped users or yourself; system roles are immutable (integration) |
-| Authentication | Hashed session tokens, lockout after 5 failures, generic errors, idle/absolute expiry, CSRF on mutations, single-use reset tokens, sessions revoked on password reset/change/suspension (integration + E2E) |
-| Audit trail | Create/update/delete recorded with diffs; UPDATE and DELETE on `audit_logs` rejected by the database trigger; secrets redacted (unit + integration + E2E) |
-| Business rules | Date ranges, terms within years, one current year, periods within shifts without overlap, grade-band overlap, referenced records can't be deleted (unit + integration + E2E) |
+| Campus isolation | Campus admins see only their campus; other campus records return 404 on read, update and delete; another campus can't register into campus A (integration + E2E) |
+| Organization isolation | Records of another tenant return 404; cross-tenant roles and campuses can't be assigned (integration) |
+| Record-level scope | Teachers see only students and registers of assigned sections, can't edit students and can't mark other sections; the API list contains only their students (integration + E2E) |
+| Sensitive data | Medical data needs `student_medical:*`; campus admins without it get 403; audit entries store no medical values (integration) |
+| Privilege escalation | Can't create roles or grant assignments beyond your own permissions at that scope (integration) |
+| Authentication | Hashed session tokens, lockout, CSRF on mutations, single-use reset tokens (integration + E2E) |
+| Admissions workflow | Only allowed status transitions; the decision permission depends on the target status; rejection needs a reason; a second decision gets 409; admission happens once and into a section of the applied class (unit + integration + E2E) |
+| Enrollment history | Transfers, promotions and withdrawals close the old enrollment and open a new one; promotion requires a higher grade and a different year; withdrawn students are read-only (integration) |
+| Attendance rules | One record per student per day; no future dates, holidays or unenrolled students; past changes need a correction; no self-approval; a second decision gets 409; defaulters are computed from real records (integration) |
+| Import | Dry run reports row-level errors; any invalid row means nothing is saved; duplicates inside the file and in the database are caught; capacity is enforced (integration) |
+| Exam workflow | Papers only for curriculum subjects and inside exam dates; scheduling needs a paper; back to draft only without marks; marks locked for drafts, unheld papers, submitted/approved sheets and published exams (integration + E2E) |
+| Marks approval | Teachers see and enter only the subjects and sections they teach; marks above the maximum and students outside the roster are rejected; submission needs every student; approvers can't approve their own submission; a second decision gets 409 (integration + E2E) |
+| Results | Exact percentages, grade bands, "every paper and overall %" pass rule, absent fails the paper, competition ranks per section and class match hand-computed values; publishing is refused until every sheet is approved; the snapshot can't be updated (database trigger); withdrawal keeps history and allows republishing (unit + integration + E2E) |
+| Assignments | Teachers set work only for subjects they teach (options endpoint and create agree); marks only on graded work and within the maximum; handed-in work blocks deletion (integration + E2E) |
+| Quizzes | Teachers set quizzes and bank questions only for subjects they teach; questions are locked after publishing (API and database trigger); students never receive the answer key while the quiz is open; choice and short answers are marked exactly (4/9 = 44.44%); the attempt limit and server-side deadline are enforced, and a late save submits instead of saving; teacher marks can't exceed the question's marks; closing submits open attempts and reveals the key (unit + integration + E2E) |
+| Fee billing | Monthly, annual and one-time heads billed correctly (annual once per year, one-time once ever); concessions reduce lines exactly (61,500 − 2,250 = 59,250 in the test batch); generating twice creates nothing new; a cancelled month can be billed again (unit + integration + E2E) |
+| Payments | Late fee charged once after the due date; overpayment refused; future dates refused; voucher status follows the paid amount; non-cash payments need a reference (integration + E2E) |
+| Money immutability | `UPDATE`/`DELETE` on payments and journals fail in the database; a payment can be reversed once, only with `finance:approve` and a reason; the voucher balance returns (integration + E2E) |
+| Books | Every posting is balanced; an unbalanced journal is rejected by the database at commit; the trial balance matches hand-computed receivable, cash, late-fee and concession totals; the student ledger matches billed − paid (integration + E2E) |
+| Separation of duties | Concession requesters can't decide their own request; accountants can't approve concessions or reverse payments (integration + E2E) |
+| Leave rules | Working days exclude weekends and holidays; a request stays in one year; overlaps are refused by the service and by the database exclusion constraint; pending requests count against the balance; employees and requesters can't decide their own leave; a second decision gets 409 (integration + E2E) |
+| Staff attendance rules | No future dates, holidays or non-working days; suspended or not-yet-joined staff refused; "on leave" needs approved leave; a finalized month is locked (integration) |
+| Payroll calculation | Hand-computed payslips: 1.5 unpaid days from an absence and a half day, 1 unpaid-leave day, a mid-month joiner paid only for the days employed; fixed deductions never make net pay negative (unit + integration) |
+| Payroll immutability | Finalized payslips can't be changed or deleted (database triggers); the preparer can't finalize (403); a stale draft is refused at finalize (409); a paid run can't be reversed; a reversal frees the month for a new run (integration + E2E) |
+| Payroll books | Finalizing posts Dr Salaries and wages / Cr Salaries payable and Payroll deductions payable; paying posts Dr Salaries payable / Cr Bank; the trial balance stays balanced and matches the run totals (integration + E2E) |
+| Salary privacy | Salary audit entries contain no amounts or bank details; account numbers are masked; employees see only their own payslips, and only once finalized; teachers get 403 on payroll APIs (integration + E2E) |
+| Timetable solving | A small campus is solved to a complete timetable: every course gets its weekly lessons, no section or teacher appears twice at the same time, and lab lessons never outnumber lab rooms (Python + integration). Impossible inputs, such as a section needing more lessons than it has periods, are refused before solving, with the reasons (400). Manual moves into a busy period get 409. Publishing archives the previous timetable, and published lessons can't be changed in the database (integration). Teachers see their own timetable (E2E) |
+| Analytics correctness | Hand-computed fixtures: the student with 40% attendance and a failed exam ranks first as High risk, with the reasons attendance, below the section and failed. Section A's average is 61.7%, pass rate 66.7% and attendance 80%. Mathematics averages 57.5% with a 75% pass rate (unit + integration) |
+| Analytics privacy | The fee reason appears for the principal and is hidden from a vice principal without `fees:view`. Teachers see only their sections, other campuses are out of scope, and accountants get 403. The facts sent for an AI summary contain no student names or UUIDs. Without a key the summary returns 503 (integration + E2E) |
+| Workflow rules | Requesters outside the submitting roles get 403. Amounts route to the right steps (Finance only from 50,000). Requesters can't approve their own request (403). Rejecting needs a reason. A stale decision gets 409. Changing steps creates version 2 while requests in progress keep version 1. Database triggers refuse to edit versions, delete requests, reopen decided requests or edit history (integration + E2E) |
+| Report permissions | Dataset lists follow the viewer's permissions. Rows stay within the viewer's campus scope, even when running a colleague's shared report. Exporting without `reports:export` gets 403. Exports are audited. Formula-like cells are prefixed with an apostrophe. Only owners can edit saved reports, and colleagues see only shared ones (unit + integration + E2E) |
+| Audit trail | Create/update/delete recorded with diffs; UPDATE and DELETE on `audit_logs` rejected by the database trigger (unit + integration + E2E) |
 
-## 5. Security review (Phase A)
+## 5. Security review
 
 | Control | Status | Notes |
 |---|---|---|
@@ -101,53 +215,155 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 | CSRF | ✅ | Double-submit token required on every authenticated mutation |
 | Brute-force protection | ✅ | Per-IP rate limits (global + auth) and per-account lockout |
 | Account enumeration | ✅ | Generic login error, dummy-hash timing, forgot-password always returns 204 |
-| Authorization | ✅ | Global deny-by-default guard; permission + data scope resolved per route; 404 for out-of-scope records |
-| Tenant/campus isolation | ✅ | Every query scoped; AND-composed filters; regression test for the fixed bug |
-| Input validation | ✅ | Shared Zod schemas on every body and query; sort fields whitelisted; UUID params validated |
-| SQL injection | ✅ | Prisma parameterized queries only; no raw SQL built from user input |
-| XSS | ✅ | React escaping; no `dangerouslySetInnerHTML`; security headers (Helmet + Next headers) |
+| Authorization | ✅ | Global deny-by-default guard; permission, campus scope and record scope resolved per request; 404 for out-of-scope records |
+| Tenant/campus isolation | ✅ | Every query scoped; AND-composed filters; regression tests |
+| Record-level access (Phase B) | ✅ | Teachers limited to assigned sections; writes need full campus scope |
+| Assessment integrity (Phase C) | ✅ | Marks only by the subject teacher or full-campus staff; separation of duties for approval; published results immutable in the database; withdrawals need a reason and are audited |
+| Quiz integrity (Phase C) | ✅ | Answer key stripped from student responses until the quiz ends; deadlines and grading computed on the server, never trusted from the browser; questions frozen by a database trigger once published; one open attempt per student (partial unique index); students see only their own attempts |
+| Financial integrity (Phase D) | ✅ | Posted payments and journals are immutable (database triggers); corrections only by linked reversals with a reason and `finance:approve`; vouchers are cancelled, never deleted; journals must balance at commit; integer-cent arithmetic; concurrent payments serialised (409) |
+| Separation of duties (Phase D) | ✅ | Concessions need a decider other than the requester; collecting fees and reversing them are separate permissions |
+| Payroll integrity (Phase E) | ✅ | Payslips frozen by database triggers after the draft stage; one live run per campus and month; salary history append-only; corrections by reversal with a reason, never by editing |
+| Separation of duties (Phase E) | ✅ | The payroll preparer can't finalize, pay or reverse it; preparing (HR) and approving (finance) are different roles; leave is decided by someone other than the employee or the requester |
+| Salary data (Phase E) | ✅ | Payroll is a sensitive module with its own permissions; amounts and bank details never written to the audit log; account numbers masked; employees see only their own payslips |
+| Timetable solver (Phase F) | ✅ | Deterministic constraint programming (CP-SAT); no LLM. The solver gets only opaque ids, with no names, and runs as a local child process with a time limit |
+| Analytics scope (Phase F) | ✅ | `analytics:view` plus the record scope on every request. Fee information appears only for viewers with `fees:view` at that campus. Figures come from live data only; no sample or static numbers |
+| AI provider data (Phase F) | ✅ | Opt-in; off without a key. Only totals and averages are sent, never names, ids or records. Uses the official Anthropic SDK with typed error handling. The key is never logged or returned to the browser |
+| Approval integrity (Phase F) | ✅ | No self-approval. The approver must hold the step's role at the request's campus. Versions are immutable and the history append-only (database triggers). Every action is audited |
+| Report data access (Phase F) | ✅ | Fixed datasets with whitelisted columns and filters (no user SQL). Module permission and record scope are checked on every run, including shared reports. Results are capped at 5,000 rows. CSV formula injection is guarded. Exports need `reports:export` and are audited |
+| Sensitive student data | ✅ | Medical data behind a separate permission; values never written to the audit log; the timeline shows summaries only |
+| Concurrency | ✅ | Conditional updates for decisions (409 on double decision); atomic sequence numbers; partial unique indexes |
+| Input validation | ✅ | Shared Zod schemas on every body and query; sort fields whitelisted; UUID params validated; import rows validated one by one |
+| SQL injection | ✅ | Prisma parameterized queries; the only raw SQL (sequences) uses tagged-template parameters |
+| XSS | ✅ | React escaping; no `dangerouslySetInnerHTML`; security headers |
 | Error handling | ✅ | No stack traces or SQL in responses; request ids for support |
 | Audit immutability | ✅ | Database trigger blocks UPDATE, DELETE and TRUNCATE |
-| Secrets | ✅ | `.env` files ignored by git; only `.env.example` templates committed; secrets never logged or audited |
+| Secrets | ✅ | `.env` files ignored by git; secrets never logged or audited |
 | MFA | ⬜ | Not implemented (Phase H) |
 | Distributed rate limiting | ⬜ | In-memory only; needs a Redis store before running multiple API instances |
 | Dependency audit (`pnpm audit`) | ⬜ | Not run yet |
 
 ## 6. Defects found and fixed
 
-1. **Cross-campus read/write via campus id** (security). `GET/PATCH /campuses/:id` let a campus admin
-   reach another campus because a spread scope filter overwrote `id`. Fixed with AND-composed filters
-   in every scoped lookup; regression test added.
-2. **Campus administrators couldn't onboard teachers.** The role template lacked teaching permissions,
-   so escalation checks (correctly) blocked assigning the Teacher role. Fixed in the template; the
-   superset invariant is now unit-tested.
-3. **Database encoding:** the Windows cluster defaulted to WIN1252 (couldn't store Urdu or Arabic). Recreated as UTF-8.
-4. **Unique-violation messages** read "the same these details" with the Prisma 7 driver adapter; now parsed from the constraint name.
-5. **Command palette** ranked "Roles" above "Rooms" for the query "rooms"; replaced fuzzy scoring with deterministic ranking (unit + E2E tested).
+**Phase A**
+
+1. **Cross-campus read/write via campus id** (security). A spread scope filter overwrote `id`. Fixed with AND-composed filters; regression test added.
+2. **Campus administrators couldn't onboard teachers.** The role template lacked teaching permissions. Fixed; superset invariant unit-tested.
+3. **Database encoding:** the Windows cluster defaulted to WIN1252. Recreated as UTF-8.
+4. **Unique-violation messages** were garbled with the Prisma 7 adapter; now parsed from the constraint name.
+5. **Command palette ranking** replaced with deterministic ranking (unit + E2E tested).
+
+**Phase B**
+
+6. **Empty roll number rejected** (found by E2E). React Hook Form runs `setValueAs` on default values, so `Number(null)` became `0` and failed `min(1)`. This blocked admitting an application or registering a student without a roll number. Fixed with a shared `numberOrNull` helper, also applied to the campus and master-data forms where the same pattern existed. The schema now treats `""` as "no value". Unit test added.
+7. **Roles API typecheck failure:** `dataScope` was missing from role create, clone and select after the schema change. Fixed.
+8. **Import cell stringification:** non-primitive cells could be stringified as `[object Object]`. Only strings, numbers and booleans are accepted now.
+
+**Phase C**
+
+9. **Mark-sheet progress counted the wrong students** (found by integration tests). A spread roster filter overwrote the `sectionId` condition inside a `groupBy`. A second bug was in the relation `_count`: the shared roster filter was called with an empty section id, which matched no rows. Fixed by splitting the date-window part (`rosterWindow`) from the section part.
+10. **Decimal marks serialized as strings.** Prisma returns `Decimal` objects, which JSON-encode as strings and broke arithmetic in the UI. The shared `present()` helper now converts them to numbers along with the date-only columns.
+11. **Marking errors named the wrong question** (found by E2E). The "worth at most N marks" error numbered questions by their quiz position, while the marking screen numbers them in the order the student saw them. With shuffled quizzes these differ. Errors now use the attempt's own question order.
+
+**Phase D**
+
+12. **Rejected payments showed a vague message** (found by E2E). Dialogs on the fee and accounting pages showed the server's generic "Validation failed" toast instead of the reason (for example "Enter the transaction, cheque or card reference"). They now show the first field problem (`errorText` helper).
+13. **Fee overview could return 500 on a malformed campus filter.** The query was parsed by hand; it now goes through the shared Zod query pipe and returns 400.
+14. **Phone layout scrolled sideways on the dashboard** (found by the mobile E2E test once the menu grew). The chart grid had no column template, so its single track sized itself to the chart and the page became 904 px wide on a 412 px phone; taps in the navigation drawer then landed on the wrong item. The grids now use `grid-cols-1` (`minmax(0, 1fr)`), the drawer scrolls only its menu, and the mobile test asserts there is no horizontal overflow.
+15. **Defaulter rows had no row key.** The table needs an `id`; rows now carry the student id, which also links to the student's Fees tab.
+
+**Phase E**
+
+16. **Every payslip page crashed** (found by E2E). The campus address is stored as structured JSON (`line1`, `city`, …) and was rendered directly, which React refuses. The payslip now formats it into one line, and the front-end type matches the API.
+17. **The demo seed created staff for test campuses.** Campuses created by earlier E2E runs got demo teachers too. The seed now adds teachers only to the three demo campuses.
+
+**Phase F**
+
+18. **No report route worked** (found by integration tests). The reports controller had not been registered in the application module, so every `/reports` call returned 404. Registered; the integration suite covers all routes.
+19. **Analytics page layout** (found by screenshot review in light and dark mode):
+    - The "Why" column cut reasons off.
+    - The section table ran wider than its card.
+    - The section chart was too tall to read.
+
+    Fixed: reasons wrap, the chart and table sit side by side with tighter cells, and the chart is more compact.
 
 ## 7. Performance notes
 
 - Lists are server-paginated (max 100 per page), and sort fields are whitelisted and indexed.
-- Strategic indexes cover tenant and campus columns, audit queries (org/entity/actor + time) and active role assignments.
-- Session `last_seen_at` is written at most once a minute per session to avoid a write on every request.
+- Attendance summaries and defaulters use `groupBy` aggregates in the database, not per-student queries.
+- Bulk operations (promotion, import) run in one transaction with explicit timeouts (60 s / 180 s). Import is capped at 2,000 rows per file.
 - **Not yet done:** load testing with large datasets, Redis caching, BullMQ background jobs (planned for later phases).
 
 ## 8. Known issues & limitations
 
-- MFA/TOTP isn't implemented (planned for Phase H).
+- **Import supports CSV only.** Excel users must save as "CSV UTF-8". Native `.xlsx` parsing would need an extra library and isn't claimed.
+- Period-wise attendance has database support (`period_id`) but no UI or API yet; daily attendance is implemented.
+- Guardians receive no notifications yet (SMS/email adapters are Phase G). There is no parent portal, by design.
+- MFA/TOTP isn't implemented (Phase H).
 - SMTP delivery is implemented but untested against a real mail server; development uses the `log` transport.
-- Redis/BullMQ aren't used yet. Rate limiting is in-memory (single instance); a Redis store is needed before scaling horizontally.
-- Docker Compose and CI files are provided but **not executed** on this machine (Docker isn't installed; CI hasn't been run).
+- Rate limiting is in-memory (single instance).
+- Docker Compose and CI files are provided but **not executed** on this machine (Docker isn't installed).
 - E2E tests run against the development database and create uniquely named records each run.
 - Platform organization management has an API but no UI yet.
-- `next dev` compiles each page slowly on first visit on this machine (Turbopack on Windows). This doesn't affect production builds.
+- `next dev` compiles each page slowly on first visit on this machine (up to ~15 s); E2E navigation waits allow for this. Production builds aren't affected.
+
+- **Quizzes are objective plus short answer.** There are no essay questions with file uploads, no negative marking and no partial credit for multiple-choice questions (all-or-nothing by design). Quiz scores don't feed into exam results.
+- **Expired quiz attempts are submitted lazily**, when the student, a teacher or the results page next touches them, or when the quiz is closed. No background job runs at the deadline (BullMQ is planned for Phase H); results are the same either way.
+- **Results are per exam.** Weighted term or annual results across several exams (for example 30% mid-term + 70% final) and co-scholastic grades aren't implemented.
+- **Report-card PDFs come from the browser.** The report-card page is print-optimized; "Save as PDF" in the print dialog produces the file. There's no server-side PDF generation or bulk download for a whole class yet.
+- **Marks are entered on screen only.** There's no CSV import of marks yet.
+- **Guardians aren't notified.** Nothing is sent when results are published (notification adapters are Phase G).
+- **No seeded demo exams.** The demo seed contains none; the E2E tests create and publish their own.
+
+- **Refunds aren't implemented.** Reversals correct mistakes, but returning money to a family (for example on withdrawal or an overpaid advance) has no refund record yet.
+- **No expenses module.** Only fee income is posted automatically; other spending must be entered as manual journals.
+- **Financial statements are limited to the trial balance and account ledgers.** Profit-and-loss and balance-sheet statements aren't implemented.
+- **One income account for all fee heads.** Per-head income accounts (for example separate tuition and transport income) aren't configurable yet.
+- **No online payment gateway.** "Online" is a recorded method with a reference; no provider is integrated (that needs credentials and real verification).
+- **Vouchers print one at a time** from the browser; there's no bulk PDF for a class, and no SMS/email fee reminders (Phase G adapters).
+- **Vouchers aren't seeded.** The demo seed creates fee heads and structures only; vouchers are generated from the UI.
+
+- **No bank transfer file or payroll export.** Salaries are marked as paid with a reference; generating a bank upload file or a payroll spreadsheet isn't implemented, although the `payroll:export` permission exists.
+- **No loans, advances, overtime or bonuses** beyond the fixed allowances and deductions on a salary revision.
+- **No tax slabs.** Income tax is a fixed amount on the salary revision, not calculated from tax brackets.
+- **Leave can't span two calendar years** (split it into two requests). There's no carry-forward, encashment or half-day leave.
+- **Staff attendance is marked by hand.** No biometric or card-reader device is integrated (that needs a vendor adapter and real hardware).
+- **Suspended employees are left out of payroll entirely**; partial pay during a suspension isn't supported.
+- **A paid payroll can't be reversed.** Mistakes found after payment need a manual journal and an adjustment in a later month.
+- **Payslips print one at a time** from the browser; there's no bulk PDF or emailing (Phase G adapters).
+- **No payroll is seeded.** The demo seed creates employees, salaries and attendance; payroll runs are prepared from the UI.
+
+- **Timetable limits.**
+  - Not supported yet: teacher availability or unavailable periods, preferred periods, double periods and part-time teachers.
+  - Only lab rooms are scheduled; other lessons use the section's own room.
+  - The solver needs Python with OR-Tools on the server.
+  - CI doesn't set up Python yet, so the solver tests don't run there and the timetable integration tests fail there.
+- **Analytics are computed on request.** No history is stored, so trends over terms aren't charted. Analytics can't be exported, although the `analytics:export` permission exists.
+- **The AI summary hasn't been tested against the real provider.** There is no API key on this machine. Only the off state, the 503 response and the content of the data sent are verified.
+- **Module approvals don't use the workflow engine yet.** Leave, payroll, concessions, attendance corrections and marks keep their own approval rules, which are tested and enforced.
+
+  The engine handles general requests (such as purchases). It doesn't support:
+  - delegation or escalation;
+  - deadlines;
+  - parallel steps;
+  - notifications (Phase G).
+- **The approvals inbox is filtered in memory.** That's fine for hundreds of waiting requests, but a database-side filter is needed at larger volumes.
+- **Report designer limits:**
+  - five fixed datasets;
+  - at most 5,000 rows;
+  - CSV export only (no Excel or PDF);
+  - no scheduled or emailed reports;
+  - no charts in reports.
 
 ## 9. Remaining work (next phases)
 
-1. **Phase B:** admissions (enquiry → application → approval → registration, CSV import), student 360° profiles, guardians, enrollment, promotions/transfers with preserved history, student attendance, timetable foundation.
-2. **Phase C:** examinations, marks entry and approval, grading (using the grading scales built in Phase A), quizzes, assignments, report-card PDFs.
-3. **Phase D:** fee structures, vouchers, payments, concessions, refunds, double-entry accounting, financial reports.
-4. **Phase E:** employees, staff attendance, leave, salary structures, payroll with immutable finalization, payslips.
-5. **Phase F:** AI performance analytics (deterministic → statistical → optional LLM), CP-SAT timetable solver, workflow engine, report designer.
-6. **Phase G:** notifications, library, transport, inventory, global search, document storage.
-7. **Phase H:** MFA, Stryker mutation testing, performance/accessibility audits, Redis/BullMQ, Docker images and deployment.
+1. **Phase C remainder:** weighted term/annual results, bulk report-card download, marks CSV import.
+2. **Phase D remainder:** refunds, expenses, profit-and-loss and balance sheet, per-head income accounts, bulk voucher printing.
+3. **Phase E remainder:** bank transfer file and payroll export, loans and advances, overtime, tax slabs, leave carry-forward and half-day leave, biometric attendance adapter.
+4. **Phase F remainder:**
+   - route module approvals through the workflow engine;
+   - timetable teacher availability and period preferences;
+   - scheduled reports with Excel/PDF export;
+   - analytics history and export;
+   - a Python step in CI.
+5. **Phase G:** notifications (SMS and email adapters), library, transport, inventory, global search, document storage.
+6. **Phase H:** MFA, Stryker mutation testing, performance and accessibility audits, Redis/BullMQ, Docker images and deployment.

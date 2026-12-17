@@ -363,3 +363,28 @@ export async function seedDemoStudents(prisma: PrismaClient, organizationId: str
   });
   return { created: true, students: total };
 }
+
+/**
+ * Links the demo "student" sign-in account to a Grade 5 – A student at the Main campus so the
+ * self-service features (quizzes, own results) can be tried. Idempotent; never relinks.
+ */
+export async function linkDemoStudentAccount(prisma: PrismaClient, organizationId: string): Promise<string | null> {
+  const user = await prisma.user.findUnique({ where: { email: demoEmail('student') }, select: { id: true } });
+  if (!user) return null;
+  if ((await prisma.student.count({ where: { userId: user.id } })) > 0) return null;
+  const enrollment = await prisma.enrollment.findFirst({
+    where: {
+      status: 'ACTIVE',
+      campus: { organizationId, code: 'MAIN' },
+      academicYear: { isCurrent: true },
+      schoolClass: { gradeLevel: 5 },
+      section: { name: 'A' },
+      student: { userId: null, deletedAt: null },
+    },
+    orderBy: [{ rollNumber: { sort: 'asc', nulls: 'last' } }],
+    select: { student: { select: { id: true, firstName: true, lastName: true } } },
+  });
+  if (!enrollment) return null;
+  await prisma.student.update({ where: { id: enrollment.student.id }, data: { userId: user.id } });
+  return `${enrollment.student.firstName} ${enrollment.student.lastName}`;
+}

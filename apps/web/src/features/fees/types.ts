@@ -1,0 +1,241 @@
+import type {
+  ConcessionStatus,
+  ConcessionType,
+  FeeFrequency,
+  FeeVoucherStatus,
+  JournalSource,
+  LedgerAccountType,
+  PaymentMethod,
+} from '@school/shared';
+
+export interface StudentBrief {
+  id: string;
+  admissionNumber: string;
+  firstName: string;
+  lastName: string;
+}
+
+export interface FeeOptions {
+  campuses: { id: string; name: string; code: string }[];
+  academicYears: { id: string; name: string; startDate: string; endDate: string; isCurrent: boolean }[];
+  classes: { id: string; name: string; campusId: string; gradeLevel: number }[];
+  sections: { id: string; name: string; classId: string; campusId: string }[];
+  feeHeads: { id: string; name: string; code: string; defaultFrequency: FeeFrequency }[];
+}
+
+export interface FeeHead {
+  id: string;
+  name: string;
+  code: string;
+  description: string | null;
+  defaultFrequency: FeeFrequency;
+  sortOrder: number;
+  isActive: boolean;
+  usedInStructures: number;
+  billed: boolean;
+}
+
+export interface FeeStructure {
+  id: string;
+  campusId: string;
+  academicYearId: string;
+  classId: string;
+  name: string;
+  dueDay: number;
+  lateFee: number;
+  isActive: boolean;
+  campus: { id: string; name: string };
+  academicYear: { id: string; name: string; isCurrent: boolean };
+  schoolClass: { id: string; name: string };
+  items: { id: string; feeHeadId: string; amount: number; frequency: FeeFrequency; feeHead: { id: string; name: string; code: string } }[];
+  monthlyTotal: number;
+  vouchers?: number;
+}
+
+export interface VoucherRow {
+  id: string;
+  campusId: string;
+  number: string;
+  period: string;
+  issueDate: string;
+  dueDate: string;
+  grossAmount: number;
+  concessionAmount: number;
+  netAmount: number;
+  lateFee: number;
+  fineAmount: number;
+  paidAmount: number;
+  status: FeeVoucherStatus;
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  student: StudentBrief;
+  section: { id: string; name: string };
+  schoolClass: { id: string; name: string };
+  balance: number;
+  overdue: boolean;
+  lateFeeIfPaidToday: number;
+  payableToday: number;
+}
+
+export interface PaymentRow {
+  id: string;
+  campusId: string;
+  receiptNumber: string;
+  amount: number;
+  method: PaymentMethod;
+  reference: string | null;
+  paidOn: string;
+  note: string | null;
+  reason: string | null;
+  reversalOfId: string | null;
+  createdAt: string;
+  voucher: { id: string; number: string; period: string };
+  student: StudentBrief;
+  receivedBy: { id: string; firstName: string; lastName: string };
+  reversal: { id: string; receiptNumber: string } | null;
+  reversalOf: { id: string; receiptNumber: string } | null;
+}
+
+export interface VoucherDetail extends VoucherRow {
+  campus: { id: string; name: string; address: Record<string, string | null>; phone: string | null; email: string | null };
+  academicYear: { id: string; name: string };
+  cancelledBy: { firstName: string; lastName: string } | null;
+  lines: { id: string; position: number; description: string; amount: number; concession: number; net: number }[];
+  payments: {
+    id: string;
+    receiptNumber: string;
+    amount: number;
+    method: PaymentMethod;
+    reference: string | null;
+    paidOn: string;
+    note: string | null;
+    reason: string | null;
+    reversalOfId: string | null;
+    createdAt: string;
+    receivedBy: { firstName: string; lastName: string };
+    reversal: { id: string; receiptNumber: string } | null;
+  }[];
+  organization: { name: string; currency: string; logoUrl: string | null } | null;
+  canReceive: boolean;
+  canReverse: boolean;
+  canCancel: boolean;
+}
+
+export interface GenerateResult {
+  period: string;
+  periodLabel: string;
+  academicYear: string;
+  students: number;
+  toCreate: number;
+  created: number;
+  skipped: { ALREADY_ISSUED: number; NO_FEE_STRUCTURE: number; NOTHING_TO_BILL: number };
+  classesWithoutStructure: string[];
+  totals: { gross: number; concession: number; net: number };
+}
+
+export interface Concession {
+  id: string;
+  campusId: string;
+  type: ConcessionType;
+  value: number;
+  reason: string;
+  status: ConcessionStatus;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  createdAt: string;
+  student: StudentBrief;
+  academicYear: { id: string; name: string };
+  feeHead: { id: string; name: string } | null;
+  requestedBy: { id: string; firstName: string; lastName: string };
+  decidedBy: { id: string; firstName: string; lastName: string } | null;
+  canApprove: boolean;
+  canReject: boolean;
+  canRevoke: boolean;
+}
+
+export interface FeeOverview {
+  today: string;
+  period: string;
+  collectedToday: number;
+  collectedThisMonth: number;
+  outstanding: number;
+  openVouchers: number;
+  overdue: number;
+  overdueVouchers: number;
+  thisMonth: { vouchers: number; billed: number; collected: number; collectionRate: number | null };
+  byMethod: { method: PaymentMethod; amount: number }[];
+  daily: { date: string; amount: number }[];
+  pendingConcessions: number;
+  recentPayments: { id: string; receiptNumber: string; amount: number; method: PaymentMethod; paidOn: string; reversalOfId: string | null; student: StudentBrief; voucher: { id: string; number: string } }[];
+}
+
+export interface Defaulter {
+  id: string;
+  studentId: string;
+  balance: number;
+  vouchers: number;
+  oldestDue: string | null;
+  daysOverdue: number;
+  student: StudentBrief;
+  className: string | null;
+  sectionName: string | null;
+  guardian: { name: string; phone: string | null } | null;
+}
+
+export interface StudentFees {
+  student: StudentBrief;
+  totals: { billed: number; paid: number; balance: number; overdue: number };
+  vouchers: VoucherRow[];
+  payments: { id: string; receiptNumber: string; amount: number; method: PaymentMethod; paidOn: string; reversalOfId: string | null; reason: string | null; voucher: { id: string; number: string } }[];
+  concessions: { id: string; type: ConcessionType; value: number; status: ConcessionStatus; reason: string; feeHead: { name: string } | null; academicYear: { name: string } }[];
+}
+
+export interface LedgerAccount {
+  id: string;
+  code: string;
+  name: string;
+  type: LedgerAccountType;
+  description: string | null;
+  systemKey: string | null;
+  isSystem: boolean;
+  isActive: boolean;
+  debit: number;
+  credit: number;
+  balance: number;
+}
+
+export interface JournalEntry {
+  id: string;
+  campusId: string | null;
+  number: string;
+  entryDate: string;
+  source: JournalSource;
+  memo: string;
+  reversalOfId: string | null;
+  createdAt: string;
+  campus: { id: string; name: string } | null;
+  createdBy: { id: string; firstName: string; lastName: string };
+  reversal: { id: string; number: string } | null;
+  reversalOf: { id: string; number: string } | null;
+  lines: { id: string; position: number; debit: number; credit: number; note: string | null; account: { id: string; code: string; name: string; type: LedgerAccountType } }[];
+  total: number;
+}
+
+export interface TrialBalance {
+  asOf: string;
+  rows: { account: { id: string; code: string; name: string; type: LedgerAccountType }; debit: number; credit: number; normalSide: 'DEBIT' | 'CREDIT' }[];
+  totalDebit: number;
+  totalCredit: number;
+  balanced: boolean;
+}
+
+export interface CollectionReport {
+  from: string;
+  to: string;
+  total: number;
+  receipts: number;
+  reversals: { count: number; amount: number };
+  byDay: { date: string; amount: number; count: number }[];
+  byMethod: { method: PaymentMethod; amount: number; count: number }[];
+  byCashier: { userId: string; name: string; amount: number; count: number }[];
+}
