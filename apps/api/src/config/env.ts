@@ -28,6 +28,17 @@ export const envSchema = z.object({
   TIMETABLE_SOLVER_PYTHON: z.string().optional(),
   /** Path to services/timetable-solver/solver.py (default: found from the repository root). */
   TIMETABLE_SOLVER_SCRIPT: z.string().optional(),
+  /** SMS / WhatsApp delivery: `none` = off, `log` = development outbox (nothing is delivered), `twilio` = Twilio REST API. */
+  SMS_PROVIDER: z.enum(['none', 'log', 'twilio']).default('none'),
+  WHATSAPP_PROVIDER: z.enum(['none', 'log', 'twilio']).default('none'),
+  TWILIO_ACCOUNT_SID: z.string().optional(),
+  TWILIO_AUTH_TOKEN: z.string().optional(),
+  /** Sender number for SMS (E.164, e.g. +15551234567). */
+  SMS_FROM: z.string().optional(),
+  /** Sender for WhatsApp, e.g. whatsapp:+14155238886. */
+  WHATSAPP_FROM: z.string().optional(),
+  /** How often queued notifications and scheduled announcements are processed (0 = never, e.g. in tests). */
+  NOTIFICATIONS_DISPATCH_SECONDS: z.coerce.number().int().min(0).default(15),
   /** Anthropic API key for optional AI summaries of aggregate analytics. Unset = AI summaries off. */
   ANTHROPIC_API_KEY: z.string().optional(),
   /** Claude model for AI summaries. */

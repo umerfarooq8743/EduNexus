@@ -58,6 +58,16 @@ import { AnalyticsService } from './modules/analytics/analytics.service.js';
 import { AiSummaryService } from './modules/analytics/ai-summary.js';
 import { CampusComparisonService } from './modules/analytics/campus-comparison.service.js';
 import { DashboardTodayService } from './modules/dashboard/dashboard-today.service.js';
+import { NotificationChannels } from './modules/notifications/channels.js';
+import { NotificationDispatcher } from './modules/notifications/notification-dispatcher.js';
+import { NotificationEvents } from './modules/notifications/notification-events.js';
+import {
+  NotificationBroadcastsController,
+  NotificationDeliveriesController,
+  NotificationSettingsController,
+  NotificationsController,
+} from './modules/notifications/notifications.controller.js';
+import { NotificationsService } from './modules/notifications/notifications.service.js';
 import { TimetableController } from './modules/timetable/timetable.controller.js';
 import { TimetableService } from './modules/timetable/timetable.service.js';
 import { TimetableSolver } from './modules/timetable/timetable-solver.js';
@@ -165,6 +175,10 @@ class CoreModule {}
     WorkflowsController,
     ApprovalsController,
     ReportsController,
+    NotificationsController,
+    NotificationSettingsController,
+    NotificationDeliveriesController,
+    NotificationBroadcastsController,
     ...MASTER_DATA_DEFINITIONS.map(createCrudController),
   ],
   providers: [
@@ -210,6 +224,10 @@ class CoreModule {}
     DashboardTodayService,
     WorkflowsService,
     ReportsService,
+    NotificationChannels,
+    NotificationsService,
+    NotificationDispatcher,
+    NotificationEvents,
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: AccessGuard },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },

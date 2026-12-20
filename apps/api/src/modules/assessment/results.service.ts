@@ -18,6 +18,7 @@ import { fromDateOnly, present } from '../../common/dates.js';
 import type { AccessContext } from '../access/access-context.js';
 import { RecordScopeService, type RecordScope, type Viewer } from '../access/record-scope.js';
 import { AuditService } from '../audit/audit.service.js';
+import { NotificationEvents } from '../notifications/notification-events.js';
 import { AssessmentAccess, rosterWhere, rosterWindow, type ExamSummary } from './assessment.helpers.js';
 
 interface ComputedRow {
@@ -49,6 +50,7 @@ export class ResultsService {
     private readonly prisma: PrismaService,
     private readonly access: AssessmentAccess,
     private readonly audit: AuditService,
+    private readonly events: NotificationEvents,
   ) {}
 
   // ── Computation ────────────────────────────────────────────────────────────
@@ -299,7 +301,7 @@ export class ResultsService {
     }
     if (!rows.length) throw new ConflictException('No students to publish results for.');
 
-    return this.prisma.$transaction(
+    const done = await this.prisma.$transaction(
       async (tx) => {
         const { count } = await tx.exam.updateMany({ where: { id: examId, status: 'SCHEDULED' }, data: { status: 'PUBLISHED' } });
         if (!count) throw new ConflictException('The exam was changed by someone else. Reload and try again.');
@@ -343,6 +345,8 @@ export class ResultsService {
       },
       { timeout: 60_000 },
     );
+    this.events.fire('Results', () => this.events.resultsPublished(done.publicationId));
+    return done;
   }
 
   async withdraw(viewer: Viewer, access: AccessContext, examId: string, input: WithdrawResultsInput) {

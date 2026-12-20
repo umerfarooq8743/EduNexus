@@ -13,3 +13,4 @@ export * from './timetable.js';
 export * from './analytics.js';
 export * from './workflows.js';
 export * from './reports.js';
+export * from './notifications.js';

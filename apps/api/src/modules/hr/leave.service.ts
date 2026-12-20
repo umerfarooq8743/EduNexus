@@ -8,6 +8,7 @@ import { PrismaService } from '../../database/prisma.service.js';
 import type { AccessContext, DataScope } from '../access/access-context.js';
 import type { AuthenticatedUser } from '../access/access.decorators.js';
 import { AuditService } from '../audit/audit.service.js';
+import { NotificationEvents } from '../notifications/notification-events.js';
 import { orgToday } from '../finance/finance.helpers.js';
 import { EMPLOYEE_BRIEF, hrCampuses, loadCalendar, workingDatesIn } from './hr.helpers.js';
 import { payrollLocked } from './staff-attendance.service.js';
@@ -42,6 +43,7 @@ export class LeaveService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly events: NotificationEvents,
   ) {}
 
   // ── Leave types (organization-wide) ────────────────────────────────────────
@@ -238,7 +240,7 @@ export class LeaveService {
     if (r.employee.userId === user.id || r.requestedById === user.id) throw new ForbiddenException("You can't decide your own leave request.");
     if (r.status !== 'PENDING') throw new ConflictException('This request has already been decided.');
     const name = employeeName(r.employee);
-    return this.prisma.$transaction(async (tx) => {
+    const done = await this.prisma.$transaction(async (tx) => {
       if (input.decision === 'APPROVED') {
         const type = await tx.leaveType.findUniqueOrThrow({ where: { id: r.leaveTypeId } });
         if (type.daysPerYear > 0) {
@@ -265,6 +267,8 @@ export class LeaveService {
       );
       return present(await tx.leaveRequest.findUniqueOrThrow({ where: { id }, select: LEAVE_SELECT }));
     });
+    this.events.fire('Leave decision', () => this.events.leaveDecided(id));
+    return done;
   }
 
   /** Unpaid leave changes pay, so it can't be approved or withdrawn inside a finalized payroll month. */

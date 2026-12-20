@@ -18,6 +18,7 @@ import { PrismaService } from '../../database/prisma.service.js';
 import type { AccessContext, DataScope } from '../access/access-context.js';
 import type { AuthenticatedUser } from '../access/access.decorators.js';
 import { AuditService } from '../audit/audit.service.js';
+import { NotificationEvents } from '../notifications/notification-events.js';
 import { orgToday } from '../finance/finance.helpers.js';
 import { LedgerService } from '../finance/ledger.service.js';
 import { EMPLOYEE_BRIEF, assertHrCampus, employedRange, hrCampuses, loadCalendar, workingDatesIn } from './hr.helpers.js';
@@ -105,6 +106,7 @@ export class PayrollService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly ledger: LedgerService,
+    private readonly events: NotificationEvents,
   ) {}
 
   // ── Pay components (organization-wide) ─────────────────────────────────────
@@ -466,7 +468,7 @@ export class PayrollService {
     if (run.status !== 'DRAFT') throw new ConflictException('This payroll run is already finalized.');
     if (run.createdById === user.id) throw new ForbiddenException('Someone other than the person who prepared this payroll must finalize it.');
     const entryDate = await this.postingDate(scope.organizationId, run.period);
-    return this.prisma.$transaction(
+    const done = await this.prisma.$transaction(
       async (tx) => {
         // The approver signs off on the figures they reviewed: if attendance, leave or salaries changed since the
         // draft was calculated, the totals differ and the draft must be recalculated and reviewed again.
@@ -505,6 +507,8 @@ export class PayrollService {
       },
       { timeout: 60_000 },
     );
+    this.events.fire('Payroll', () => this.events.payrollFinalized(id));
+    return done;
   }
 
   async pay(scope: DataScope, user: AuthenticatedUser, id: string, input: PayrollPayInput) {
