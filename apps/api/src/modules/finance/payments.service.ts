@@ -8,6 +8,7 @@ import { nextSequenceNumber } from '../../common/sequence.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import type { DataScope } from '../access/access-context.js';
 import { AuditService } from '../audit/audit.service.js';
+import { NotificationEvents } from '../notifications/notification-events.js';
 import { STUDENT_BRIEF, financeCampuses, orgToday, yearOf } from './finance.helpers.js';
 import { LedgerService } from './ledger.service.js';
 
@@ -36,6 +37,7 @@ export class PaymentsService {
     private readonly prisma: PrismaService,
     private readonly ledger: LedgerService,
     private readonly audit: AuditService,
+    private readonly events: NotificationEvents,
   ) {}
 
   /**
@@ -64,7 +66,7 @@ export class PaymentsService {
     const paid = fromCents(toCents(amounts.paidAmount) + toCents(input.amount));
     const status = voucherStatusFor({ ...amounts, paidAmount: paid });
 
-    return this.prisma.$transaction(async (tx) => {
+    const done = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.feeVoucher.updateMany({
         where: { id: v.id, status: { not: 'CANCELLED' }, paidAmount: v.paidAmount, fineAmount: v.fineAmount },
         data: { paidAmount: paid, fineAmount: amounts.fineAmount, status },
@@ -129,6 +131,8 @@ export class PaymentsService {
       );
       return present({ ...payment, voucherStatus: status, voucherBalance: voucherBalance({ ...amounts, paidAmount: paid }), lateFeeCharged: fine });
     });
+    this.events.fire('Payment', () => this.events.paymentReceived(done.id));
+    return done;
   }
 
   /** A reversal is a new, negative receipt; the original stays on record. Needs `finance:approve`. */

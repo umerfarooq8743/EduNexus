@@ -14,6 +14,7 @@ import { NAV_SECTIONS } from '@/lib/navigation';
 import { useSession } from '@/lib/session';
 import { CampusSwitcher } from './campus-switcher';
 import { CommandPalette } from './command-palette';
+import { NotificationBell } from '@/features/notifications/bell';
 import { ThemeToggle } from './theme-toggle';
 import { UserMenu } from './user-menu';
 import { Breadcrumbs } from './breadcrumbs';
@@ -202,6 +203,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Kbd className="ml-auto hidden sm:inline-flex">Ctrl K</Kbd>
           </button>
           <div className="flex items-center gap-1">
+            <NotificationBell />
             <ThemeToggle />
             <UserMenu />
           </div>

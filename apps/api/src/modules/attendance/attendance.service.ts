@@ -24,6 +24,7 @@ import { PrismaService, type Tx } from '../../database/prisma.service.js';
 import { fromDateOnly, toDateOnly, todayIn, weekdayOf } from '../../common/dates.js';
 import { pageArgs, paginated } from '../../common/pagination.js';
 import type { AccessContext } from '../access/access-context.js';
+import { NotificationEvents } from '../notifications/notification-events.js';
 import { RecordScopeService, type RecordScope, type Viewer } from '../access/record-scope.js';
 import { AuditService } from '../audit/audit.service.js';
 
@@ -60,6 +61,7 @@ export class AttendanceService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly records: RecordScopeService,
+    private readonly events: NotificationEvents,
   ) {}
 
   private async orgToday(organizationId: string): Promise<string> {
@@ -154,7 +156,8 @@ export class AttendanceService {
     if (input.date > today) throw new BadRequestException('Attendance cannot be marked for a future date.');
     const date = toDateOnly(input.date);
 
-    return this.prisma.$transaction(async (tx) => {
+    let newlyAbsent: string[] = [];
+    const result = await this.prisma.$transaction(async (tx) => {
       const holiday = await this.holidayOn(tx, rs.organizationId, section.campusId, input.date);
       if (holiday) throw new BadRequestException(`${input.date} is a holiday (${holiday.name}).`);
       const enrollments = await tx.enrollment.findMany({
@@ -207,6 +210,7 @@ export class AttendanceService {
       }
       const counts: AttendanceCounts = {};
       for (const r of input.records) counts[r.status] = (counts[r.status] ?? 0) + 1;
+      newlyAbsent = input.records.filter((r) => r.status === 'ABSENT' && existingOf.get(r.studentId)?.status !== 'ABSENT').map((r) => r.studentId);
       await this.audit.record(
         {
           action: 'ATTENDANCE_MARKED',
@@ -221,6 +225,10 @@ export class AttendanceService {
       );
       return { date: input.date, created, updated: changes.length, unchanged: input.records.length - created - changes.length };
     });
+    if (newlyAbsent.length) {
+      this.events.fire('Absence', () => this.events.studentsAbsent(rs.organizationId, section.campusId, sectionId, input.date, newlyAbsent));
+    }
+    return result;
   }
 
   /** Day overview across visible sections: marked or pending, with status counts. */

@@ -14,6 +14,7 @@ import { PrismaService } from '../../database/prisma.service.js';
 import type { AccessContext } from '../access/access-context.js';
 import type { AuthenticatedUser } from '../access/access.decorators.js';
 import { AuditService } from '../audit/audit.service.js';
+import { NotificationEvents } from '../notifications/notification-events.js';
 
 const personName = (u: { firstName: string; lastName: string }) => `${u.firstName} ${u.lastName}`.trim();
 const PERSON = { select: { id: true, firstName: true, lastName: true } } as const;
@@ -35,6 +36,7 @@ export class WorkflowsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly events: NotificationEvents,
   ) {}
 
   private org(access: AccessContext): string {
@@ -259,7 +261,7 @@ export class WorkflowsService {
     const steps = applicableSteps(version.steps as unknown as WorkflowStep[], amount);
     if (!steps.length) throw new BadRequestException('No approval step applies to this request; ask an administrator to check the workflow.');
     const year = new Date().getUTCFullYear();
-    return this.prisma.$transaction(async (tx) => {
+    const done = await this.prisma.$transaction(async (tx) => {
       const number = await nextSequenceNumber(tx, organizationId, 'AR', year);
       const r = await tx.approvalRequest.create({
         data: {
@@ -282,6 +284,8 @@ export class WorkflowsService {
       );
       return { id: r.id, number, steps: steps.length };
     });
+    this.events.fire('Approval', () => this.events.approvalRequested(done.id));
+    return done;
   }
 
   private present(r: RequestRow, names: Map<string, string>) {
@@ -393,7 +397,7 @@ export class WorkflowsService {
     const steps = r.steps as unknown as WorkflowStep[];
     const step = steps[r.currentStep]!;
     const final = decision === 'REJECT' || r.currentStep + 1 === steps.length;
-    return this.prisma.$transaction(async (tx) => {
+    const done = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.approvalRequest.updateMany({
         where: { id, status: 'PENDING', currentStep: r.currentStep },
         data:
@@ -421,6 +425,8 @@ export class WorkflowsService {
       );
       return { id, status: decision === 'REJECT' ? 'REJECTED' : final ? 'APPROVED' : 'PENDING', step: final ? null : r.currentStep + 2 };
     });
+    if (done.status === 'PENDING') this.events.fire('Approval', () => this.events.approvalRequested(id));
+    return done;
   }
 
   async cancel(access: AccessContext, user: AuthenticatedUser, id: string, note: string | null) {

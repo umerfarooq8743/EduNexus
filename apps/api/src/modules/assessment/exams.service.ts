@@ -16,6 +16,7 @@ import { orderByFor, pageArgs, paginated } from '../../common/pagination.js';
 import type { DataScope } from '../access/access-context.js';
 import { fullCampusIds } from '../access/record-scope.js';
 import { AuditService } from '../audit/audit.service.js';
+import { NotificationEvents } from '../notifications/notification-events.js';
 import { AssessmentAccess, EXAM_SUMMARY_SELECT, type ExamSummary } from './assessment.helpers.js';
 
 const PAPER_SELECT = {
@@ -39,6 +40,7 @@ export class ExamsService {
     private readonly prisma: PrismaService,
     private readonly access: AssessmentAccess,
     private readonly audit: AuditService,
+    private readonly events: NotificationEvents,
   ) {}
 
   async list(scope: DataScope, q: ExamListQuery) {
@@ -189,7 +191,7 @@ export class ExamsService {
       const marks = await this.prisma.mark.count({ where: { paper: { examId: id } } });
       if (marks) throw new ConflictException('Marks have already been entered for this exam, so it cannot go back to draft.');
     }
-    return this.prisma.$transaction(async (tx) => {
+    const done = await this.prisma.$transaction(async (tx) => {
       const { count } = await tx.exam.updateMany({ where: { id, status: exam.status }, data: { status: input.status } });
       if (!count) throw new ConflictException('The exam was changed by someone else. Reload and try again.');
       await this.audit.record(
@@ -207,6 +209,8 @@ export class ExamsService {
       );
       return { id, status: input.status };
     });
+    if (input.status === 'SCHEDULED') this.events.fire('Exam scheduled', () => this.events.examScheduled(id));
+    return done;
   }
 
   async remove(scope: DataScope, id: string) {

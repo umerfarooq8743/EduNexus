@@ -18,6 +18,7 @@ import { nextSequenceBlock } from '../../common/sequence.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import type { AccessContext, DataScope } from '../access/access-context.js';
 import { AuditService } from '../audit/audit.service.js';
+import { NotificationEvents } from '../notifications/notification-events.js';
 import { STUDENT_BRIEF, assertCampus, financeCampuses, orgToday, yearOf } from './finance.helpers.js';
 import { LedgerService } from './ledger.service.js';
 
@@ -54,6 +55,7 @@ export class VouchersService {
     private readonly prisma: PrismaService,
     private readonly ledger: LedgerService,
     private readonly audit: AuditService,
+    private readonly events: NotificationEvents,
   ) {}
 
   /**
@@ -174,6 +176,7 @@ export class VouchersService {
     };
     if (input.dryRun || !planned.length) return { ...summary, created: 0 };
 
+    let createdIds: string[] = [];
     try {
       await this.prisma.$transaction(
         async (tx) => {
@@ -200,6 +203,7 @@ export class VouchersService {
             })),
             select: { id: true, number: true },
           });
+          createdIds = vouchers.map((v) => v.id);
           const idByNumber = new Map(vouchers.map((v) => [v.number, v.id]));
           await tx.feeVoucherLine.createMany({
             data: planned.flatMap((p, i) =>
@@ -249,6 +253,7 @@ export class VouchersService {
       }
       throw e;
     }
+    this.events.fire('Fee vouchers', () => this.events.feeVouchersIssued(createdIds));
     return { ...summary, created: planned.length };
   }
 

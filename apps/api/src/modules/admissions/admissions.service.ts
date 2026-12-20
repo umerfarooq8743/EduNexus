@@ -25,6 +25,7 @@ import { nextSequenceNumber } from '../../common/sequence.js';
 import type { AccessContext, DataScope } from '../access/access-context.js';
 import { fullCampusIds } from '../access/record-scope.js';
 import { AuditService } from '../audit/audit.service.js';
+import { NotificationEvents } from '../notifications/notification-events.js';
 import { StudentsService } from '../students/students.service.js';
 
 const ENQUIRY_SELECT = {
@@ -94,6 +95,7 @@ export class AdmissionsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly students: StudentsService,
+    private readonly events: NotificationEvents,
   ) {}
 
   private assertCampus(scope: DataScope, campusId: string) {
@@ -400,7 +402,7 @@ export class AdmissionsService {
     if (!canTransitionApplication(app.status, input.status)) {
       throw new BadRequestException(`An application that is ${app.status.toLowerCase().replace('_', ' ')} cannot be moved to ${input.status.toLowerCase().replace('_', ' ')}.`);
     }
-    return this.prisma.$transaction(async (tx) => {
+    const done = await this.prisma.$transaction(async (tx) => {
       const res = await tx.admissionApplication.updateMany({
         where: { id, status: app.status },
         data: { status: input.status, decisionReason: input.reason, reviewedById: userId, reviewedAt: new Date() },
@@ -421,6 +423,8 @@ export class AdmissionsService {
       );
       return { id, status: input.status };
     });
+    if (input.status === 'APPROVED') this.events.fire('Admission', () => this.events.admissionApproved(id));
+    return done;
   }
 
   /** Confirm admission: registers the student, guardian and enrollment from an approved application. */
