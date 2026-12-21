@@ -379,8 +379,8 @@ so totals never drift. Posted money records are never edited or deleted: mistake
   worked it, and paid with that month's payroll: basic ÷ (working days × hours in a day) × rate × hours. Hours in a day
   (8) and the rate (1.5) are defaults an organization can change under **Payroll → Tax and rates**.
 - **Income tax:** HR enters yearly slabs for a date range; ranges can't overlap. When a table covers the month end, tax
-  = yearly tax on (basic + taxable allowances) × 12, divided by 12, plus the extra yearly tax caused by overtime. Pay is
-  annualized from the full month's salary; unpaid days, mid-year joining and tax already paid are not considered.
+  = yearly tax on (basic + taxable allowances, less their share of unpaid days) × 12, divided by 12, plus the extra
+  yearly tax caused by overtime. Mid-year joining and tax already paid this year are not considered.
   It replaces deductions marked as income tax; without a table those fixed amounts apply. **No rates ship with the
   system**: confirm them with an accountant.
 - **Loans and advances:** requested by HR (`payroll:create`), approved and paid out by someone else (`payroll:approve`).

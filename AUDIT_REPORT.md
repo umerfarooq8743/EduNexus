@@ -336,7 +336,7 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 - **Vouchers aren't seeded.** The demo seed creates fee heads and structures only; vouchers are generated from the UI.
 
 - **The bank file is a plain CSV.** Banks use different upload layouts, so columns may need rearranging for yours.
-- **Income tax is a monthly estimate** from the current salary and the slabs HR entered. It doesn't use tax already paid this year, unpaid days or mid-year joining. No official rates are included.
+- **Income tax is a monthly estimate** from that month's pay and the slabs HR entered. It doesn't use tax already paid this year or mid-year joining. No official rates are included.
 - **No one-off bonuses** beyond overtime and the allowances on a salary revision.
 - **Leave can't span two calendar years** (split it into two requests). Unused leave can't be paid out (encashment).
 - **Staff attendance is marked by hand.** No biometric or card-reader device is integrated (that needs a vendor adapter and real hardware).
