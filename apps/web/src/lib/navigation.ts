@@ -43,6 +43,7 @@ import {
   CircleUserRound,
   Receipt,
   Undo2,
+  Library,
 } from 'lucide-react';
 import type { PermissionKey } from '@school/shared';
 
@@ -187,6 +188,12 @@ export const NAV_SECTIONS: NavSection[] = [
       { title: 'Leave', href: '/hr/leave', icon: Plane, permission: 'leave:approve', keywords: ['leave requests', 'approve leave', 'holiday'] },
       { title: 'Payroll', href: '/payroll', icon: HandCoins, permission: 'payroll:view', keywords: ['salaries', 'payslips', 'pay run'] },
       { title: 'My leave & pay', href: '/hr/me', icon: CircleUserRound, permission: 'leave:view', keywords: ['my payslip', 'apply leave', 'leave balance'] },
+    ],
+  },
+  {
+    title: 'Operations',
+    items: [
+      { title: 'Library', href: '/library', icon: Library, permission: 'library:view', keywords: ['books', 'issue book', 'return book', 'overdue', 'library fine'] },
     ],
   },
   {

@@ -9,6 +9,7 @@ export * from './assessment.js';
 export * from './quizzes.js';
 export * from './finance.js';
 export * from './hr.js';
+export * from './library.js';
 export * from './timetable.js';
 export * from './analytics.js';
 export * from './workflows.js';

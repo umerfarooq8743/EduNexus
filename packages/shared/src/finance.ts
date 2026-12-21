@@ -67,7 +67,7 @@ export const LEDGER_ACCOUNT_TYPE_LABELS: Record<LedgerAccountType, string> = {
 /** Accounts whose balance normally sits on the debit side. */
 export const DEBIT_NORMAL: Record<LedgerAccountType, boolean> = { ASSET: true, EXPENSE: true, LIABILITY: false, EQUITY: false, INCOME: false };
 
-export const JOURNAL_SOURCES = ['FEE_VOUCHER', 'FEE_VOUCHER_CANCEL', 'LATE_FEE', 'FEE_PAYMENT', 'FEE_PAYMENT_REVERSAL', 'MANUAL', 'MANUAL_REVERSAL', 'PAYROLL', 'PAYROLL_PAYMENT', 'PAYROLL_REVERSAL', 'EXPENSE', 'EXPENSE_PAYMENT', 'EXPENSE_REVERSAL', 'FEE_REFUND', 'FEE_REFUND_PAYMENT', 'FEE_REFUND_REVERSAL', 'STAFF_LOAN', 'STAFF_LOAN_REPAYMENT'] as const;
+export const JOURNAL_SOURCES = ['FEE_VOUCHER', 'FEE_VOUCHER_CANCEL', 'LATE_FEE', 'FEE_PAYMENT', 'FEE_PAYMENT_REVERSAL', 'MANUAL', 'MANUAL_REVERSAL', 'PAYROLL', 'PAYROLL_PAYMENT', 'PAYROLL_REVERSAL', 'EXPENSE', 'EXPENSE_PAYMENT', 'EXPENSE_REVERSAL', 'FEE_REFUND', 'FEE_REFUND_PAYMENT', 'FEE_REFUND_REVERSAL', 'STAFF_LOAN', 'STAFF_LOAN_REPAYMENT', 'LIBRARY_FINE'] as const;
 export type JournalSource = (typeof JOURNAL_SOURCES)[number];
 export const JOURNAL_SOURCE_LABELS: Record<JournalSource, string> = {
   FEE_VOUCHER: 'Fee voucher issued',
@@ -88,6 +88,7 @@ export const JOURNAL_SOURCE_LABELS: Record<JournalSource, string> = {
   FEE_REFUND_REVERSAL: 'Refund reversed',
   STAFF_LOAN: 'Staff loan paid out',
   STAFF_LOAN_REPAYMENT: 'Staff loan repaid',
+  LIBRARY_FINE: 'Library fine received',
 };
 
 /** System accounts every organization gets; fee posting uses them. */
@@ -97,6 +98,7 @@ export const SYSTEM_ACCOUNTS = [
   { key: 'FEE_RECEIVABLE', code: '1100', name: 'Fees receivable', type: 'ASSET' },
   { key: 'FEE_INCOME', code: '4000', name: 'Fee income', type: 'INCOME' },
   { key: 'LATE_FEE_INCOME', code: '4090', name: 'Late fee income', type: 'INCOME' },
+  { key: 'LIBRARY_FINES', code: '4100', name: 'Library fines', type: 'INCOME' },
   { key: 'FEE_CONCESSIONS', code: '5100', name: 'Fee concessions and scholarships', type: 'EXPENSE' },
   { key: 'SALARY_EXPENSE', code: '5000', name: 'Salaries and wages', type: 'EXPENSE' },
   { key: 'SALARIES_PAYABLE', code: '2100', name: 'Salaries payable', type: 'LIABILITY' },

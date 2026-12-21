@@ -55,6 +55,8 @@ import {
   StaffAttendanceController,
 } from './modules/hr/hr.controllers.js';
 import { LeaveService } from './modules/hr/leave.service.js';
+import { LibraryController } from './modules/library/library.controller.js';
+import { LibraryService } from './modules/library/library.service.js';
 import { LoansService } from './modules/hr/loans.service.js';
 import { OvertimeService } from './modules/hr/overtime.service.js';
 import { PayrollSetupService } from './modules/hr/payroll-setup.service.js';
@@ -186,6 +188,7 @@ class CoreModule {}
     PayrollRunsController,
     OvertimeController,
     StaffLoansController,
+    LibraryController,
     PayrollSetupController,
     PayslipsController,
     TimetableController,
@@ -240,6 +243,7 @@ class CoreModule {}
     LoansService,
     OvertimeService,
     PayrollSetupService,
+    LibraryService,
     TimetableService,
     TimetableSolver,
     AnalyticsService,

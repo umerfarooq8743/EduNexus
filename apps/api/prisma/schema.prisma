@@ -110,79 +110,83 @@ model Organization {
   createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  settings              SchoolSettings?
-  campuses              Campus[]
-  users                 User[]
-  roles                 Role[]
-  userRoles             UserRole[]
-  auditLogs             AuditLog[]
-  academicYears         AcademicYear[]
-  academicSessions      AcademicSession[]
-  classes               SchoolClass[]
-  sections              Section[]
-  subjects              Subject[]
-  departments           Department[]
-  designations          Designation[]
-  holidays              Holiday[]
-  shifts                Shift[]
-  periodDefinitions     PeriodDefinition[]
-  rooms                 Room[]
-  gradingScales         GradingScale[]
-  lookups               Lookup[]
-  sequences             Sequence[]
-  guardians             Guardian[]
-  students              Student[]
-  enrollments           Enrollment[]
-  classSubjects         ClassSubject[]
-  teachingAssignments   TeachingAssignment[]
-  admissionEnquiries    AdmissionEnquiry[]
-  admissionApplications AdmissionApplication[]
-  studentAttendance     StudentAttendance[]
-  attendanceCorrections AttendanceCorrection[]
-  importJobs            ImportJob[]
-  exams                 Exam[]
-  examPapers            ExamPaper[]
-  markSheets            MarkSheet[]
-  marks                 Mark[]
-  examPublications      ExamPublication[]
-  examResults           ExamResult[]
-  termResults           TermResult[]
-  termPublications      TermResultPublication[]
-  termResultRows        TermResultRow[]
-  assignments           Assignment[]
-  assignmentSubmissions AssignmentSubmission[]
-  questionBankItems     QuestionBankItem[]
-  quizzes               Quiz[]
-  quizAttempts          QuizAttempt[]
-  feeHeads              FeeHead[]
-  feeStructures         FeeStructure[]
-  concessions           StudentConcession[]
-  feeVouchers           FeeVoucher[]
-  feePayments           FeePayment[]
-  expenses              Expense[]
-  feeRefunds            FeeRefund[]
-  ledgerAccounts        LedgerAccount[]
-  journalEntries        JournalEntry[]
-  employees             Employee[]
-  staffAttendance       StaffAttendance[]
-  leaveTypes            LeaveType[]
-  leaveRequests         LeaveRequest[]
-  overtimeEntries       OvertimeEntry[]
-  staffLoans            StaffLoan[]
-  payComponents         PayComponent[]
-  payrollSettings       PayrollSettings?
-  incomeTaxTables       IncomeTaxTable[]
-  employeeSalaries      EmployeeSalary[]
-  payrollRuns           PayrollRun[]
-  payslips              Payslip[]
-  timetables            Timetable[]
-  workflowDefinitions   WorkflowDefinition[]
-  approvalRequests      ApprovalRequest[]
-  reportDefinitions     ReportDefinition[]
+  settings               SchoolSettings?
+  campuses               Campus[]
+  users                  User[]
+  roles                  Role[]
+  userRoles              UserRole[]
+  auditLogs              AuditLog[]
+  academicYears          AcademicYear[]
+  academicSessions       AcademicSession[]
+  classes                SchoolClass[]
+  sections               Section[]
+  subjects               Subject[]
+  departments            Department[]
+  designations           Designation[]
+  holidays               Holiday[]
+  shifts                 Shift[]
+  periodDefinitions      PeriodDefinition[]
+  rooms                  Room[]
+  gradingScales          GradingScale[]
+  lookups                Lookup[]
+  sequences              Sequence[]
+  guardians              Guardian[]
+  students               Student[]
+  enrollments            Enrollment[]
+  classSubjects          ClassSubject[]
+  teachingAssignments    TeachingAssignment[]
+  admissionEnquiries     AdmissionEnquiry[]
+  admissionApplications  AdmissionApplication[]
+  studentAttendance      StudentAttendance[]
+  attendanceCorrections  AttendanceCorrection[]
+  importJobs             ImportJob[]
+  exams                  Exam[]
+  examPapers             ExamPaper[]
+  markSheets             MarkSheet[]
+  marks                  Mark[]
+  examPublications       ExamPublication[]
+  examResults            ExamResult[]
+  termResults            TermResult[]
+  termPublications       TermResultPublication[]
+  termResultRows         TermResultRow[]
+  assignments            Assignment[]
+  assignmentSubmissions  AssignmentSubmission[]
+  questionBankItems      QuestionBankItem[]
+  quizzes                Quiz[]
+  quizAttempts           QuizAttempt[]
+  feeHeads               FeeHead[]
+  feeStructures          FeeStructure[]
+  concessions            StudentConcession[]
+  feeVouchers            FeeVoucher[]
+  feePayments            FeePayment[]
+  expenses               Expense[]
+  feeRefunds             FeeRefund[]
+  ledgerAccounts         LedgerAccount[]
+  journalEntries         JournalEntry[]
+  employees              Employee[]
+  staffAttendance        StaffAttendance[]
+  leaveTypes             LeaveType[]
+  leaveRequests          LeaveRequest[]
+  overtimeEntries        OvertimeEntry[]
+  staffLoans             StaffLoan[]
+  payComponents          PayComponent[]
+  payrollSettings        PayrollSettings?
+  incomeTaxTables        IncomeTaxTable[]
+  employeeSalaries       EmployeeSalary[]
+  payrollRuns            PayrollRun[]
+  payslips               Payslip[]
+  timetables             Timetable[]
+  workflowDefinitions    WorkflowDefinition[]
+  approvalRequests       ApprovalRequest[]
+  reportDefinitions      ReportDefinition[]
   notificationSettings   NotificationSetting[]
   notifications          Notification[]
   notificationDeliveries NotificationDelivery[]
   notificationBroadcasts NotificationBroadcast[]
+  librarySettings        LibrarySettings?
+  libraryBooks           LibraryBook[]
+  libraryCopies          LibraryCopy[]
+  libraryLoans           LibraryLoan[]
 
   @@map("organizations")
 }
@@ -220,53 +224,55 @@ model Campus {
   createdAt           DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization          Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  principal             User?                  @relation("CampusPrincipal", fields: [principalUserId], references: [id], onDelete: SetNull)
-  administrator         User?                  @relation("CampusAdministrator", fields: [administratorUserId], references: [id], onDelete: SetNull)
-  userRoles             UserRole[]
-  defaultForUsers       User[]                 @relation("UserDefaultCampus")
-  classes               SchoolClass[]
-  sections              Section[]
-  holidays              Holiday[]
-  shifts                Shift[]
-  periodDefinitions     PeriodDefinition[]
-  rooms                 Room[]
-  students              Student[]
-  enrollments           Enrollment[]
-  classSubjects         ClassSubject[]
-  teachingAssignments   TeachingAssignment[]
-  admissionEnquiries    AdmissionEnquiry[]
-  admissionApplications AdmissionApplication[]
-  studentAttendance     StudentAttendance[]
-  attendanceCorrections AttendanceCorrection[]
-  exams                 Exam[]
-  examPapers            ExamPaper[]
-  markSheets            MarkSheet[]
-  examPublications      ExamPublication[]
-  examResults           ExamResult[]
-  termResults           TermResult[]
-  termPublications      TermResultPublication[]
-  termResultRows        TermResultRow[]
-  assignments           Assignment[]
-  questionBankItems     QuestionBankItem[]
-  quizzes               Quiz[]
-  feeStructures         FeeStructure[]
-  concessions           StudentConcession[]
-  feeVouchers           FeeVoucher[]
-  feePayments           FeePayment[]
-  expenses              Expense[]
-  feeRefunds            FeeRefund[]
-  journalEntries        JournalEntry[]
-  employees             Employee[]
-  staffAttendance       StaffAttendance[]
-  leaveRequests         LeaveRequest[]
-  overtimeEntries       OvertimeEntry[]
-  staffLoans            StaffLoan[]
-  payrollRuns           PayrollRun[]
-  payslips              Payslip[]
-  timetables            Timetable[]
-  approvalRequests      ApprovalRequest[]
+  organization           Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  principal              User?                   @relation("CampusPrincipal", fields: [principalUserId], references: [id], onDelete: SetNull)
+  administrator          User?                   @relation("CampusAdministrator", fields: [administratorUserId], references: [id], onDelete: SetNull)
+  userRoles              UserRole[]
+  defaultForUsers        User[]                  @relation("UserDefaultCampus")
+  classes                SchoolClass[]
+  sections               Section[]
+  holidays               Holiday[]
+  shifts                 Shift[]
+  periodDefinitions      PeriodDefinition[]
+  rooms                  Room[]
+  students               Student[]
+  enrollments            Enrollment[]
+  classSubjects          ClassSubject[]
+  teachingAssignments    TeachingAssignment[]
+  admissionEnquiries     AdmissionEnquiry[]
+  admissionApplications  AdmissionApplication[]
+  studentAttendance      StudentAttendance[]
+  attendanceCorrections  AttendanceCorrection[]
+  exams                  Exam[]
+  examPapers             ExamPaper[]
+  markSheets             MarkSheet[]
+  examPublications       ExamPublication[]
+  examResults            ExamResult[]
+  termResults            TermResult[]
+  termPublications       TermResultPublication[]
+  termResultRows         TermResultRow[]
+  assignments            Assignment[]
+  questionBankItems      QuestionBankItem[]
+  quizzes                Quiz[]
+  feeStructures          FeeStructure[]
+  concessions            StudentConcession[]
+  feeVouchers            FeeVoucher[]
+  feePayments            FeePayment[]
+  expenses               Expense[]
+  feeRefunds             FeeRefund[]
+  journalEntries         JournalEntry[]
+  employees              Employee[]
+  staffAttendance        StaffAttendance[]
+  leaveRequests          LeaveRequest[]
+  overtimeEntries        OvertimeEntry[]
+  staffLoans             StaffLoan[]
+  payrollRuns            PayrollRun[]
+  payslips               Payslip[]
+  timetables             Timetable[]
+  approvalRequests       ApprovalRequest[]
   notificationBroadcasts NotificationBroadcast[]
+  libraryBooks           LibraryBook[]
+  libraryLoans           LibraryLoan[]
 
   @@unique([organizationId, code])
   @@index([organizationId, status])
@@ -296,81 +302,84 @@ model User {
   updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt         DateTime?  @map("deleted_at") @db.Timestamptz(3)
 
-  organization          Organization?          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  defaultCampus         Campus?                @relation("UserDefaultCampus", fields: [defaultCampusId], references: [id], onDelete: SetNull)
-  sessions              Session[]
-  tokens                UserToken[]
-  roles                 UserRole[]             @relation("UserRoleUser")
-  grantedRoles          UserRole[]             @relation("UserRoleGrantedBy")
-  revokedRoles          UserRole[]             @relation("UserRoleRevokedBy")
-  principalOf           Campus[]               @relation("CampusPrincipal")
-  administratorOf       Campus[]               @relation("CampusAdministrator")
-  loginAttempts         LoginAttempt[]
-  auditLogs             AuditLog[]
-  studentProfile        Student?               @relation("StudentUser")
-  teachingAssignments   TeachingAssignment[]   @relation("TeacherAssignments")
-  assignedEnquiries     AdmissionEnquiry[]     @relation("EnquiryAssignee")
-  reviewedApplications  AdmissionApplication[] @relation("ApplicationReviewer")
-  markedAttendance      StudentAttendance[]    @relation("AttendanceMarkedBy")
-  requestedCorrections  AttendanceCorrection[] @relation("CorrectionRequester")
-  reviewedCorrections   AttendanceCorrection[] @relation("CorrectionReviewer")
-  importJobs            ImportJob[]            @relation("ImportCreator")
-  examsCreated          Exam[]                 @relation("ExamCreator")
-  markSheetsSubmitted   MarkSheet[]            @relation("MarkSheetSubmitter")
-  markSheetsReviewed    MarkSheet[]            @relation("MarkSheetReviewer")
-  marksEntered          Mark[]                 @relation("MarkEnteredBy")
-  examsPublished        ExamPublication[]      @relation("ExamPublisher")
-  examsWithdrawn        ExamPublication[]      @relation("ExamWithdrawer")
-  assignmentsCreated    Assignment[]           @relation("AssignmentCreator")
-  submissionsGraded     AssignmentSubmission[] @relation("SubmissionGrader")
-  quizzesCreated        Quiz[]                 @relation("QuizCreator")
-  bankItemsCreated      QuestionBankItem[]     @relation("BankItemCreator")
-  quizAnswersGraded     QuizAnswer[]           @relation("QuizAnswerGrader")
-  createdFeeStructures  FeeStructure[]         @relation("FeeStructureCreator")
-  requestedConcessions  StudentConcession[]    @relation("ConcessionRequester")
-  decidedConcessions    StudentConcession[]    @relation("ConcessionDecider")
-  createdVouchers       FeeVoucher[]           @relation("VoucherCreator")
-  cancelledVouchers     FeeVoucher[]           @relation("VoucherCanceller")
-  receivedPayments      FeePayment[]           @relation("PaymentReceiver")
-  createdJournals       JournalEntry[]         @relation("JournalCreator")
-  createdTermResults    TermResult[]           @relation("TermResultCreator")
-  publishedTermResults  TermResultPublication[] @relation("TermResultPublisher")
-  withdrawnTermResults  TermResultPublication[] @relation("TermResultWithdrawer")
-  requestedExpenses      Expense[]              @relation("ExpenseRequester")
-  decidedExpenses       Expense[]              @relation("ExpenseDecider")
-  paidExpenses          Expense[]              @relation("ExpensePayer")
-  reversedExpenses      Expense[]              @relation("ExpenseReverser")
-  requestedRefunds       FeeRefund[]            @relation("RefundRequester")
-  decidedRefunds        FeeRefund[]            @relation("RefundDecider")
-  paidRefunds           FeeRefund[]            @relation("RefundPayer")
-  reversedRefunds       FeeRefund[]            @relation("RefundReverser")
-  employeeProfile       Employee?              @relation("EmployeeUser")
-  staffAttendanceMarked StaffAttendance[]      @relation("StaffAttendanceMarker")
-  leaveRequested        LeaveRequest[]         @relation("LeaveRequester")
-  leaveDecided          LeaveRequest[]         @relation("LeaveDecider")
-  leaveCancelled        LeaveRequest[]         @relation("LeaveCanceller")
-  overtimeRequested     OvertimeEntry[]        @relation("OvertimeRequester")
-  overtimeDecided       OvertimeEntry[]        @relation("OvertimeDecider")
-  loansRequested        StaffLoan[]            @relation("LoanRequester")
-  loansDecided          StaffLoan[]            @relation("LoanDecider")
-  loansPaidOut          StaffLoan[]            @relation("LoanPayer")
-  loanRepaymentsTaken   StaffLoanRepayment[]   @relation("LoanRepaymentRecorder")
-  salariesCreated       EmployeeSalary[]       @relation("SalaryCreator")
-  payrollCreated        PayrollRun[]           @relation("PayrollCreator")
-  payrollFinalized      PayrollRun[]           @relation("PayrollFinalizer")
-  payrollPaid           PayrollRun[]           @relation("PayrollPayer")
-  payrollReversed       PayrollRun[]           @relation("PayrollReverser")
-  timetablesCreated     Timetable[]            @relation("TimetableCreatedBy")
-  timetablesPublished   Timetable[]            @relation("TimetablePublishedBy")
-  timetableLessons      TimetableEntry[]       @relation("TimetableTeacher")
-  workflowsCreated      WorkflowDefinition[]   @relation("WorkflowCreatedBy")
-  workflowVersions      WorkflowVersion[]      @relation("WorkflowVersionBy")
-  approvalRequests      ApprovalRequest[]      @relation("ApprovalRequester")
-  approvalActions       ApprovalAction[]       @relation("ApprovalActor")
-  reportsCreated        ReportDefinition[]     @relation("ReportCreatedBy")
+  organization            Organization?            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  defaultCampus           Campus?                  @relation("UserDefaultCampus", fields: [defaultCampusId], references: [id], onDelete: SetNull)
+  sessions                Session[]
+  tokens                  UserToken[]
+  roles                   UserRole[]               @relation("UserRoleUser")
+  grantedRoles            UserRole[]               @relation("UserRoleGrantedBy")
+  revokedRoles            UserRole[]               @relation("UserRoleRevokedBy")
+  principalOf             Campus[]                 @relation("CampusPrincipal")
+  administratorOf         Campus[]                 @relation("CampusAdministrator")
+  loginAttempts           LoginAttempt[]
+  auditLogs               AuditLog[]
+  studentProfile          Student?                 @relation("StudentUser")
+  teachingAssignments     TeachingAssignment[]     @relation("TeacherAssignments")
+  assignedEnquiries       AdmissionEnquiry[]       @relation("EnquiryAssignee")
+  reviewedApplications    AdmissionApplication[]   @relation("ApplicationReviewer")
+  markedAttendance        StudentAttendance[]      @relation("AttendanceMarkedBy")
+  requestedCorrections    AttendanceCorrection[]   @relation("CorrectionRequester")
+  reviewedCorrections     AttendanceCorrection[]   @relation("CorrectionReviewer")
+  importJobs              ImportJob[]              @relation("ImportCreator")
+  examsCreated            Exam[]                   @relation("ExamCreator")
+  markSheetsSubmitted     MarkSheet[]              @relation("MarkSheetSubmitter")
+  markSheetsReviewed      MarkSheet[]              @relation("MarkSheetReviewer")
+  marksEntered            Mark[]                   @relation("MarkEnteredBy")
+  examsPublished          ExamPublication[]        @relation("ExamPublisher")
+  examsWithdrawn          ExamPublication[]        @relation("ExamWithdrawer")
+  assignmentsCreated      Assignment[]             @relation("AssignmentCreator")
+  submissionsGraded       AssignmentSubmission[]   @relation("SubmissionGrader")
+  quizzesCreated          Quiz[]                   @relation("QuizCreator")
+  bankItemsCreated        QuestionBankItem[]       @relation("BankItemCreator")
+  quizAnswersGraded       QuizAnswer[]             @relation("QuizAnswerGrader")
+  createdFeeStructures    FeeStructure[]           @relation("FeeStructureCreator")
+  requestedConcessions    StudentConcession[]      @relation("ConcessionRequester")
+  decidedConcessions      StudentConcession[]      @relation("ConcessionDecider")
+  createdVouchers         FeeVoucher[]             @relation("VoucherCreator")
+  cancelledVouchers       FeeVoucher[]             @relation("VoucherCanceller")
+  receivedPayments        FeePayment[]             @relation("PaymentReceiver")
+  createdJournals         JournalEntry[]           @relation("JournalCreator")
+  createdTermResults      TermResult[]             @relation("TermResultCreator")
+  publishedTermResults    TermResultPublication[]  @relation("TermResultPublisher")
+  withdrawnTermResults    TermResultPublication[]  @relation("TermResultWithdrawer")
+  requestedExpenses       Expense[]                @relation("ExpenseRequester")
+  decidedExpenses         Expense[]                @relation("ExpenseDecider")
+  paidExpenses            Expense[]                @relation("ExpensePayer")
+  reversedExpenses        Expense[]                @relation("ExpenseReverser")
+  requestedRefunds        FeeRefund[]              @relation("RefundRequester")
+  decidedRefunds          FeeRefund[]              @relation("RefundDecider")
+  paidRefunds             FeeRefund[]              @relation("RefundPayer")
+  reversedRefunds         FeeRefund[]              @relation("RefundReverser")
+  employeeProfile         Employee?                @relation("EmployeeUser")
+  staffAttendanceMarked   StaffAttendance[]        @relation("StaffAttendanceMarker")
+  leaveRequested          LeaveRequest[]           @relation("LeaveRequester")
+  leaveDecided            LeaveRequest[]           @relation("LeaveDecider")
+  leaveCancelled          LeaveRequest[]           @relation("LeaveCanceller")
+  overtimeRequested       OvertimeEntry[]          @relation("OvertimeRequester")
+  overtimeDecided         OvertimeEntry[]          @relation("OvertimeDecider")
+  loansRequested          StaffLoan[]              @relation("LoanRequester")
+  loansDecided            StaffLoan[]              @relation("LoanDecider")
+  loansPaidOut            StaffLoan[]              @relation("LoanPayer")
+  loanRepaymentsTaken     StaffLoanRepayment[]     @relation("LoanRepaymentRecorder")
+  salariesCreated         EmployeeSalary[]         @relation("SalaryCreator")
+  payrollCreated          PayrollRun[]             @relation("PayrollCreator")
+  payrollFinalized        PayrollRun[]             @relation("PayrollFinalizer")
+  payrollPaid             PayrollRun[]             @relation("PayrollPayer")
+  payrollReversed         PayrollRun[]             @relation("PayrollReverser")
+  timetablesCreated       Timetable[]              @relation("TimetableCreatedBy")
+  timetablesPublished     Timetable[]              @relation("TimetablePublishedBy")
+  timetableLessons        TimetableEntry[]         @relation("TimetableTeacher")
+  workflowsCreated        WorkflowDefinition[]     @relation("WorkflowCreatedBy")
+  workflowVersions        WorkflowVersion[]        @relation("WorkflowVersionBy")
+  approvalRequests        ApprovalRequest[]        @relation("ApprovalRequester")
+  approvalActions         ApprovalAction[]         @relation("ApprovalActor")
+  reportsCreated          ReportDefinition[]       @relation("ReportCreatedBy")
   notifications           Notification[]
   notificationPreferences NotificationPreference[]
-  broadcastsCreated       NotificationBroadcast[] @relation("BroadcastCreatedBy")
+  broadcastsCreated       NotificationBroadcast[]  @relation("BroadcastCreatedBy")
+  libraryIssued           LibraryLoan[]            @relation("LibraryIssuer")
+  libraryReturned         LibraryLoan[]            @relation("LibraryReturner")
+  libraryFinesSettled     LibraryLoan[]            @relation("LibraryFineSettler")
 
   @@index([organizationId, status])
   @@map("users")
@@ -647,7 +656,7 @@ model Section {
   attendance          StudentAttendance[]
   markSheets          MarkSheet[]
   examResults         ExamResult[]
-  termResultRows        TermResultRow[]
+  termResultRows      TermResultRow[]
   assignments         Assignment[]
   quizzes             Quiz[]
   feeVouchers         FeeVoucher[]
@@ -1041,6 +1050,7 @@ model Student {
   feeVouchers           FeeVoucher[]
   feePayments           FeePayment[]
   feeRefunds            FeeRefund[]
+  libraryLoans          LibraryLoan[]
 
   @@unique([organizationId, admissionNumber])
   @@index([organizationId, campusId, status])
@@ -1888,6 +1898,7 @@ enum JournalSource {
   FEE_REFUND_REVERSAL
   STAFF_LOAN
   STAFF_LOAN_REPAYMENT
+  LIBRARY_FINE
 }
 
 model FeeHead {
@@ -2219,14 +2230,14 @@ model FeeRefund {
   createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  campus       Campus        @relation(fields: [campusId], references: [id], onDelete: Restrict)
-  requestedBy  User          @relation("RefundRequester", fields: [requestedById], references: [id], onDelete: Restrict)
-  decidedBy    User?         @relation("RefundDecider", fields: [decidedById], references: [id], onDelete: Restrict)
-  paidBy       User?         @relation("RefundPayer", fields: [paidById], references: [id], onDelete: Restrict)
-  reversedBy   User?         @relation("RefundReverser", fields: [reversedById], references: [id], onDelete: Restrict)
-  voucher      FeeVoucher    @relation(fields: [voucherId], references: [id], onDelete: Restrict)
-  student      Student       @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  requestedBy  User         @relation("RefundRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  decidedBy    User?        @relation("RefundDecider", fields: [decidedById], references: [id], onDelete: Restrict)
+  paidBy       User?        @relation("RefundPayer", fields: [paidById], references: [id], onDelete: Restrict)
+  reversedBy   User?        @relation("RefundReverser", fields: [reversedById], references: [id], onDelete: Restrict)
+  voucher      FeeVoucher   @relation(fields: [voucherId], references: [id], onDelete: Restrict)
+  student      Student      @relation(fields: [studentId], references: [id], onDelete: Restrict)
 
   @@unique([organizationId, number])
   @@index([organizationId, campusId, status])
@@ -2320,6 +2331,7 @@ model Employee {
   loans         StaffLoan[]
   salaries      EmployeeSalary[]
   payslips      Payslip[]
+  libraryLoans  LibraryLoan[]
 
   @@unique([organizationId, employeeNumber])
   @@index([campusId, status])
@@ -2352,19 +2364,19 @@ model StaffAttendance {
 }
 
 model LeaveType {
-  id             String   @id @default(uuid(7)) @db.Uuid
-  organizationId String   @map("organization_id") @db.Uuid
-  name           String   @db.VarChar(80)
-  code           String   @db.VarChar(20)
-  description    String?  @db.VarChar(300)
+  id               String   @id @default(uuid(7)) @db.Uuid
+  organizationId   String   @map("organization_id") @db.Uuid
+  name             String   @db.VarChar(80)
+  code             String   @db.VarChar(20)
+  description      String?  @db.VarChar(300)
   /// Days allowed per calendar year; 0 = no annual limit.
-  daysPerYear    Int      @map("days_per_year")
-  isPaid         Boolean  @default(true) @map("is_paid")
+  daysPerYear      Int      @map("days_per_year")
+  isPaid           Boolean  @default(true) @map("is_paid")
   /// Unused days of the previous year that may be added to the next one; 0 = none.
-  carryForwardDays Int    @default(0) @map("carry_forward_days")
-  isActive       Boolean  @default(true) @map("is_active")
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  carryForwardDays Int      @default(0) @map("carry_forward_days")
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   requests     LeaveRequest[]
@@ -2497,28 +2509,28 @@ model OvertimeEntry {
 
 /// A salary advance or loan, repaid from monthly payroll.
 model StaffLoan {
-  id              String          @id @default(uuid(7)) @db.Uuid
-  organizationId  String          @map("organization_id") @db.Uuid
-  campusId        String          @map("campus_id") @db.Uuid
-  employeeId      String          @map("employee_id") @db.Uuid
-  number          String          @db.VarChar(30)
-  amount          Decimal         @db.Decimal(12, 2)
+  id               String          @id @default(uuid(7)) @db.Uuid
+  organizationId   String          @map("organization_id") @db.Uuid
+  campusId         String          @map("campus_id") @db.Uuid
+  employeeId       String          @map("employee_id") @db.Uuid
+  number           String          @db.VarChar(30)
+  amount           Decimal         @db.Decimal(12, 2)
   /// Deducted from each payslip until the loan is repaid.
-  installment     Decimal         @db.Decimal(12, 2)
+  installment      Decimal         @db.Decimal(12, 2)
   /// First payroll month (YYYY-MM) with a deduction.
-  firstPeriod     String          @map("first_period") @db.Char(7)
-  reason          String          @db.VarChar(500)
-  status          StaffLoanStatus @default(PENDING)
-  requestedById   String          @map("requested_by_id") @db.Uuid
-  decidedById     String?         @map("decided_by_id") @db.Uuid
-  decidedAt       DateTime?       @map("decided_at") @db.Timestamptz(3)
-  decisionNote    String?         @map("decision_note") @db.VarChar(500)
-  paidOn          DateTime?       @map("paid_on") @db.Date
-  paymentMethod   PaymentMethod?  @map("payment_method")
-  paymentReference String?        @map("payment_reference") @db.VarChar(80)
-  paidById        String?         @map("paid_by_id") @db.Uuid
-  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  firstPeriod      String          @map("first_period") @db.Char(7)
+  reason           String          @db.VarChar(500)
+  status           StaffLoanStatus @default(PENDING)
+  requestedById    String          @map("requested_by_id") @db.Uuid
+  decidedById      String?         @map("decided_by_id") @db.Uuid
+  decidedAt        DateTime?       @map("decided_at") @db.Timestamptz(3)
+  decisionNote     String?         @map("decision_note") @db.VarChar(500)
+  paidOn           DateTime?       @map("paid_on") @db.Date
+  paymentMethod    PaymentMethod?  @map("payment_method")
+  paymentReference String?         @map("payment_reference") @db.VarChar(80)
+  paidById         String?         @map("paid_by_id") @db.Uuid
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   campus       Campus               @relation(fields: [campusId], references: [id], onDelete: Restrict)
@@ -2659,12 +2671,12 @@ model Payslip {
   accountNumber   String?       @map("account_number") @db.VarChar(40)
   createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  campus       Campus         @relation(fields: [campusId], references: [id], onDelete: Restrict)
-  run          PayrollRun     @relation(fields: [runId], references: [id], onDelete: Cascade)
-  employee     Employee       @relation(fields: [employeeId], references: [id], onDelete: Restrict)
-  salary       EmployeeSalary @relation(fields: [salaryId], references: [id], onDelete: Restrict)
-  lines        PayslipLine[]
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus         Campus               @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  run            PayrollRun           @relation(fields: [runId], references: [id], onDelete: Cascade)
+  employee       Employee             @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  salary         EmployeeSalary       @relation(fields: [salaryId], references: [id], onDelete: Restrict)
+  lines          PayslipLine[]
   loanRepayments StaffLoanRepayment[]
 
   @@unique([runId, employeeId])
@@ -2892,7 +2904,6 @@ model ReportDefinition {
   @@map("report_definitions")
 }
 
-
 // ── Phase G: notifications ─────────────────────────────────────────
 
 enum NotificationChannel {
@@ -3025,4 +3036,118 @@ model NotificationBroadcast {
 
   @@index([status, scheduledFor])
   @@map("notification_broadcasts")
+}
+
+// ── Library ──────────────────────────────────────────────────────────────────
+
+enum LibraryCopyStatus {
+  AVAILABLE
+  ON_LOAN
+  LOST
+  WITHDRAWN
+}
+
+enum LibraryFineStatus {
+  NONE
+  DUE
+  PAID
+  WAIVED
+}
+
+/// Lending rules; defaults apply until an organization saves its own.
+model LibrarySettings {
+  organizationId String   @id @map("organization_id") @db.Uuid
+  studentDays    Int      @default(14) @map("student_days")
+  staffDays      Int      @default(30) @map("staff_days")
+  studentLimit   Int      @default(3) @map("student_limit")
+  staffLimit     Int      @default(5) @map("staff_limit")
+  maxRenewals    Int      @default(1) @map("max_renewals")
+  finePerDay     Decimal  @default(0) @map("fine_per_day") @db.Decimal(8, 2)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@map("library_settings")
+}
+
+model LibraryBook {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  campusId       String   @map("campus_id") @db.Uuid
+  title          String   @db.VarChar(200)
+  author         String   @db.VarChar(150)
+  isbn           String?  @db.VarChar(20)
+  publisher      String?  @db.VarChar(150)
+  category       String?  @db.VarChar(80)
+  shelf          String?  @db.VarChar(40)
+  price          Decimal? @db.Decimal(12, 2)
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus        @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  copies       LibraryCopy[]
+
+  @@index([organizationId, campusId, title])
+  @@map("library_books")
+}
+
+model LibraryCopy {
+  id              String            @id @default(uuid(7)) @db.Uuid
+  organizationId  String            @map("organization_id") @db.Uuid
+  bookId          String            @map("book_id") @db.Uuid
+  accessionNumber String            @map("accession_number") @db.VarChar(30)
+  status          LibraryCopyStatus @default(AVAILABLE)
+  note            String?           @db.VarChar(300)
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  book         LibraryBook   @relation(fields: [bookId], references: [id], onDelete: Restrict)
+  loans        LibraryLoan[]
+
+  @@unique([organizationId, accessionNumber])
+  @@index([bookId, status])
+  @@map("library_copies")
+}
+
+/// One copy lent to one student or employee.
+model LibraryLoan {
+  id               String            @id @default(uuid(7)) @db.Uuid
+  organizationId   String            @map("organization_id") @db.Uuid
+  campusId         String            @map("campus_id") @db.Uuid
+  copyId           String            @map("copy_id") @db.Uuid
+  studentId        String?           @map("student_id") @db.Uuid
+  employeeId       String?           @map("employee_id") @db.Uuid
+  issuedOn         DateTime          @map("issued_on") @db.Date
+  dueDate          DateTime          @map("due_date") @db.Date
+  renewals         Int               @default(0)
+  issuedById       String            @map("issued_by_id") @db.Uuid
+  returnedOn       DateTime?         @map("returned_on") @db.Date
+  returnedById     String?           @map("returned_by_id") @db.Uuid
+  isLost           Boolean           @default(false) @map("is_lost")
+  fineAmount       Decimal           @default(0) @map("fine_amount") @db.Decimal(12, 2)
+  fineStatus       LibraryFineStatus @default(NONE) @map("fine_status")
+  fineNote         String?           @map("fine_note") @db.VarChar(300)
+  paidOn           DateTime?         @map("paid_on") @db.Date
+  paymentMethod    PaymentMethod?    @map("payment_method")
+  paymentReference String?           @map("payment_reference") @db.VarChar(80)
+  fineSettledById  String?           @map("fine_settled_by_id") @db.Uuid
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization  Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus        Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  copy          LibraryCopy  @relation(fields: [copyId], references: [id], onDelete: Restrict)
+  student       Student?     @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  employee      Employee?    @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  issuedBy      User         @relation("LibraryIssuer", fields: [issuedById], references: [id], onDelete: Restrict)
+  returnedBy    User?        @relation("LibraryReturner", fields: [returnedById], references: [id], onDelete: Restrict)
+  fineSettledBy User?        @relation("LibraryFineSettler", fields: [fineSettledById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, campusId, returnedOn, dueDate])
+  @@index([studentId])
+  @@index([employeeId])
+  @@map("library_loans")
 }

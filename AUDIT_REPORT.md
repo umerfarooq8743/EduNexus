@@ -73,8 +73,8 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
     - No scheduled reports and no Excel/PDF export.
     - The AI summary hasn't been run against the live provider (no key on this machine).
     - See §8.
-- **Overall programme progress is about 85% (an estimate).** Phase G has started: notifications are in place. Library, transport, inventory, documents and global search remain, along with Phase H (hardening and deployment).
-- **Quality gates:** 209 unit tests (plus 5 solver tests in Python), all 194 integration tests and all 76 E2E tests pass. See §4.1 for the E2E result. Strict typecheck, lint and the production build are clean.
+- **Overall programme progress is about 87% (an estimate).** Phase G has started: notifications and library are in place. Transport, inventory, documents and global search remain, along with Phase H (hardening and deployment).
+- **Quality gates:** 211 unit tests (plus 5 solver tests in Python), all 199 integration tests and all 78 E2E tests pass. See §4.1 for the E2E result. Strict typecheck, lint and the production build are clean.
 - **Phase B defects:** 3 were found and fixed during verification (see §6), including a form bug that blocked admitting a student without a roll number.
 
 ## 2. Phase status
@@ -87,7 +87,7 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 | D — Finance | Fees, vouchers, payments, concessions, accounting | ✅ fee setup, concessions, vouchers, payments, reversals, journals, trial balance, fee reports, expenses, refunds, profit and loss, balance sheet · payment gateway, bulk vouchers, per-head income accounts ⬜ |
 | E — HR & payroll | Employees, staff attendance, leave, salary, payroll | ✅ employees, staff attendance, leave, salary revisions, payroll, payslips, self-service, half-day leave, carry-forward, overtime, loans, tax slabs, bank file and register export · biometric devices ⬜ |
 | F — Intelligence & automation | AI analytics, CP-SAT timetable, workflow engine, report designer | ✅ CP-SAT timetable, explainable analytics with optional AI summary, workflow engine and approvals, report designer with CSV export · module approvals not yet routed through workflows, scheduled reports, timetable preferences ⬜ |
-| G — Additional modules | Notifications, library, transport, inventory, search, documents | 🟡 notifications (inbox, broadcasts, event messages; email, SMS and WhatsApp adapters, not tested with real providers) · the rest ⬜ |
+| G — Additional modules | Notifications, library, transport, inventory, search, documents | 🟡 notifications (inbox, broadcasts, event messages; email, SMS and WhatsApp adapters, not tested with real providers), library (catalogue, lending, fines) · the rest ⬜ |
 | H — Quality & production | Mutation testing, MFA, performance, accessibility audit, deployment | 🟡 (test infrastructure only) |
 
 ## 3. Feature verification matrix
@@ -160,13 +160,13 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 
 | Suite | Result |
 |---|---|
-| `@school/shared` unit (Vitest) | 96 passed (16 finance, 14 HR, 13 Phase F) |
+| `@school/shared` unit (Vitest) | 98 passed (16 finance, 14 HR, 13 Phase F) |
 | `@school/validation` unit | 48 passed (6 finance, 5 HR) |
 | `@school/api` unit | 51 passed |
-| `@school/api` integration (real PostgreSQL) | 194 passed on 2026-12-22 with PostgreSQL 16; migrations applied with `psql`, not `prisma migrate deploy`. On 2026-12-17, with PostgreSQL 18: 164 passed |
+| `@school/api` integration (real PostgreSQL) | 199 passed on 2026-12-22 with PostgreSQL 16. On 2026-12-17, with PostgreSQL 18: 164 passed |
 | `@school/web` unit | 14 passed |
 | Timetable solver unit (Python `unittest`, OR-Tools 9.15) | 5 passed |
-| Playwright E2E (desktop Chrome + Pixel 7) | 76 passed on 2026-12-22, counting the sign-in steps. The leave test now picks a real working day, so it no longer fails during school holidays |
+| Playwright E2E (desktop Chrome + Pixel 7) | 78 passed on 2026-12-22, counting the sign-in steps. The leave test now picks a real working day, so it no longer fails during school holidays |
 | TypeScript strict typecheck | clean (api, web, packages) |
 | ESLint (type-aware) | clean (api, web) |
 | Mutation testing (Stryker) | ⬜ not run yet (Phase H) |
@@ -179,7 +179,7 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 | Lint (type-aware ESLint) | `eslint` (api `src test`, web `src e2e`) | ✅ 0 errors, 0 warnings |
 | API build | `tsc -p tsconfig.build.json` | ✅ |
 | Web production build | `next build` | ✅ 2026-12-22 (with a local font; Google Fonts wasn't reachable) |
-| Database migrations | `prisma migrate deploy` (dev + test DB) | ✅ `init`, `phase_b_students_academics`, `phase_c_assessment`, `phase_c_quizzes`, `phase_d_finance`, `phase_e_hr_payroll`, `phase_e_payroll_journals`, `phase_f_timetable`, `phase_f_workflows`, `phase_f_reports`. ⬜ Later migrations (from 2026-12-22) are hand-written and still need `prisma migrate deploy` and a drift check |
+| Database migrations | `prisma migrate deploy` (dev + test DB) | ✅ `init`, `phase_b_students_academics`, `phase_c_assessment`, `phase_c_quizzes`, `phase_d_finance`, `phase_e_hr_payroll`, `phase_e_payroll_journals`, `phase_f_timetable`, `phase_f_workflows`, `phase_f_reports`. Later migrations (from 2026-12-22) were applied to an empty PostgreSQL 16 database with Prisma's schema engine (WASM build), with no drift; the CLI itself could not run there |
 | Seed | `pnpm db:seed` | ✅ demo org, 3 campuses, role accounts; 504 students, 844 guardians, 838 enrollments, 19,656 attendance records; 4 fee heads, 30 fee structures; 4 leave types, 5 pay components, an employee with a salary for every demo staff account plus 8 teachers per demo campus, 3 weeks of Main-campus staff attendance; a third lab room for campuses that teach Grades 9–10; the "Purchase request" workflow |
 | Mutation testing | Stryker | ⬜ not run (Phase H) |
 
@@ -376,5 +376,5 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
    - timetable teacher availability and period preferences;
    - scheduled reports with Excel/PDF export;
    - analytics history and export.
-5. **Phase G remainder:** library, transport, inventory, global search, document storage.
+5. **Phase G remainder:** book import and barcode labels, student view of their loans, transport, inventory, global search, document storage.
 6. **Phase H:** MFA, Stryker mutation testing, performance and accessibility audits, Redis/BullMQ, Docker images and deployment.

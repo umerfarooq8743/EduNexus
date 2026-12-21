@@ -409,6 +409,18 @@ so totals never drift. Posted money records are never edited or deleted: mistake
 - **Scope:** HR and payroll staff work within campuses where they have full campus scope. Teachers
   (assigned-section scope) see only their own leave and payslips.
 
+### Library rules (Phase G)
+
+- **Catalogue:** a book belongs to one campus and has numbered copies. Numbers (`LB-YYYY-NNNNN`) are generated, or an
+  existing label can be typed in; they are unique in the organization. A book that has been lent can't be deleted.
+- **Lending:** one copy to one active student of that campus or one active employee. A borrower can't exceed the limit or
+  borrow while holding an overdue book. The database allows one open loan per copy.
+- **Rules** (days, limits, renewals, daily fine) are organization-wide and changed with `library:edit`. Defaults: 14 days
+  and 3 books for students, 30 days and 5 books for staff, 1 renewal, no fine.
+- **Fines:** calendar days past the due date × the daily rate when the book comes back, plus a replacement charge if it is
+  lost. A fine is paid (Dr Cash or Bank / Cr 4100 Library fines) or waived with a reason. Unpaid fines aren't in the
+  books and don't block lending.
+
 ### Timetable rules (Phase F)
 
 **Inputs.** A timetable is built from:
@@ -931,6 +943,11 @@ columns: `leave_types.carry_forward_days`, `leave_requests.is_half_day`, `pay_co
 | Exclusion constraint `income_tax_tables_no_overlap` | Only one tax table applies on a date |
 | Triggers `staff_loans_guard`, `staff_loan_repayments_guard` | Loan terms are fixed once requested; repayments of finalized payrolls can't be removed |
 
+### Library tables (migration `library`)
+
+`library_settings`, `library_books`, `library_copies`, `library_loans`. Partial unique index
+`library_loans_one_open_per_copy`; CHECKs for exactly one borrower, date order, and fine status matching its amount and payment.
+
 ### Phase F tables (migrations `phase_f_timetable`, `phase_f_workflows`, `phase_f_reports`)
 
 ```mermaid
@@ -1268,6 +1285,16 @@ Dates are calendar dates (`YYYY-MM-DD`). "Today" uses the organization's time zo
 | GET / POST / PUT / DELETE | `/payroll-setup/tax-tables[/:id]` | `payroll:view` / `payroll:configure` | Overlap gives 409 |
 | GET | `/payslips/mine` | signed in | Your payslips from finalized runs |
 | GET | `/payslips/:id` | signed in | Payroll staff in scope, or the employee once finalized |
+
+### Library — `/library`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET / PUT | `/library/settings` | `library:view` / `library:edit` | Lending rules |
+| GET / POST | `/library/books` | `library:view` / `library:create` C | |
+| GET / PUT / DELETE | `/library/books/:id` | `library:view` / `:edit` / `:delete` C | Delete only if never lent |
+| POST / PATCH | `/library/books/:id/copies`, `/library/copies/:id` | `library:create` / `:edit` C | |
+| GET / POST | `/library/loans` | `library:view` / `library:create` C | `view=OPEN`, `OVERDUE` or `RETURNED` |
+| POST | `/library/loans/:id/renew`, `/return`, `/fine` | `library:edit` C | |
 
 ### Timetables — `/timetables`
 | Method | Path | Permission | Notes |
