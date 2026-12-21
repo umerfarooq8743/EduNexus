@@ -41,6 +41,8 @@ const DATE_ONLY_KEYS = new Set([
   'approvedOn',
   'issuedOn',
   'returnedOn',
+  'insuranceExpiry',
+  'fitnessExpiry',
 ]);
 
 type DateOnlyKey =
@@ -63,7 +65,9 @@ type DateOnlyKey =
   | 'expenseDate'
   | 'approvedOn'
   | 'issuedOn'
-  | 'returnedOn';
+  | 'returnedOn'
+  | 'insuranceExpiry'
+  | 'fitnessExpiry';
 
 /** Type of a value after `presentDateOnly`: DATE-column fields become strings. */
 export type DateOnlyPresented<T> = T extends Date

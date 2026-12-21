@@ -57,6 +57,8 @@ import {
 import { LeaveService } from './modules/hr/leave.service.js';
 import { LibraryController } from './modules/library/library.controller.js';
 import { LibraryService } from './modules/library/library.service.js';
+import { TransportController } from './modules/transport/transport.controller.js';
+import { TransportService } from './modules/transport/transport.service.js';
 import { LoansService } from './modules/hr/loans.service.js';
 import { OvertimeService } from './modules/hr/overtime.service.js';
 import { PayrollSetupService } from './modules/hr/payroll-setup.service.js';
@@ -189,6 +191,7 @@ class CoreModule {}
     OvertimeController,
     StaffLoansController,
     LibraryController,
+    TransportController,
     PayrollSetupController,
     PayslipsController,
     TimetableController,
@@ -243,6 +246,7 @@ class CoreModule {}
     LoansService,
     OvertimeService,
     PayrollSetupService,
+    TransportService,
     LibraryService,
     TimetableService,
     TimetableSolver,

@@ -421,6 +421,19 @@ so totals never drift. Posted money records are never edited or deleted: mistake
   lost. A fine is paid (Dr Cash or Bank / Cr 4100 Library fines) or waived with a reason. Unpaid fines aren't in the
   books and don't block lending.
 
+### Transport rules (Phase G)
+
+- **Vehicles** belong to a campus and hold a number of seats. Insurance and fitness dates that have passed or end within
+  30 days are flagged. **Routes** have a vehicle and ordered stops, each with times and a monthly fare. Stops and routes
+  that students have used can't be deleted.
+- **Seats:** one per student at a time (database exclusion constraint). A new seat ends the old one the day before. A
+  route can't hold more students than its vehicle; seats starting later count too. The fare is agreed when the seat is
+  given, so changing a stop's fare affects only new seats.
+- **Billing:** once a monthly fee head is chosen, voucher generation adds the fare for every student with a seat on any day
+  of the month, replacing any class-wide amount under the same head. If the seat changed during the month, the latest is
+  billed in full. Concessions for that head, or for all fees, apply. The class still needs a fee structure.
+- **Driver's list:** a CSV of a route's students by stop with the primary guardian's phone (`transport:export`, audited).
+
 ### Timetable rules (Phase F)
 
 **Inputs.** A timetable is built from:
@@ -948,6 +961,11 @@ columns: `leave_types.carry_forward_days`, `leave_requests.is_half_day`, `pay_co
 `library_settings`, `library_books`, `library_copies`, `library_loans`. Partial unique index
 `library_loans_one_open_per_copy`; CHECKs for exactly one borrower, date order, and fine status matching its amount and payment.
 
+### Transport tables (migration `transport`)
+
+`transport_settings`, `transport_vehicles`, `transport_routes`, `transport_stops`, `transport_allocations`. Exclusion constraint
+`transport_allocations_no_overlap` allows one seat per student at a time.
+
 ### Phase F tables (migrations `phase_f_timetable`, `phase_f_workflows`, `phase_f_reports`)
 
 ```mermaid
@@ -1295,6 +1313,16 @@ Dates are calendar dates (`YYYY-MM-DD`). "Today" uses the organization's time zo
 | POST / PATCH | `/library/books/:id/copies`, `/library/copies/:id` | `library:create` / `:edit` C | |
 | GET / POST | `/library/loans` | `library:view` / `library:create` C | `view=OPEN`, `OVERDUE` or `RETURNED` |
 | POST | `/library/loans/:id/renew`, `/return`, `/fine` | `library:edit` C | |
+
+### Transport — `/transport`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET / PUT | `/transport/settings` | `transport:view` / `:edit` | Fee head for fares |
+| GET / POST / PUT / DELETE | `/transport/vehicles[/:id]` | `transport:view` / `:create` / `:edit` / `:delete` C | |
+| GET / POST / PUT / DELETE | `/transport/routes[/:id]` | `transport:view` / `:create` / `:edit` / `:delete` C | PUT sends the full list of stops |
+| POST | `/transport/routes/:id/export` | `transport:export` C | CSV |
+| GET / POST | `/transport/allocations` | `transport:view` / `:create` C | |
+| POST | `/transport/allocations/:id/end` | `transport:edit` C | |
 
 ### Timetables — `/timetables`
 | Method | Path | Permission | Notes |
