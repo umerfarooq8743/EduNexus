@@ -1,4 +1,4 @@
-import type { AssignmentStatus, AttendanceCounts, ExamStatus, ExamType, MarkSheetStatus, SubjectResult, SubmissionStatus } from '@school/shared';
+import type { AssignmentStatus, AttendanceCounts, ExamStatus, ExamType, MarkSheetStatus, SubjectResult, SubmissionStatus, TermResultStatus, TermStudentResult } from '@school/shared';
 
 type Person = { id: string; firstName: string; lastName: string };
 
@@ -201,6 +201,50 @@ export interface ReportCardData {
   attendance: { percentage: number | null; total: number; attended: number; countable: number; counts: AttendanceCounts; from: string; to: string };
   gradingScale: { name: string; passingPercent: number; bands: { grade: string; minPercent: number; maxPercent: number; gradePoint: number | null; remark?: string | null }[] };
 }
+
+export interface TermResultRecord {
+  id: string;
+  campusId: string;
+  academicYearId: string;
+  academicSessionId: string | null;
+  gradingScaleId: string;
+  name: string;
+  status: TermResultStatus;
+  createdAt: string;
+  campus: { id: string; name: string };
+  academicYear: { id: string; name: string };
+  academicSession: { id: string; name: string } | null;
+  gradingScale: { id: string; name: string; passingPercent: number };
+  exams: { weight: number; exam: { id: string; name: string; type: ExamType; status: ExamStatus; startDate: string; endDate: string } }[];
+}
+
+export interface TermResultDetail extends TermResultRecord {
+  publications: (Omit<Publication, '_count'> & { _count: { rows: number } })[];
+}
+
+interface TermPlacement {
+  classId: string;
+  className: string;
+  sectionId: string;
+  sectionName: string;
+  sectionRank: number | null;
+  classRank: number | null;
+}
+
+export interface TermResultsResponse {
+  published: boolean;
+  /** Exams whose results still have to be published. */
+  waitingFor: string[];
+  summary: ResultsSummary;
+  items: (TermStudentResult & TermPlacement & { student: { id: string; firstName: string; lastName: string; admissionNumber: string } })[];
+}
+
+export type StudentTermResult = TermStudentResult & TermPlacement & { termResult: { id: string; name: string; academicYear: { name: string } }; publishedAt: string };
+
+export type TermReportCardData = Omit<ReportCardData, 'exam' | 'result'> & {
+  term: { id: string; name: string; academicYear: string; session: string | null };
+  result: TermStudentResult & Pick<ReportCardData['result'], 'remark' | 'sectionRank' | 'classRank' | 'sectionSize' | 'classSize' | 'publishedAt'>;
+};
 
 export interface AssignmentRow {
   id: string;

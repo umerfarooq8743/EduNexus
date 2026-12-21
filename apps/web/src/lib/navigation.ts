@@ -143,6 +143,13 @@ export const NAV_SECTIONS: NavSection[] = [
         keywords: ['examination', 'marks entry', 'results', 'report card', 'date sheet', 'grades'],
       },
       {
+        title: 'Term results',
+        href: '/term-results',
+        icon: Award,
+        permission: 'results:view',
+        keywords: ['annual result', 'final result', 'weighted', 'combined result', 'report card'],
+      },
+      {
         title: 'Assignments',
         href: '/assignments',
         icon: NotebookPen,

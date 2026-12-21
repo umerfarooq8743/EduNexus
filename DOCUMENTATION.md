@@ -253,7 +253,18 @@ Campus grants decide *which campuses* a user reaches. Each role also has a `data
 - One transaction writes an `exam_publications` row plus one `exam_results` row per student, including the per-subject breakdown.
 - A database trigger rejects any `UPDATE` on `exam_results`. Corrections go through *withdraw → reopen → re-approve → publish again*, and history is kept.
 
-**Report cards** are read only from the live published snapshot. They include attendance from the start of the academic year to the end of the exam, and the grading scale. The page is print-optimized (A4 CSS); "Save as PDF" in the browser's print dialog produces the file. No server-side PDF renderer is used.
+**Term and annual results** combine 2–10 exams of one campus and academic year by weight (`computeTermResult` in `@school/shared`, unit-tested).
+
+- **Weights** must add up to exactly 100%. Exams and weights can be changed only while the result is a draft.
+- **Overall:** the exam percentages weighted, for example 30% × mid-term + 70% × final. Subjects are combined the same way over the exams that included them.
+- **Absence** in one paper counts as 0. It doesn't fail the subject by itself, unlike in a single exam.
+- **Pass:** every subject must reach its own weighted pass mark **and** the overall must reach the scale's passing percentage.
+- **Missing exam** (for example, the student joined later): the remaining weights are scaled up to 100%. The result is marked incomplete and gets no position.
+- **Publishing** needs every exam to be published. It stores a fixed snapshot (`term_result_rows`), makes report cards available and notifies families. While it is live, its exams can't be withdrawn; withdraw the term result first.
+
+**Marks from CSV:** on a mark sheet, download the template, fill it in and import it. Students are matched by admission number. If any row has a problem, nothing is filled in. The import only fills the screen; saving and approval work as usual.
+
+**Report cards** are read only from the live published snapshot. A whole section can be printed or saved as one PDF, one card per page. They include attendance from the start of the academic year to the end of the exam, and the grading scale. The page is print-optimized (A4 CSS); "Save as PDF" in the browser's print dialog produces the file. No server-side PDF renderer is used.
 
 **Assignments:** per section and subject in the current academic year.
 
@@ -782,6 +793,9 @@ erDiagram
 | Unique keys | One paper per exam × class × subject; one sheet per paper × section; one mark per paper × student; one result per publication × student; one submission per assignment × student |
 | CHECK constraints | Exam and assignment date ranges; `0 < pass ≤ max` marks; `HH:MM` start time; duration 1–600 min; a mark is *either* absent *or* a score; result percentage 0–100 and positive ranks; positive assignment maximum; non-negative submission marks |
 
+**Term results** (migration `term_results`): `term_results`, `term_result_exams` (exam and weight), `term_result_publications` (one live per
+result) and `term_result_rows` (immutable by trigger). A second trigger refuses changes to the exams of a published result.
+
 ### Phase C quiz tables (migration `phase_c_quizzes`)
 
 ```mermaid
@@ -1075,6 +1089,18 @@ Dates are calendar dates (`YYYY-MM-DD`). "Today" uses the organization's time zo
 | POST | `/results/exams/:id/withdraw` | `results:reject` at the campus | Reason required; snapshot kept in history |
 | GET | `/results/students/:id` | `results:view` C | Published results for one student (record scope applies) |
 | GET | `/report-cards/:examId/students/:studentId` | `report_cards:view` C | From the live publication only |
+| GET | `/report-cards/:examId?sectionId=` | `report_cards:view` C | Every card of one section, in roll-number order |
+
+### Term results — `/term-results`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET / POST | `/term-results` | `results:view` / `exams:create` C | Exams with weights that add up to 100% |
+| GET / PUT / DELETE | `/term-results/:id` | `results:view` / `exams:edit` / `exams:delete` C | Changes only while a draft; kept once it has been published |
+| GET | `/term-results/:id/results` | `results:view` C | Snapshot, or a preview once every exam is published |
+| POST | `/term-results/:id/publish` | `results:approve` C | Every exam must be published |
+| POST | `/term-results/:id/withdraw` | `results:reject` C | Reason required; snapshot kept in history |
+| GET | `/term-results/:id/report-cards` | `report_cards:view` C | `studentId` or `sectionId` |
+| GET | `/term-results/students/:id` | `results:view` C | Published term results of one student |
 
 ### Assignments — `/assignments`
 | Method | Path | Permission | Notes |

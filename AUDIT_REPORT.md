@@ -7,7 +7,7 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 
 ## 1. Executive summary
 
-> **Repository re-check, 2026-12-22.** The `.gitignore` rule `reports/` also matched source folders, so the report designer's API module and web page were never committed. Until they are pushed, the API doesn't build from a fresh clone and the 7 report integration tests fail. The ignore rule is fixed. With the reports module left out, the other 172 integration tests pass.
+> **Repository re-check, 2026-12-22.** The `.gitignore` rule `reports/` also matched source folders, so the report designer's API module and web page were never committed. Until they are pushed, the API doesn't build from a fresh clone and the 7 report integration tests fail. The ignore rule is fixed. With the reports module left out, the other 178 integration tests pass.
 
 - **Phase A (Foundation) is complete and verified:** monorepo, authentication, sessions, RBAC with a visual permission matrix, multi-campus and organization isolation, organizations, campuses, users, roles, 13 master-data entities, the immutable audit log, the design system and a real-data dashboard.
 - **Phase B (Students & Academics) is complete and verified:**
@@ -26,7 +26,9 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
   - Assignments with hand-in tracking and grading.
   - Students' published results on their profile.
   - Online quizzes: question bank, timed attempts with server-side deadlines, automatic marking, teacher marking of written answers, per-question analysis. Students sign in with an account linked to their student record.
-  - **Not implemented:** weighted term/annual results across several exams, bulk report-card download and marks CSV import (see §8).
+  - Term and annual results that combine several exams by weight, with their own publication, history and report cards.
+  - Marks import from CSV, and report cards for a whole section in one print or PDF.
+  - **Not implemented:** co-scholastic grades and server-side PDF files (see §8).
 - **Phase D (Finance) is implemented and verified for fee management and core accounting, with honest gaps listed below:**
   - Fee heads and per-class fee structures (monthly, annual and one-time fees, due day, late fee).
   - Concessions and scholarships with an approval step by someone other than the requester.
@@ -70,8 +72,8 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
     - No scheduled reports and no Excel/PDF export.
     - The AI summary hasn't been run against the live provider (no key on this machine).
     - See §8.
-- **Overall programme progress is about 72%.** Phase G has started: notifications are in place. Library, transport, inventory, documents and global search remain, along with Phase H (hardening and deployment).
-- **Quality gates:** 196 unit tests (plus 5 solver tests in Python) and 172 of 179 integration tests pass; the other 7 need the missing reports module. See §4.1 for the E2E result. Strict typecheck, lint and the production build are clean.
+- **Overall programme progress is about 81% (an estimate).** Phase G has started: notifications are in place. Library, transport, inventory, documents and global search remain, along with Phase H (hardening and deployment).
+- **Quality gates:** 204 unit tests (plus 5 solver tests in Python) and 178 of 185 integration tests pass; the other 7 need the missing reports module. See §4.1 for the E2E result. Strict typecheck, lint and the production build are clean.
 - **Phase B defects:** 3 were found and fixed during verification (see §6), including a form bug that blocked admitting a student without a roll number.
 
 ## 2. Phase status
@@ -80,7 +82,7 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 |---|---|---|
 | A — Foundation | Monorepo, auth, RBAC, multi-campus, organizations, master data, design system, audit | ✅ |
 | B — Students & academics | Admissions, students, guardians, enrollment, promotions, student attendance, curriculum, teacher assignments, CSV import | ✅ (timetable generation was added in Phase F) |
-| C — Assessment | Exams, quizzes, assignments, marks, results, report cards | ✅ exams, marks, results, report cards, assignments, quizzes · multi-exam term results ⬜ |
+| C — Assessment | Exams, quizzes, assignments, marks, results, report cards | ✅ exams, marks, results, report cards, assignments, quizzes, weighted term and annual results |
 | D — Finance | Fees, vouchers, payments, concessions, accounting | ✅ fee setup, concessions, vouchers, payments, reversals, journals, trial balance, fee reports, expenses, refunds, profit and loss, balance sheet · payment gateway, bulk vouchers, per-head income accounts ⬜ |
 | E — HR & payroll | Employees, staff attendance, leave, salary, payroll | ✅ employees, staff attendance, leave, salary revisions, payroll, payslips, self-service · bank file/export, loans, overtime, tax slabs ⬜ |
 | F — Intelligence & automation | AI analytics, CP-SAT timetable, workflow engine, report designer | ✅ CP-SAT timetable, explainable analytics with optional AI summary, workflow engine and approvals, report designer with CSV export · module approvals not yet routed through workflows, scheduled reports, timetable preferences ⬜ |
@@ -120,6 +122,8 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 | Report cards (print / Save as PDF) | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ |
 | Assignments & submissions | ✅ | ✅ | ✅ | ✅ | ✅ (schemas) | ✅ | ✅ |
 | Student results on profile | ✅ | ✅ | ✅ | ✅ | — | ✅ | ⬜ |
+| Term and annual results (weights, publish, withdraw, report cards) | ✅ | ✅ | ✅ (snapshot and exam-guard triggers) | ✅ | ✅ (weighting, pass rule) | ✅ | 🟡 (create and wait; publishing tested at integration level) |
+| Marks import from CSV | ✅ | n/a (uses normal save) | n/a | ✅ | ✅ | n/a | ✅ |
 | Quizzes (question bank, attempts, auto-marking) | ✅ | ✅ | ✅ (one-open-attempt index, frozen-questions trigger) | ✅ | ✅ (grading, normalization, schemas) | ✅ | ✅ |
 | Student sign-in accounts (linked to a student record) | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ (student takes a quiz) |
 | Fee heads & fee structures | ✅ | ✅ | ✅ | ✅ | ✅ (schemas) | ✅ | ✅ (view; edit button hidden for accountants) |
@@ -151,13 +155,13 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 
 | Suite | Result |
 |---|---|
-| `@school/shared` unit (Vitest) | 87 passed (16 finance, 9 HR, 13 Phase F) |
+| `@school/shared` unit (Vitest) | 91 passed (16 finance, 9 HR, 13 Phase F) |
 | `@school/validation` unit | 48 passed (6 finance, 5 HR) |
 | `@school/api` unit | 51 passed |
-| `@school/api` integration (real PostgreSQL 18) | 172 of 179 passed on 2026-12-22 (the 7 report tests need the missing module). On 2026-12-17: 164 passed (35 Phase C, 14 Phase D, 10 Phase E, 27 Phase F: timetable 6, analytics 6, workflows 8, reports 7) |
-| `@school/web` unit | 10 passed |
+| `@school/api` integration (real PostgreSQL 18) | 178 of 185 passed on 2026-12-22 (the 7 report tests need the missing module). On 2026-12-17: 164 passed (35 Phase C, 14 Phase D, 10 Phase E, 27 Phase F: timetable 6, analytics 6, workflows 8, reports 7) |
+| `@school/web` unit | 14 passed |
 | Timetable solver unit (Python `unittest`, OR-Tools 9.15) | 5 passed |
-| Playwright E2E (desktop Chrome) | 🟡 2026-12-22, without the reports module: 65 passed; 1 leave test failed because it asks for leave on the next weekday, which falls in the seeded Winter Break (22 Dec – 2 Jan), so the 2 payroll tests after it did not run. Mobile and report specs not run |
+| Playwright E2E (desktop Chrome + Pixel 7) | 🟡 2026-12-22, without the reports module: 68 passed, counting the sign-in steps; 1 leave test failed because it asks for leave on the next weekday, which falls in the seeded Winter Break (22 Dec – 2 Jan), so the 2 payroll tests after it did not run. Report specs not run |
 | TypeScript strict typecheck | clean (api, web, packages) |
 | ESLint (type-aware) | clean (api, web) |
 | Mutation testing (Stryker) | ⬜ not run yet (Phase H) |
@@ -314,9 +318,9 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 
 - **Quizzes are objective plus short answer.** There are no essay questions with file uploads, no negative marking and no partial credit for multiple-choice questions (all-or-nothing by design). Quiz scores don't feed into exam results.
 - **Expired quiz attempts are submitted lazily**, when the student, a teacher or the results page next touches them, or when the quiz is closed. No background job runs at the deadline (BullMQ is planned for Phase H); results are the same either way.
-- **Results are per exam.** Weighted term or annual results across several exams (for example 30% mid-term + 70% final) and co-scholastic grades aren't implemented.
-- **Report-card PDFs come from the browser.** The report-card page is print-optimized; "Save as PDF" in the print dialog produces the file. There's no server-side PDF generation or bulk download for a whole class yet.
-- **Marks are entered on screen only.** There's no CSV import of marks yet.
+- **Co-scholastic grades** (such as conduct and sports) aren't implemented. Quizzes and assignments don't count towards term results.
+- **Report-card PDFs come from the browser.** The report-card page is print-optimized; "Save as PDF" in the print dialog produces the file. A section's cards print together; there's no server-side PDF generation and no download for a whole class at once.
+- **Marks import is per mark sheet** (one subject in one section) and CSV only.
 - **No seeded demo exams.** The demo seed contains none; the E2E tests create and publish their own.
 
 - **Expenses** have no bill attachments, no part payments and no editing; withdraw the request and submit it again.
@@ -359,7 +363,7 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 
 ## 9. Remaining work (next phases)
 
-1. **Phase C remainder:** weighted term/annual results, bulk report-card download, marks CSV import.
+1. **Phase C remainder:** co-scholastic grades, server-side report-card PDFs.
 2. **Phase D remainder:** online payment gateway, year-end closing, per-head income accounts, bulk voucher printing.
 3. **Phase E remainder:** bank transfer file and payroll export, loans and advances, overtime, tax slabs, leave carry-forward and half-day leave, biometric attendance adapter.
 4. **Phase F remainder:**

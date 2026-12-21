@@ -15,6 +15,7 @@ import {
   ExamsController,
   MarksController,
   ReportCardsController,
+  TermResultsController,
   ResultsController,
 } from './modules/assessment/assessment.controllers.js';
 import { AssessmentAccess } from './modules/assessment/assessment.helpers.js';
@@ -81,6 +82,7 @@ import { VouchersService } from './modules/finance/vouchers.service.js';
 import { ExamsService } from './modules/assessment/exams.service.js';
 import { MarksService } from './modules/assessment/marks.service.js';
 import { ResultsService } from './modules/assessment/results.service.js';
+import { TermResultsService } from './modules/assessment/term-results.service.js';
 import { AccessGuard } from './modules/access/access.guard.js';
 import { AccessService } from './modules/access/access.service.js';
 import { RecordScopeService } from './modules/access/record-scope.js';
@@ -156,6 +158,7 @@ class CoreModule {}
     MarksController,
     ResultsController,
     ReportCardsController,
+    TermResultsController,
     AssignmentsController,
     QuestionBankController,
     QuizzesController,
@@ -207,6 +210,7 @@ class CoreModule {}
     ExamsService,
     MarksService,
     ResultsService,
+    TermResultsService,
     AssignmentsService,
     QuestionBankService,
     QuizAttemptsService,

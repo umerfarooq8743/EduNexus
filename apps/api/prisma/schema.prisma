@@ -146,6 +146,9 @@ model Organization {
   marks                 Mark[]
   examPublications      ExamPublication[]
   examResults           ExamResult[]
+  termResults           TermResult[]
+  termPublications      TermResultPublication[]
+  termResultRows        TermResultRow[]
   assignments           Assignment[]
   assignmentSubmissions AssignmentSubmission[]
   questionBankItems     QuestionBankItem[]
@@ -237,6 +240,9 @@ model Campus {
   markSheets            MarkSheet[]
   examPublications      ExamPublication[]
   examResults           ExamResult[]
+  termResults           TermResult[]
+  termPublications      TermResultPublication[]
+  termResultRows        TermResultRow[]
   assignments           Assignment[]
   questionBankItems     QuestionBankItem[]
   quizzes               Quiz[]
@@ -321,6 +327,9 @@ model User {
   cancelledVouchers     FeeVoucher[]           @relation("VoucherCanceller")
   receivedPayments      FeePayment[]           @relation("PaymentReceiver")
   createdJournals       JournalEntry[]         @relation("JournalCreator")
+  createdTermResults    TermResult[]           @relation("TermResultCreator")
+  publishedTermResults  TermResultPublication[] @relation("TermResultPublisher")
+  withdrawnTermResults  TermResultPublication[] @relation("TermResultWithdrawer")
   requestedExpenses      Expense[]              @relation("ExpenseRequester")
   decidedExpenses       Expense[]              @relation("ExpenseDecider")
   paidExpenses          Expense[]              @relation("ExpensePayer")
@@ -535,6 +544,7 @@ model AcademicYear {
   teachingAssignments   TeachingAssignment[]
   admissionApplications AdmissionApplication[]
   exams                 Exam[]
+  termResults           TermResult[]
   assignments           Assignment[]
   quizzes               Quiz[]
   feeStructures         FeeStructure[]
@@ -562,6 +572,7 @@ model AcademicSession {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
   exams        Exam[]
+  termResults  TermResult[]
 
   @@unique([academicYearId, code])
   @@index([organizationId])
@@ -591,6 +602,7 @@ model SchoolClass {
   examPapers            ExamPaper[]
   questionBankItems     QuestionBankItem[]
   examResults           ExamResult[]
+  termResultRows        TermResultRow[]
   feeStructures         FeeStructure[]
   feeVouchers           FeeVoucher[]
 
@@ -623,6 +635,7 @@ model Section {
   attendance          StudentAttendance[]
   markSheets          MarkSheet[]
   examResults         ExamResult[]
+  termResultRows        TermResultRow[]
   assignments         Assignment[]
   quizzes             Quiz[]
   feeVouchers         FeeVoucher[]
@@ -806,6 +819,7 @@ model GradingScale {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   bands        GradeBand[]
   exams        Exam[]
+  termResults  TermResult[]
 
   @@unique([organizationId, name])
   @@map("grading_scales")
@@ -1008,6 +1022,7 @@ model Student {
   application           AdmissionApplication?
   marks                 Mark[]
   examResults           ExamResult[]
+  termResultRows        TermResultRow[]
   assignmentSubmissions AssignmentSubmission[]
   quizAttempts          QuizAttempt[]
   concessions           StudentConcession[]
@@ -1363,6 +1378,7 @@ model Exam {
   papers          ExamPaper[]
   publications    ExamPublication[]
   results         ExamResult[]
+  termResults     TermResultExam[]
 
   @@unique([campusId, academicYearId, name])
   @@index([organizationId, campusId, status])
@@ -1505,6 +1521,108 @@ model ExamResult {
   @@index([studentId])
   @@index([examId, sectionId])
   @@map("exam_results")
+}
+
+enum TermResultStatus {
+  DRAFT
+  PUBLISHED
+}
+
+/// A term or annual result: several exams combined by weight (weights add up to 100).
+model TermResult {
+  id                String           @id @default(uuid(7)) @db.Uuid
+  organizationId    String           @map("organization_id") @db.Uuid
+  campusId          String           @map("campus_id") @db.Uuid
+  academicYearId    String           @map("academic_year_id") @db.Uuid
+  academicSessionId String?          @map("academic_session_id") @db.Uuid
+  gradingScaleId    String           @map("grading_scale_id") @db.Uuid
+  name              String           @db.VarChar(120)
+  status            TermResultStatus @default(DRAFT)
+  createdById       String           @map("created_by_id") @db.Uuid
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization    Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus          Campus                  @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  academicYear    AcademicYear            @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  academicSession AcademicSession?        @relation(fields: [academicSessionId], references: [id], onDelete: Restrict)
+  gradingScale    GradingScale            @relation(fields: [gradingScaleId], references: [id], onDelete: Restrict)
+  createdBy       User                    @relation("TermResultCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  exams           TermResultExam[]
+  publications    TermResultPublication[]
+
+  @@unique([campusId, academicYearId, name])
+  @@index([organizationId, campusId, status])
+  @@map("term_results")
+}
+
+model TermResultExam {
+  termResultId String  @map("term_result_id") @db.Uuid
+  examId       String  @map("exam_id") @db.Uuid
+  weight       Decimal @db.Decimal(5, 2)
+
+  termResult TermResult @relation(fields: [termResultId], references: [id], onDelete: Cascade)
+  exam       Exam       @relation(fields: [examId], references: [id], onDelete: Restrict)
+
+  @@id([termResultId, examId])
+  @@index([examId])
+  @@map("term_result_exams")
+}
+
+/// One row per publication. Withdrawing keeps the row (and its results) for history.
+model TermResultPublication {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  campusId       String    @map("campus_id") @db.Uuid
+  termResultId   String    @map("term_result_id") @db.Uuid
+  publishedById  String    @map("published_by_id") @db.Uuid
+  publishedAt    DateTime  @default(now()) @map("published_at") @db.Timestamptz(3)
+  withdrawnById  String?   @map("withdrawn_by_id") @db.Uuid
+  withdrawnAt    DateTime? @map("withdrawn_at") @db.Timestamptz(3)
+  withdrawReason String?   @map("withdraw_reason") @db.VarChar(500)
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus          @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  termResult   TermResult      @relation(fields: [termResultId], references: [id], onDelete: Restrict)
+  publishedBy  User            @relation("TermResultPublisher", fields: [publishedById], references: [id], onDelete: Restrict)
+  withdrawnBy  User?           @relation("TermResultWithdrawer", fields: [withdrawnById], references: [id], onDelete: Restrict)
+  rows         TermResultRow[]
+
+  @@index([termResultId])
+  @@map("term_result_publications")
+}
+
+/// Immutable snapshot of one student's combined result.
+model TermResultRow {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  campusId       String   @map("campus_id") @db.Uuid
+  publicationId  String   @map("publication_id") @db.Uuid
+  studentId      String   @map("student_id") @db.Uuid
+  classId        String   @map("class_id") @db.Uuid
+  sectionId      String   @map("section_id") @db.Uuid
+  percentage     Decimal  @db.Decimal(5, 2)
+  grade          String?  @db.VarChar(10)
+  gradePoint     Decimal? @map("grade_point") @db.Decimal(4, 2)
+  isPass         Boolean  @map("is_pass")
+  /// False when the student has no result in one of the exams; such students aren't ranked.
+  isComplete     Boolean  @map("is_complete")
+  sectionRank    Int?     @map("section_rank")
+  classRank      Int?     @map("class_rank")
+  exams          Json
+  subjects       Json
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus                @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  publication  TermResultPublication @relation(fields: [publicationId], references: [id], onDelete: Restrict)
+  student      Student               @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  schoolClass  SchoolClass           @relation(fields: [classId], references: [id], onDelete: Restrict)
+  section      Section               @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+
+  @@unique([publicationId, studentId])
+  @@index([studentId])
+  @@map("term_result_rows")
 }
 
 model Assignment {

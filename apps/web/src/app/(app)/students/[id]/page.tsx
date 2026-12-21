@@ -94,7 +94,7 @@ import type { StudentAttendanceReport, StudentProfile, TimelineEntry } from '@/f
 import { EXAM_TYPE_LABELS } from '@school/shared';
 import { FileSpreadsheet } from 'lucide-react';
 import { formatMarks, ordinal, PassBadge, Percent } from '@/features/assessment/shared';
-import type { StudentResultRow } from '@/features/assessment/types';
+import type { StudentResultRow, StudentTermResult } from '@/features/assessment/types';
 
 const CLOSED = ['WITHDRAWN', 'GRADUATED', 'TRANSFERRED_OUT'];
 
@@ -278,11 +278,40 @@ function ResultsTab({ studentId, canPrint }: { studentId: string; canPrint: bool
     queryKey: ['student', studentId, 'results'],
     queryFn: () => api.get<StudentResultRow[]>(`/results/students/${studentId}`),
   });
-  if (query.isLoading) return <Skeleton className="h-48" />;
-  if (query.error) return <Alert variant="destructive">{query.error.message}</Alert>;
+  const terms = useQuery({
+    queryKey: ['student', studentId, 'term-results'],
+    queryFn: () => api.get<StudentTermResult[]>(`/term-results/students/${studentId}`),
+  });
+  if (query.isLoading || terms.isLoading) return <Skeleton className="h-48" />;
+  const error = query.error ?? terms.error;
+  if (error) return <Alert variant="destructive">{error.message}</Alert>;
   const rows = query.data ?? [];
   if (rows.length === 0) return <EmptyState icon={FileSpreadsheet} title="No published results" description="Results appear here once an exam's results are published." />;
   return (
+    <div className="space-y-4">
+    {(terms.data ?? []).map((r) => (
+      <Card key={r.termResult.id}>
+        <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+          <div>
+            <p className="font-medium">{r.termResult.name}</p>
+            <p className="text-xs text-muted-foreground">
+              {r.termResult.academicYear.name} · {r.exams.map((e) => `${e.name} ${e.weight}%`).join(' + ')}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <Percent value={r.percentage} className="text-lg font-semibold" />
+            <span>{r.grade ?? '—'}</span>
+            <PassBadge isPass={r.isPass} />
+            {r.sectionRank && <span className="text-sm text-muted-foreground">{ordinal(r.sectionRank)} in section</span>}
+            {canPrint && (
+              <Button size="sm" variant="ghost" asChild>
+                <Link href={`/term-results/${r.termResult.id}/report-cards?studentId=${studentId}`}>Report card</Link>
+              </Button>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+    ))}
     <Card>
       <CardContent className="p-0">
         <Table>
@@ -334,6 +363,7 @@ function ResultsTab({ studentId, canPrint }: { studentId: string; canPrint: bool
         </Table>
       </CardContent>
     </Card>
+    </div>
   );
 }
 
