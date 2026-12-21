@@ -156,6 +156,8 @@ model Organization {
   concessions           StudentConcession[]
   feeVouchers           FeeVoucher[]
   feePayments           FeePayment[]
+  expenses              Expense[]
+  feeRefunds            FeeRefund[]
   ledgerAccounts        LedgerAccount[]
   journalEntries        JournalEntry[]
   employees             Employee[]
@@ -242,6 +244,8 @@ model Campus {
   concessions           StudentConcession[]
   feeVouchers           FeeVoucher[]
   feePayments           FeePayment[]
+  expenses              Expense[]
+  feeRefunds            FeeRefund[]
   journalEntries        JournalEntry[]
   employees             Employee[]
   staffAttendance       StaffAttendance[]
@@ -317,6 +321,14 @@ model User {
   cancelledVouchers     FeeVoucher[]           @relation("VoucherCanceller")
   receivedPayments      FeePayment[]           @relation("PaymentReceiver")
   createdJournals       JournalEntry[]         @relation("JournalCreator")
+  requestedExpenses      Expense[]              @relation("ExpenseRequester")
+  decidedExpenses       Expense[]              @relation("ExpenseDecider")
+  paidExpenses          Expense[]              @relation("ExpensePayer")
+  reversedExpenses      Expense[]              @relation("ExpenseReverser")
+  requestedRefunds       FeeRefund[]            @relation("RefundRequester")
+  decidedRefunds        FeeRefund[]            @relation("RefundDecider")
+  paidRefunds           FeeRefund[]            @relation("RefundPayer")
+  reversedRefunds       FeeRefund[]            @relation("RefundReverser")
   employeeProfile       Employee?              @relation("EmployeeUser")
   staffAttendanceMarked StaffAttendance[]      @relation("StaffAttendanceMarker")
   leaveRequested        LeaveRequest[]         @relation("LeaveRequester")
@@ -1001,6 +1013,7 @@ model Student {
   concessions           StudentConcession[]
   feeVouchers           FeeVoucher[]
   feePayments           FeePayment[]
+  feeRefunds            FeeRefund[]
 
   @@unique([organizationId, admissionNumber])
   @@index([organizationId, campusId, status])
@@ -1737,6 +1750,12 @@ enum JournalSource {
   PAYROLL
   PAYROLL_PAYMENT
   PAYROLL_REVERSAL
+  EXPENSE
+  EXPENSE_PAYMENT
+  EXPENSE_REVERSAL
+  FEE_REFUND
+  FEE_REFUND_PAYMENT
+  FEE_REFUND_REVERSAL
 }
 
 model FeeHead {
@@ -1870,6 +1889,7 @@ model FeeVoucher {
   createdBy    User             @relation("VoucherCreator", fields: [createdById], references: [id], onDelete: Restrict)
   lines        FeeVoucherLine[]
   payments     FeePayment[]
+  refunds      FeeRefund[]
 
   @@unique([organizationId, number])
   @@index([organizationId, campusId, period])
@@ -1941,6 +1961,7 @@ model LedgerAccount {
 
   organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   lines        JournalLine[]
+  expenses     Expense[]
 
   @@unique([organizationId, code])
   @@unique([organizationId, systemKey])
@@ -1988,6 +2009,98 @@ model JournalLine {
   @@unique([entryId, position])
   @@index([accountId])
   @@map("journal_lines")
+}
+
+/// Lifecycle shared by expenses and fee refunds: requested, decided by someone else, paid, reversed.
+enum PayoutStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+  PAID
+  REVERSED
+}
+
+model Expense {
+  id               String         @id @default(uuid(7)) @db.Uuid
+  organizationId   String         @map("organization_id") @db.Uuid
+  campusId         String         @map("campus_id") @db.Uuid
+  number           String         @db.VarChar(30)
+  accountId        String         @map("account_id") @db.Uuid
+  payee            String         @db.VarChar(120)
+  description      String         @db.VarChar(300)
+  billReference    String?        @map("bill_reference") @db.VarChar(80)
+  expenseDate      DateTime       @map("expense_date") @db.Date
+  amount           Decimal        @db.Decimal(12, 2)
+  status           PayoutStatus   @default(PENDING)
+  requestedById    String         @map("requested_by_id") @db.Uuid
+  decidedById      String?        @map("decided_by_id") @db.Uuid
+  decidedAt        DateTime?      @map("decided_at") @db.Timestamptz(3)
+  decisionNote     String?        @map("decision_note") @db.VarChar(500)
+  paidOn           DateTime?      @map("paid_on") @db.Date
+  paymentMethod    PaymentMethod? @map("payment_method")
+  paymentReference String?        @map("payment_reference") @db.VarChar(80)
+  paidById         String?        @map("paid_by_id") @db.Uuid
+  reversedAt       DateTime?      @map("reversed_at") @db.Timestamptz(3)
+  reversedById     String?        @map("reversed_by_id") @db.Uuid
+  reversalReason   String?        @map("reversal_reason") @db.VarChar(500)
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus        @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  requestedBy  User          @relation("ExpenseRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  decidedBy    User?         @relation("ExpenseDecider", fields: [decidedById], references: [id], onDelete: Restrict)
+  paidBy       User?         @relation("ExpensePayer", fields: [paidById], references: [id], onDelete: Restrict)
+  reversedBy   User?         @relation("ExpenseReverser", fields: [reversedById], references: [id], onDelete: Restrict)
+  account      LedgerAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, number])
+  @@index([organizationId, campusId, status])
+  @@index([accountId])
+  @@map("expenses")
+}
+
+model FeeRefund {
+  id               String         @id @default(uuid(7)) @db.Uuid
+  organizationId   String         @map("organization_id") @db.Uuid
+  campusId         String         @map("campus_id") @db.Uuid
+  number           String         @db.VarChar(30)
+  voucherId        String         @map("voucher_id") @db.Uuid
+  studentId        String         @map("student_id") @db.Uuid
+  reason           String         @db.VarChar(500)
+  amount           Decimal        @db.Decimal(12, 2)
+  /// Accounting date of the approval (the refund becomes payable).
+  approvedOn       DateTime?      @map("approved_on") @db.Date
+  status           PayoutStatus   @default(PENDING)
+  requestedById    String         @map("requested_by_id") @db.Uuid
+  decidedById      String?        @map("decided_by_id") @db.Uuid
+  decidedAt        DateTime?      @map("decided_at") @db.Timestamptz(3)
+  decisionNote     String?        @map("decision_note") @db.VarChar(500)
+  paidOn           DateTime?      @map("paid_on") @db.Date
+  paymentMethod    PaymentMethod? @map("payment_method")
+  paymentReference String?        @map("payment_reference") @db.VarChar(80)
+  paidById         String?        @map("paid_by_id") @db.Uuid
+  reversedAt       DateTime?      @map("reversed_at") @db.Timestamptz(3)
+  reversedById     String?        @map("reversed_by_id") @db.Uuid
+  reversalReason   String?        @map("reversal_reason") @db.VarChar(500)
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus        @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  requestedBy  User          @relation("RefundRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  decidedBy    User?         @relation("RefundDecider", fields: [decidedById], references: [id], onDelete: Restrict)
+  paidBy       User?         @relation("RefundPayer", fields: [paidById], references: [id], onDelete: Restrict)
+  reversedBy   User?         @relation("RefundReverser", fields: [reversedById], references: [id], onDelete: Restrict)
+  voucher      FeeVoucher    @relation(fields: [voucherId], references: [id], onDelete: Restrict)
+  student      Student       @relation(fields: [studentId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, number])
+  @@index([organizationId, campusId, status])
+  @@index([voucherId])
+  @@index([studentId])
+  @@map("fee_refunds")
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

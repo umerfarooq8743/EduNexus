@@ -41,6 +41,8 @@ import {
   Plane,
   HandCoins,
   CircleUserRound,
+  Receipt,
+  Undo2,
 } from 'lucide-react';
 import type { PermissionKey } from '@school/shared';
 
@@ -164,8 +166,10 @@ export const NAV_SECTIONS: NavSection[] = [
       { title: 'Receipts', href: '/fees/payments', icon: ReceiptText, permission: 'fee_collection:view', keywords: ['payments', 'cash', 'reversal', 'collection report'] },
       { title: 'Defaulters', href: '/fees/defaulters', icon: AlertTriangle, permission: 'fees:view', keywords: ['overdue', 'dues', 'arrears'] },
       { title: 'Concessions', href: '/fees/concessions', icon: BadgePercent, permission: 'fee_concessions:view', keywords: ['discount', 'scholarship', 'waiver'] },
+      { title: 'Refunds', href: '/fees/refunds', icon: Undo2, permission: 'fee_refunds:view', keywords: ['return fee', 'pay back', 'withdrawal'] },
       { title: 'Fee setup', href: '/fees/setup', icon: Calculator, permission: 'fees:view', keywords: ['fee heads', 'fee structure', 'late fee'] },
-      { title: 'Accounting', href: '/finance', icon: Landmark, permission: 'finance:view', keywords: ['ledger', 'journal', 'trial balance', 'chart of accounts'] },
+      { title: 'Expenses', href: '/finance/expenses', icon: Receipt, permission: 'expenses:view', keywords: ['bills', 'spending', 'petty cash', 'supplier', 'pay bill'] },
+      { title: 'Accounting', href: '/finance', icon: Landmark, permission: 'finance:view', keywords: ['ledger', 'journal', 'trial balance', 'chart of accounts', 'profit and loss', 'income statement', 'balance sheet'] },
     ],
   },
   {

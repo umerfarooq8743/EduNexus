@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  balanceSheet,
   compactLines,
   computeVoucherLines,
+  incomeStatement,
   journalProblem,
   lateFeeDue,
   normalBalance,
@@ -9,6 +11,7 @@ import {
   toCents,
   voucherBalance,
   voucherStatusFor,
+  type AccountTotals,
   type StructureItemInput,
 } from './finance.js';
 
@@ -113,5 +116,29 @@ describe('journals', () => {
   it('reports balances in the normal direction', () => {
     expect(normalBalance('ASSET', 500, 200)).toBe(300);
     expect(normalBalance('INCOME', 50, 300)).toBe(250);
+  });
+});
+
+describe('financial statements', () => {
+  const row = (code: string, type: AccountTotals['account']['type'], debit: number, credit: number): AccountTotals => ({ account: { id: code, code, name: code, type }, debit, credit });
+  const rows = [
+    row('1000', 'ASSET', 900.1, 300.05),
+    row('2000', 'LIABILITY', 0, 100),
+    row('3000', 'EQUITY', 0, 200),
+    row('4000', 'INCOME', 0, 500.1),
+    row('5000', 'EXPENSE', 200.05, 0),
+    row('5900', 'EXPENSE', 10, 10),
+  ];
+
+  it('profit and loss: income minus expenses, without zero accounts', () => {
+    const p = incomeStatement(rows);
+    expect(p).toMatchObject({ income: { total: 500.1 }, expenses: { total: 200.05 }, net: 300.05 });
+    expect(p.expenses.lines.map((l) => l.account.code)).toEqual(['5000']);
+    expect(incomeStatement([row('5000', 'EXPENSE', 50, 0)]).net).toBe(-50);
+  });
+
+  it('balance sheet: assets equal liabilities, equity and the accumulated surplus', () => {
+    expect(balanceSheet(rows)).toMatchObject({ assets: { total: 600.05 }, liabilities: { total: 100 }, equity: { total: 200 }, accumulatedSurplus: 300.05, totalLiabilitiesAndEquity: 600.05, balanced: true });
+    expect(balanceSheet([row('1000', 'ASSET', 5, 0)]).balanced).toBe(false);
   });
 });

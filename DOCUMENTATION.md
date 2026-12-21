@@ -317,9 +317,22 @@ so totals never drift. Posted money records are never edited or deleted: mistake
 - **Accounting:** double-entry journals are posted automatically — voucher batch (Dr Fees receivable and
   Fee concessions, Cr Fee income), late fee (Dr Receivable, Cr Late fee income), payment (Dr Cash or Bank,
   Cr Receivable), and their reversals. System accounts are created on first use (1000 Cash, 1010 Bank,
-  1100 Fees receivable, 4000 Fee income, 4090 Late fee income, 5100 Fee concessions). Finance staff can add
+  1100 Fees receivable, 4000 Fee income, 4090 Late fee income, 5100 Fee concessions, and more for payroll, expenses
+  and refunds). If the organization already uses a code, the next free one is taken. Finance staff can add
   accounts and post balanced manual journals (`finance:create`); a manual journal is corrected by a reversing
   journal (`finance:approve`). The database refuses an unbalanced journal at commit (deferred constraint trigger).
+- **Expenses:** a bill or purchase against an expense account (`expenses:create`), numbered `EXP-YYYY-0001`. Someone
+  other than the requester approves or rejects it (`expenses:approve` / `expenses:reject`). Approval posts the cost on the
+  bill date (Dr expense account, Cr 2000 Accounts payable); paying it (`finance:create`) posts Dr Accounts payable,
+  Cr Cash or Bank. The requester can withdraw a pending request. An approved or paid expense is corrected by a
+  reversal with a reason (`finance:approve`). Salary, concession and refund accounts can't be chosen.
+- **Refunds:** requested from a voucher with money paid on it (`fee_refunds:create`), numbered `RFD-YYYY-0001`, with
+  the same approval, payment and reversal steps. Requested, approved and paid refunds can never exceed what was paid
+  on the voucher (the voucher row is locked while checking), and a payment can't be reversed while its money is being
+  refunded. Approval posts Dr 5110 Fee refunds, Cr 2010 Fee refunds payable. The voucher stays paid, so the family
+  doesn't owe the amount again. A wrong receipt is reversed, not refunded.
+- **Statements:** profit and loss for any period, and a balance sheet as of any date, from posted journals. Books
+  aren't closed at year end, so the balance sheet shows all income minus expenses as one accumulated surplus.
 - **Reports:** overview (collected today and this month, outstanding, overdue, collection rate, 30-day chart, by
   method), defaulters (overdue balance per student, oldest due date), collections (by day, method and cashier,
   with reversals), student fee ledger (also a **Fees** tab on the student profile), trial balance and account
@@ -835,6 +848,10 @@ erDiagram
 | Other CHECKs | Due day 1–28; non-negative late fee; positive item amounts; percentage concessions ≤ 100; decided concessions carry the decider; each journal line is either a debit or a credit |
 | Unique keys | One structure per class × academic year; one reversal per payment and per journal; voucher, receipt and journal numbers unique per organization |
 
+**Expenses and refunds** (migration `expenses_refunds`): tables `expenses` and `fee_refunds` with one shared status, `PayoutStatus`.
+CHECKs require a positive amount, a decider other than the requester, and complete payment and reversal details for each status.
+Trigger `payout_guard` allows only forward status changes, keeps the requested details, decision and payment fixed, and refuses deletion.
+
 ### Phase E HR & payroll tables (migrations `phase_e_hr_payroll`, `phase_e_payroll_journals`)
 
 ```mermaid
@@ -1126,6 +1143,20 @@ Dates are calendar dates (`YYYY-MM-DD`). "Today" uses the organization's time zo
 | POST | `/finance/journals` | `finance:create` C | Balanced manual journal |
 | POST | `/finance/journals/:id/reverse` | `finance:approve` C | Manual journals only, once |
 | GET | `/finance/trial-balance` | `finance:view` C | As of a date; debit and credit totals must match |
+| GET | `/finance/income-statement` | `finance:view` C | Profit and loss for `from`–`to` |
+| GET | `/finance/balance-sheet` | `finance:view` C | As of a date |
+
+### Expenses and refunds — `/expenses`, `/fee-refunds`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/expenses/options` | `expenses:create` | Expense accounts that can be chosen |
+| GET / POST | `/expenses` | `expenses:view` / `expenses:create` C | List with allowed actions; request an expense |
+| GET | `/fee-refunds` | `fee_refunds:view` C | List with allowed actions |
+| POST | `/fee-vouchers/:id/refunds` | `fee_refunds:create` C | At most what was paid minus active refunds |
+| POST | `/{expenses,fee-refunds}/:id/decision` | `…:approve` or `…:reject` C | Never by the requester; a rejection needs a reason |
+| POST | `/{expenses,fee-refunds}/:id/withdraw` | `…:create` C | Requester only, while pending |
+| POST | `/{expenses,fee-refunds}/:id/pay` | `finance:create` C | Once, after approval |
+| POST | `/{expenses,fee-refunds}/:id/reverse` | `finance:approve` C | Approved or paid; needs a reason |
 
 ### Employees — `/employees`
 | Method | Path | Permission | Notes |

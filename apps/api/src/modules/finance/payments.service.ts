@@ -11,6 +11,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { NotificationEvents } from '../notifications/notification-events.js';
 import { STUDENT_BRIEF, financeCampuses, orgToday, yearOf } from './finance.helpers.js';
 import { LedgerService } from './ledger.service.js';
+import { activeRefunds } from './refunds.service.js';
 
 const PAYMENT_SELECT = {
   id: true,
@@ -167,6 +168,10 @@ export class PaymentsService {
       return await this.prisma.$transaction(async (tx) => {
         const updated = await tx.feeVoucher.updateMany({ where: { id: v.id, paidAmount: v.paidAmount }, data: { paidAmount: paid, status } });
         if (!updated.count) throw new ConflictException('The voucher changed just now. Reload and try again.');
+        // The update above holds the voucher's row lock, so no refund can be requested in between.
+        if (toCents(await activeRefunds(tx, v.id)) > toCents(paid)) {
+          throw new ConflictException('Part of this payment is being refunded or has been refunded. Reject or reverse the refund first.');
+        }
         const receiptNumber = await nextSequenceNumber(tx, scope.organizationId, 'RCT', yearOf(today));
         const reversal = await tx.feePayment.create({
           data: {

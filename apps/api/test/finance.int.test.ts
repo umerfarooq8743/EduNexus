@@ -290,3 +290,118 @@ describe('accounting', () => {
     expect(by).toMatchObject({ GENERATE: 3, PAYMENT_RECEIVED: 2, REVERSE: 2, CANCEL: 1, APPROVE: 1, REJECT: 1 });
   });
 });
+
+describe('expenses, refunds and financial statements', () => {
+  const statements = async () => ({
+    pl: (await accountant.get(`/finance/income-statement?from=${addDays(today, -60)}&to=${addDays(today, 60)}`)).body,
+    bs: (await accountant.get(`/finance/balance-sheet?asOf=${addDays(today, 60)}`)).body,
+  });
+  const amount = (section: { lines: { account: { code: string }; amount: number }[] }, code: string) => section.lines.find((l) => l.account.code === code)?.amount ?? 0;
+  let accountId: string;
+  const expense = (over: object = {}) => ({ campusId: org.campuses.a, accountId, payee: 'City Electric', description: 'Electricity bill', billReference: 'B-77', expenseDate: addDays(today, -2), amount: 1200.5, ...over });
+
+  it('new system accounts take the next free code when an organization already uses theirs', async () => {
+    const other = await createOrganization(t.prisma);
+    await t.prisma.ledgerAccount.create({ data: { organizationId: other.organizationId, code: '2000', name: 'Our own account', type: 'LIABILITY' } });
+    const user = await loginAs(t.app, (await createUser(t.prisma, other, [{ role: 'finance_manager', campusId: null }])).email);
+    const res = await user.get('/finance/accounts');
+    expect(res.status).toBe(200);
+    expect(res.body.items.find((a: { systemKey: string }) => a.systemKey === 'ACCOUNTS_PAYABLE').code).toBe('2001');
+  });
+
+  it('an expense is requested, approved by someone else, then paid', async () => {
+    const before = await statements();
+    const options = await accountant.get('/expenses/options');
+    expect(options.body.accounts.map((a: { code: string }) => a.code)).toEqual(['5900']); // not salaries, concessions or refunds
+    accountId = options.body.accounts[0].id;
+    const salaries = await t.prisma.ledgerAccount.findFirstOrThrow({ where: { organizationId: org.organizationId, systemKey: 'SALARY_EXPENSE' } });
+    expect((await accountant.post('/expenses', expense({ accountId: salaries.id }))).status).toBe(400);
+    expect((await accountant.post('/expenses', expense({ expenseDate: addDays(today, 2) }))).status).toBe(400);
+    expect((await accountantB.post('/expenses', expense())).status).toBe(404);
+    expect((await teacher.get('/expenses')).status).toBe(403);
+
+    const e = await accountant.post('/expenses', expense());
+    expect(e.status).toBe(201);
+    expect(e.body).toMatchObject({ status: 'PENDING', amount: 1200.5 });
+    expect((await accountant.post(`/expenses/${e.body.id}/decision`, { decision: 'APPROVED' })).status).toBe(403);
+    expect((await accountant.post(`/expenses/${e.body.id}/pay`, { method: 'CASH', paidOn: today })).status).toBe(409);
+    expect((await accountantB.get('/expenses')).body.items).toHaveLength(0);
+
+    expect((await manager.post(`/expenses/${e.body.id}/decision`, { decision: 'APPROVED' })).body.status).toBe('APPROVED');
+    expect((await manager2.post(`/expenses/${e.body.id}/decision`, { decision: 'APPROVED' })).status).toBe(409);
+    const accrued = await statements();
+    expect(accrued.pl.net).toBeCloseTo(before.pl.net - 1200.5, 2);
+    expect(amount(accrued.bs.liabilities, '2000')).toBe(1200.5);
+
+    expect((await accountant.post(`/expenses/${e.body.id}/pay`, { method: 'CASH', paidOn: addDays(today, -5) })).status).toBe(400);
+    expect((await accountant.post(`/expenses/${e.body.id}/pay`, { method: 'CHEQUE', paidOn: today })).status).toBe(400);
+    const both = await Promise.all([1, 2].map(() => accountant.post(`/expenses/${e.body.id}/pay`, { method: 'CASH', paidOn: today })));
+    expect(both.map((x) => x.status).sort()).toEqual([201, 409]);
+    const paid = await statements();
+    expect(paid.pl.net).toBe(accrued.pl.net);
+    expect(amount(paid.bs.liabilities, '2000')).toBe(0);
+    expect(amount(paid.bs.assets, '1000')).toBeCloseTo(amount(before.bs.assets, '1000') - 1200.5, 2);
+    expect(paid.bs.balanced).toBe(true);
+
+    // What was requested is fixed, and rows are never deleted.
+    await expect(t.prisma.expense.update({ where: { id: e.body.id }, data: { amount: 1 } })).rejects.toThrow(/fixed once submitted/);
+    await expect(t.prisma.expense.delete({ where: { id: e.body.id } })).rejects.toThrow(/cannot be deleted/);
+
+    expect((await accountant.post(`/expenses/${e.body.id}/reverse`, { reason: 'Paid the wrong bill' })).status).toBe(403);
+    expect((await manager.post(`/expenses/${e.body.id}/reverse`, { reason: 'Paid the wrong bill' })).body.status).toBe('REVERSED');
+    const after = await statements();
+    expect(after.pl.net).toBe(before.pl.net);
+    expect(after.bs).toEqual(before.bs);
+  });
+
+  it('nobody approves their own expense; requests can be withdrawn or rejected; unpaid ones reversed', async () => {
+    const own = await manager.post('/expenses', expense());
+    expect((await manager.post(`/expenses/${own.body.id}/decision`, { decision: 'APPROVED' })).status).toBe(403);
+    expect((await manager2.post(`/expenses/${own.body.id}/withdraw`, {})).status).toBe(403);
+    expect((await manager.post(`/expenses/${own.body.id}/withdraw`, {})).body.status).toBe('CANCELLED');
+    const other = await accountant.post('/expenses', expense());
+    expect((await manager.post(`/expenses/${other.body.id}/decision`, { decision: 'REJECTED' })).status).toBe(400);
+    expect((await manager.post(`/expenses/${other.body.id}/decision`, { decision: 'REJECTED', note: 'Duplicate bill' })).body.status).toBe('REJECTED');
+    const third = await accountant.post('/expenses', expense());
+    await manager.post(`/expenses/${third.body.id}/decision`, { decision: 'APPROVED' });
+    expect((await manager.post(`/expenses/${third.body.id}/reverse`, { reason: 'Bill was cancelled' })).body).toMatchObject({ status: 'REVERSED', paidOn: null });
+    expect(amount((await statements()).bs.liabilities, '2000')).toBe(0);
+  });
+
+  it('refunds never exceed what was paid, and block reversing that payment', async () => {
+    const before = await statements();
+    const paidVoucher = await t.prisma.feeVoucher.findFirstOrThrow({ where: { organizationId: org.organizationId, paidAmount: { gt: 0 } }, include: { payments: { where: { reversalOfId: null, reversal: null } } } });
+    const paid = paidVoucher.paidAmount.toNumber();
+    const url = `/fee-vouchers/${paidVoucher.id}/refunds`;
+    const reason = 'Student left the school';
+    expect((await accountant.get(`/fee-vouchers/${paidVoucher.id}`)).body).toMatchObject({ refundable: paid, canRefund: true, refunds: [] });
+    expect((await accountantB.post(url, { amount: 10, reason })).status).toBe(404);
+    expect((await accountant.post(url, { amount: paid + 0.01, reason })).status).toBe(400);
+    // Two requests for the whole amount at once: only one fits.
+    const both = await Promise.all([1, 2].map(() => accountant.post(url, { amount: paid, reason })));
+    expect(both.map((x) => x.status).sort()).toEqual([201, 409]);
+    const refund = both.find((x) => x.status === 201)!.body;
+    const reversePayment = () => manager.post(`/fee-payments/${paidVoucher.payments[0]!.id}/reverse`, { reason: 'Entered by mistake' });
+    expect((await reversePayment()).status).toBe(409);
+
+    expect((await accountant.post(`/fee-refunds/${refund.id}/decision`, { decision: 'APPROVED' })).status).toBe(403);
+    expect((await manager.post(`/fee-refunds/${refund.id}/decision`, { decision: 'APPROVED' })).body).toMatchObject({ status: 'APPROVED', approvedOn: today });
+    expect((await accountant.post(`/fee-refunds/${refund.id}/pay`, { method: 'CASH', paidOn: today })).body.status).toBe('PAID');
+    const after = await statements();
+    expect(amount(after.pl.expenses, '5110')).toBe(paid);
+    expect(amount(after.bs.assets, '1000')).toBe(amount(before.bs.assets, '1000') - paid);
+    expect(amount(after.bs.assets, '1100')).toBe(amount(before.bs.assets, '1100')); // the family doesn't owe it again
+    expect(after.bs.balanced).toBe(true);
+    expect((await accountant.get(`/fee-vouchers/${paidVoucher.id}`)).body).toMatchObject({ refundable: 0, canRefund: false, paidAmount: paid });
+
+    expect((await manager.post(`/fee-refunds/${refund.id}/reverse`, { reason: 'Family returned the money' })).body.status).toBe('REVERSED');
+    expect((await statements()).bs).toEqual(before.bs);
+    expect((await reversePayment()).status).toBe(201);
+  });
+
+  it('statements are limited to people who can see the books', async () => {
+    expect((await teacher.get(`/finance/balance-sheet?asOf=${today}`)).status).toBe(403);
+    expect((await accountantB.get(`/finance/balance-sheet?asOf=${today}`)).body).toMatchObject({ assets: { total: 0 }, balanced: true });
+    expect((await accountant.get(`/finance/income-statement?from=${today}&to=${addDays(today, -1)}`)).status).toBe(400);
+  });
+});

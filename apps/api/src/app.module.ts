@@ -25,6 +25,7 @@ import { QuizzesService } from './modules/assessment/quizzes.service.js';
 import { QuestionBankController, QuizAttemptsController, QuizzesController } from './modules/assessment/quizzes.controllers.js';
 import { AccountingService } from './modules/finance/accounting.service.js';
 import { ConcessionsService } from './modules/finance/concessions.service.js';
+import { ExpensesService } from './modules/finance/expenses.service.js';
 import { FeeReportsService } from './modules/finance/fee-reports.service.js';
 import { FeeSetupService } from './modules/finance/fee-setup.service.js';
 import {
@@ -32,6 +33,8 @@ import {
   ConcessionsController,
   FeeHeadsController,
   FeePaymentsController,
+  FeeRefundsController,
+  ExpensesController,
   FeeReportsController,
   FeeStructuresController,
   FeeVouchersController,
@@ -73,6 +76,7 @@ import { TimetableService } from './modules/timetable/timetable.service.js';
 import { TimetableSolver } from './modules/timetable/timetable-solver.js';
 import { StaffAttendanceService } from './modules/hr/staff-attendance.service.js';
 import { PaymentsService } from './modules/finance/payments.service.js';
+import { RefundsService } from './modules/finance/refunds.service.js';
 import { VouchersService } from './modules/finance/vouchers.service.js';
 import { ExamsService } from './modules/assessment/exams.service.js';
 import { MarksService } from './modules/assessment/marks.service.js';
@@ -161,6 +165,8 @@ class CoreModule {}
     ConcessionsController,
     FeeVouchersController,
     FeePaymentsController,
+    FeeRefundsController,
+    ExpensesController,
     FeeReportsController,
     AccountingController,
     EmployeesController,
@@ -210,6 +216,8 @@ class CoreModule {}
     ConcessionsService,
     VouchersService,
     PaymentsService,
+    RefundsService,
+    ExpensesService,
     FeeReportsService,
     AccountingService,
     EmployeesService,

@@ -21,6 +21,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { NotificationEvents } from '../notifications/notification-events.js';
 import { STUDENT_BRIEF, assertCampus, financeCampuses, orgToday, yearOf } from './finance.helpers.js';
 import { LedgerService } from './ledger.service.js';
+import { activeRefunds } from './refunds.service.js';
 
 const MAX_BATCH = 3000;
 
@@ -318,9 +319,11 @@ export class VouchersService {
           },
           orderBy: { createdAt: 'asc' },
         },
+        refunds: { select: { id: true, number: true, amount: true, status: true, reason: true, createdAt: true }, orderBy: { createdAt: 'asc' } },
       },
     });
     if (!v) throw new NotFoundException('Voucher not found.');
+    const refundable = fromCents(toCents(v.paidAmount.toNumber()) - toCents(await activeRefunds(this.prisma, v.id)));
     const [today, org] = await Promise.all([
       orgToday(this.prisma, scope.organizationId),
       this.prisma.organization.findUnique({ where: { id: scope.organizationId }, select: { name: true, currency: true, logoUrl: true } }),
@@ -328,6 +331,10 @@ export class VouchersService {
     return present({
       ...withBalance(v, today),
       organization: org,
+      // Refunds have their own permission; their existence and amount are hidden without it.
+      refunds: access.hasAtCampus('fee_refunds:view', v.campusId) ? v.refunds : [],
+      refundable,
+      canRefund: refundable > 0 && access.hasAtCampus('fee_refunds:create', v.campusId),
       canReceive: v.status !== 'CANCELLED' && access.hasAtCampus('fee_collection:create', v.campusId),
       canReverse: access.hasAtCampus('finance:approve', v.campusId),
       canCancel: v.status !== 'CANCELLED' && v.paidAmount.toNumber() === 0 && access.hasAtCampus('fees:delete', v.campusId),

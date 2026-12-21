@@ -3,7 +3,7 @@
 import { use, useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Ban, Banknote, Printer, Undo2 } from 'lucide-react';
+import { ArrowLeft, Ban, Banknote, HandCoins, Printer, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS, periodLabel, type PaymentMethod } from '@school/shared';
 import { Button } from '@school/ui/button';
@@ -14,6 +14,7 @@ import { api, errorText } from '@/lib/api';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { PageHeader } from '@/components/page-header';
 import { Money, VoucherStatusBadge, studentName, todayLocal, useMoney } from '@/features/fees/shared';
+import { PayoutStatusBadge } from '@/features/finance/payouts';
 import type { VoucherDetail } from '@/features/fees/types';
 
 function ReceiveDialog({ voucher, open, onOpenChange, onDone }: { voucher: VoucherDetail; open: boolean; onOpenChange: (o: boolean) => void; onDone: () => Promise<void> }) {
@@ -96,6 +97,63 @@ function ReceiveDialog({ voucher, open, onOpenChange, onDone }: { voucher: Vouch
   );
 }
 
+function RefundDialog({ voucher, open, onOpenChange, onDone }: { voucher: VoucherDetail; open: boolean; onOpenChange: (o: boolean) => void; onDone: () => Promise<void> }) {
+  const money = useMoney();
+  const [v, setV] = useState({ amount: '', reason: '' });
+  const [key, setKey] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (open !== key) {
+    setKey(open);
+    if (open) setV({ amount: voucher.refundable.toFixed(2), reason: '' });
+  }
+  return (
+    <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Request a refund</DialogTitle>
+          <DialogDescription>
+            Up to {money(voucher.refundable)} can be refunded. Someone else approves it before the money is paid out. To correct a wrong receipt, reverse the payment instead.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-4">
+          <div className="grid gap-1.5">
+            <Label htmlFor="rf-amount">Amount</Label>
+            <Input id="rf-amount" inputMode="decimal" value={v.amount} onChange={(e) => setV({ ...v, amount: e.target.value })} />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="rf-reason">Reason</Label>
+            <Textarea id="rf-reason" rows={2} value={v.reason} onChange={(e) => setV({ ...v, reason: e.target.value })} placeholder="e.g. Student left the school" />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
+            Cancel
+          </Button>
+          <Button
+            loading={busy}
+            disabled={!Number(v.amount) || v.reason.trim().length < 5}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                const res = await api.post<{ number: string }>(`/fee-vouchers/${voucher.id}/refunds`, { amount: v.amount, reason: v.reason.trim() });
+                toast.success(`Refund ${res.number} requested`);
+                await onDone();
+                onOpenChange(false);
+              } catch (e) {
+                toast.error(errorText(e, 'Could not request the refund.'));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Request refund
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function ReasonDialog({
   open,
   onOpenChange,
@@ -163,6 +221,7 @@ export default function VoucherPage({ params }: { params: Promise<{ id: string }
   const money = useMoney();
   const query = useQuery({ queryKey: ['fees', 'voucher', id], queryFn: () => api.get<VoucherDetail>(`/fee-vouchers/${id}`) });
   const [paying, setPaying] = useState(false);
+  const [refunding, setRefunding] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [reversing, setReversing] = useState<VoucherDetail['payments'][number] | null>(null);
   const refresh = async () => {
@@ -191,6 +250,11 @@ export default function VoucherPage({ params }: { params: Promise<{ id: string }
             {v.canCancel && (
               <Button variant="outline" onClick={() => setCancelling(true)}>
                 <Ban /> Cancel voucher
+              </Button>
+            )}
+            {v.canRefund && (
+              <Button variant="outline" onClick={() => setRefunding(true)}>
+                <HandCoins /> Request refund
               </Button>
             )}
             {v.canReceive && v.balance > 0 && (
@@ -335,10 +399,28 @@ export default function VoucherPage({ params }: { params: Promise<{ id: string }
                 )}
               </div>
             ))}
+            {v.refunds.length > 0 && (
+              <div className="space-y-2 border-t pt-3">
+                <p className="text-sm font-medium">Refunds</p>
+                {v.refunds.map((r) => (
+                  <div key={r.id} className="flex items-start justify-between gap-2 text-sm">
+                    <div>
+                      <span className="font-mono text-xs">{r.number}</span>
+                      <p className="text-xs text-muted-foreground">{r.reason}</p>
+                    </div>
+                    <div className="space-y-1 text-right">
+                      <Money value={r.amount} className="block font-medium" />
+                      <PayoutStatusBadge status={r.status} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>
       <ReceiveDialog voucher={v} open={paying} onOpenChange={setPaying} onDone={refresh} />
+      <RefundDialog voucher={v} open={refunding} onOpenChange={setRefunding} onDone={refresh} />
       <ReasonDialog
         open={cancelling}
         onOpenChange={setCancelling}

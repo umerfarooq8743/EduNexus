@@ -36,16 +36,19 @@ export class LedgerService {
   async systemAccounts(tx: Tx, organizationId: string): Promise<Record<SystemAccountKey, string>> {
     const keys = SYSTEM_ACCOUNTS.map((a) => a.key);
     let rows = await tx.ledgerAccount.findMany({ where: { organizationId, systemKey: { in: keys } }, select: { id: true, systemKey: true } });
-    if (rows.length < keys.length) {
+    // The organization may already use a system code for its own account; the next free code is taken instead.
+    for (let attempt = 0; rows.length < keys.length; attempt++) {
+      if (attempt === 5) throw new InternalServerErrorException('System ledger accounts could not be created.');
       const have = new Set(rows.map((r) => r.systemKey));
-      await tx.ledgerAccount.createMany({
-        data: SYSTEM_ACCOUNTS.filter((a) => !have.has(a.key)).map((a) => ({ organizationId, code: a.code, name: a.name, type: a.type, systemKey: a.key })),
-        skipDuplicates: true,
+      const used = new Set((await tx.ledgerAccount.findMany({ where: { organizationId }, select: { code: true } })).map((a) => a.code));
+      const data = SYSTEM_ACCOUNTS.filter((a) => !have.has(a.key)).map((a) => {
+        let code = Number(a.code);
+        while (used.has(String(code))) code++;
+        used.add(String(code));
+        return { organizationId, code: String(code), name: a.name, type: a.type, systemKey: a.key };
       });
+      await tx.ledgerAccount.createMany({ data, skipDuplicates: true });
       rows = await tx.ledgerAccount.findMany({ where: { organizationId, systemKey: { in: keys } }, select: { id: true, systemKey: true } });
-      if (rows.length < keys.length) {
-        throw new InternalServerErrorException('System ledger accounts could not be created because their codes are already used by other accounts.');
-      }
     }
     return Object.fromEntries(rows.map((r) => [r.systemKey!, r.id])) as Record<SystemAccountKey, string>;
   }
