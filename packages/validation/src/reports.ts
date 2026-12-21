@@ -23,7 +23,8 @@ export type SaveReportInput = z.infer<typeof saveReportSchema>;
 
 export const updateReportSchema = z.object({
   name: requiredText('Name', 120).optional(),
-  description: optionalText(500),
+  // `.optional()` keeps the description when an update leaves it out.
+  description: optionalText(500).optional(),
   isShared: z.boolean().optional(),
   columns: z.array(key).min(1, 'Choose at least one column').max(30).optional(),
   filters: z.record(key, z.string().trim().max(100)).optional(),
