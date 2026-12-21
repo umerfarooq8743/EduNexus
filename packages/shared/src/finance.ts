@@ -67,7 +67,7 @@ export const LEDGER_ACCOUNT_TYPE_LABELS: Record<LedgerAccountType, string> = {
 /** Accounts whose balance normally sits on the debit side. */
 export const DEBIT_NORMAL: Record<LedgerAccountType, boolean> = { ASSET: true, EXPENSE: true, LIABILITY: false, EQUITY: false, INCOME: false };
 
-export const JOURNAL_SOURCES = ['FEE_VOUCHER', 'FEE_VOUCHER_CANCEL', 'LATE_FEE', 'FEE_PAYMENT', 'FEE_PAYMENT_REVERSAL', 'MANUAL', 'MANUAL_REVERSAL', 'PAYROLL', 'PAYROLL_PAYMENT', 'PAYROLL_REVERSAL', 'EXPENSE', 'EXPENSE_PAYMENT', 'EXPENSE_REVERSAL', 'FEE_REFUND', 'FEE_REFUND_PAYMENT', 'FEE_REFUND_REVERSAL'] as const;
+export const JOURNAL_SOURCES = ['FEE_VOUCHER', 'FEE_VOUCHER_CANCEL', 'LATE_FEE', 'FEE_PAYMENT', 'FEE_PAYMENT_REVERSAL', 'MANUAL', 'MANUAL_REVERSAL', 'PAYROLL', 'PAYROLL_PAYMENT', 'PAYROLL_REVERSAL', 'EXPENSE', 'EXPENSE_PAYMENT', 'EXPENSE_REVERSAL', 'FEE_REFUND', 'FEE_REFUND_PAYMENT', 'FEE_REFUND_REVERSAL', 'STAFF_LOAN', 'STAFF_LOAN_REPAYMENT'] as const;
 export type JournalSource = (typeof JOURNAL_SOURCES)[number];
 export const JOURNAL_SOURCE_LABELS: Record<JournalSource, string> = {
   FEE_VOUCHER: 'Fee voucher issued',
@@ -86,6 +86,8 @@ export const JOURNAL_SOURCE_LABELS: Record<JournalSource, string> = {
   FEE_REFUND: 'Refund approved',
   FEE_REFUND_PAYMENT: 'Refund paid',
   FEE_REFUND_REVERSAL: 'Refund reversed',
+  STAFF_LOAN: 'Staff loan paid out',
+  STAFF_LOAN_REPAYMENT: 'Staff loan repaid',
 };
 
 /** System accounts every organization gets; fee posting uses them. */
@@ -99,6 +101,7 @@ export const SYSTEM_ACCOUNTS = [
   { key: 'SALARY_EXPENSE', code: '5000', name: 'Salaries and wages', type: 'EXPENSE' },
   { key: 'SALARIES_PAYABLE', code: '2100', name: 'Salaries payable', type: 'LIABILITY' },
   { key: 'PAYROLL_DEDUCTIONS', code: '2110', name: 'Payroll deductions payable', type: 'LIABILITY' },
+  { key: 'STAFF_LOANS', code: '1200', name: 'Staff loans and advances', type: 'ASSET' },
   { key: 'ACCOUNTS_PAYABLE', code: '2000', name: 'Accounts payable', type: 'LIABILITY' },
   { key: 'REFUNDS_PAYABLE', code: '2010', name: 'Fee refunds payable', type: 'LIABILITY' },
   { key: 'FEE_REFUNDS', code: '5110', name: 'Fee refunds', type: 'EXPENSE' },

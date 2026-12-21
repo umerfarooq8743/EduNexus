@@ -9,6 +9,8 @@ import {
   type PAYMENT_METHODS,
   PAYROLL_STATUSES,
   STAFF_ATTENDANCE_STATUSES,
+  STAFF_LOAN_STATUSES,
+  taxSlabsProblem,
 } from '@school/shared';
 import { codeSchema, dateSchema, idSchema, listQuerySchema, optionalEmailSchema, optionalText, phoneSchema, requiredText, timeSchema } from './common.js';
 import { moneySchema, periodSchema } from './finance.js';
@@ -103,15 +105,18 @@ export const staffAttendanceReportQuerySchema = z.object({ campusId: idSchema.op
 export type StaffAttendanceReportQuery = z.infer<typeof staffAttendanceReportQuerySchema>;
 
 // ── Leave ────────────────────────────────────────────────────────────────────
-export const leaveTypeSchema = z.object({
+const leaveTypeFields = z.object({
   name: requiredText('Name', 80),
   code: codeSchema,
   description: optionalText(300),
   daysPerYear: z.coerce.number().int('Use whole days').min(0).max(365),
   isPaid: z.boolean().default(true),
+  /** Unused days that may move into the next year; 0 = none. */
+  carryForwardDays: z.coerce.number().int('Use whole days').min(0).max(365).default(0),
 });
+export const leaveTypeSchema = leaveTypeFields.refine((v) => v.carryForwardDays <= v.daysPerYear, { path: ['carryForwardDays'], message: 'Carry forward at most the days allowed per year' });
 export type LeaveTypeInput = z.infer<typeof leaveTypeSchema>;
-export const updateLeaveTypeSchema = leaveTypeSchema.partial().extend({ isActive: z.boolean().optional() });
+export const updateLeaveTypeSchema = leaveTypeFields.partial().extend({ isPaid: z.boolean().optional(), carryForwardDays: z.coerce.number().int('Use whole days').min(0).max(365).optional(), isActive: z.boolean().optional() });
 export type UpdateLeaveTypeInput = z.infer<typeof updateLeaveTypeSchema>;
 
 export const leaveRequestSchema = z
@@ -121,8 +126,10 @@ export const leaveRequestSchema = z
     leaveTypeId: idSchema,
     startDate: dateSchema,
     endDate: dateSchema,
+    isHalfDay: z.boolean().default(false),
     reason: reason('Reason'),
   })
+  .refine((v) => !v.isHalfDay || v.startDate === v.endDate, { path: ['endDate'], message: 'A half day covers one date' })
   .refine((v) => v.endDate >= v.startDate, { path: ['endDate'], message: 'The last day must be on or after the first day' });
 export type LeaveRequestInput = z.infer<typeof leaveRequestSchema>;
 
@@ -148,14 +155,21 @@ export const leaveBalanceQuerySchema = z.object({ employeeId: idSchema.optional(
 export type LeaveBalanceQuery = z.infer<typeof leaveBalanceQuerySchema>;
 
 // ── Pay components & salaries ────────────────────────────────────────────────
-export const payComponentSchema = z.object({
+const payComponentFields = z.object({
   name: requiredText('Name', 80),
   code: codeSchema,
   type: z.enum(PAY_COMPONENT_TYPES),
   sortOrder: z.coerce.number().int().min(0).max(999).default(0),
+  /** Allowances: counts towards income tax. */
+  isTaxable: z.boolean().default(true),
+  /** Deductions: a fixed income tax, replaced by the tax table when one covers the month. */
+  isIncomeTax: z.boolean().default(false),
 });
+export const payComponentSchema = payComponentFields.refine((v) => !v.isIncomeTax || v.type === 'DEDUCTION', { path: ['isIncomeTax'], message: 'Only a deduction can be income tax' });
 export type PayComponentInput = z.infer<typeof payComponentSchema>;
-export const updatePayComponentSchema = payComponentSchema.partial().extend({ isActive: z.boolean().optional() });
+export const updatePayComponentSchema = payComponentFields
+  .partial()
+  .extend({ sortOrder: z.coerce.number().int().min(0).max(999).optional(), isTaxable: z.boolean().optional(), isIncomeTax: z.boolean().optional(), isActive: z.boolean().optional() });
 export type UpdatePayComponentInput = z.infer<typeof updatePayComponentSchema>;
 
 export const SALARY_PAYMENT_METHODS = ['BANK_TRANSFER', 'CASH', 'CHEQUE'] as const satisfies readonly (typeof PAYMENT_METHODS)[number][];
@@ -197,3 +211,49 @@ export const payrollListQuerySchema = listQuerySchema.extend({
 export type PayrollListQuery = z.infer<typeof payrollListQuerySchema>;
 export const payslipListQuerySchema = listQuerySchema.extend({ employeeId: idSchema.optional(), runId: idSchema.optional() });
 export type PayslipListQuery = z.infer<typeof payslipListQuerySchema>;
+
+// ── Overtime, loans, income tax and exports ──────────────────────────────────
+export const payrollSettingsSchema = z.object({
+  hoursPerDay: z.coerce.number().min(1, 'Use at least 1 hour').max(24, 'Use at most 24 hours').multipleOf(0.25, 'Use quarter hours'),
+  overtimeMultiplier: z.coerce.number().min(1, 'Use at least 1').max(5, 'Use at most 5').multipleOf(0.01, 'Use at most two decimals'),
+});
+export type PayrollSettingsInput = z.infer<typeof payrollSettingsSchema>;
+
+export const overtimeSchema = z.object({
+  employeeId: idSchema,
+  date: dateSchema,
+  hours: z.coerce.number().min(0.25, 'Use at least a quarter hour').max(16, 'Use at most 16 hours').multipleOf(0.25, 'Use quarter hours'),
+  reason: requiredText('Reason', 300),
+});
+export type OvertimeInput = z.infer<typeof overtimeSchema>;
+export const overtimeListQuerySchema = listQuerySchema.extend({ campusId: idSchema.optional(), employeeId: idSchema.optional(), period: periodSchema.optional(), status: z.enum(LEAVE_STATUSES).optional() });
+export type OvertimeListQuery = z.infer<typeof overtimeListQuerySchema>;
+
+export const staffLoanSchema = z
+  .object({ employeeId: idSchema, amount: positiveMoney, installment: positiveMoney, firstPeriod: periodSchema, reason: reason('Reason') })
+  .refine((v) => v.installment <= v.amount, { path: ['installment'], message: 'The monthly deduction cannot be more than the loan' });
+export type StaffLoanInput = z.infer<typeof staffLoanSchema>;
+export const staffLoanListQuerySchema = listQuerySchema.extend({ campusId: idSchema.optional(), employeeId: idSchema.optional(), status: z.enum(STAFF_LOAN_STATUSES).optional() });
+export type StaffLoanListQuery = z.infer<typeof staffLoanListQuerySchema>;
+/** Paying a loan out uses the same details as paying salaries; so does money paid back directly, plus its amount. */
+export const loanRepaymentSchema = z
+  .object({ amount: positiveMoney, paidOn: dateSchema, method: z.enum(SALARY_PAYMENT_METHODS), reference: optionalText(80) })
+  .refine((v) => v.method === 'CASH' || (v.reference ?? '').length > 0, { path: ['reference'], message: 'Enter the bank or cheque reference' });
+export type LoanRepaymentInput = z.infer<typeof loanRepaymentSchema>;
+
+export const taxTableSchema = z
+  .object({
+    name: requiredText('Name', 80),
+    startDate: dateSchema,
+    endDate: dateSchema,
+    slabs: z.array(z.object({ from: moneySchema, rate: z.coerce.number().min(0).max(100).multipleOf(0.01, 'Use at most two decimals') })).max(20),
+  })
+  .superRefine((v, ctx) => {
+    if (v.endDate <= v.startDate) ctx.addIssue({ code: 'custom', path: ['endDate'], message: 'The end date must be after the start date' });
+    const problem = taxSlabsProblem(v.slabs);
+    if (problem) ctx.addIssue({ code: 'custom', path: ['slabs'], message: problem });
+  });
+export type TaxTableInput = z.infer<typeof taxTableSchema>;
+
+export const payrollExportSchema = z.object({ kind: z.enum(['BANK', 'REGISTER']) });
+export type PayrollExportInput = z.infer<typeof payrollExportSchema>;

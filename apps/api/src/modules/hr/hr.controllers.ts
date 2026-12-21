@@ -1,4 +1,4 @@
-import { Controller, Delete, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
+import { Controller, Delete, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
   cancelLeaveSchema,
@@ -45,12 +45,32 @@ import {
   type UpdateEmployeeInput,
   type UpdateLeaveTypeInput,
   type UpdatePayComponentInput,
+  loanRepaymentSchema,
+  overtimeListQuerySchema,
+  overtimeSchema,
+  payrollExportSchema,
+  payrollSettingsSchema,
+  staffLoanListQuerySchema,
+  staffLoanSchema,
+  taxTableSchema,
+  type LoanRepaymentInput,
+  type OvertimeInput,
+  type OvertimeListQuery,
+  type PayrollExportInput,
+  type PayrollSettingsInput,
+  type StaffLoanInput,
+  type StaffLoanListQuery,
+  type TaxTableInput,
 } from '@school/validation';
+import type { Response } from 'express';
 import { ZodBody, ZodQuery } from '../../common/zod.js';
 import type { AccessContext, DataScope } from '../access/access-context.js';
 import { Access, AuthenticatedOnly, CurrentUser, RequirePermission, Scope, type AuthenticatedUser } from '../access/access.decorators.js';
 import { EmployeesService } from './employees.service.js';
 import { LeaveService } from './leave.service.js';
+import { LoansService } from './loans.service.js';
+import { OvertimeService } from './overtime.service.js';
+import { PayrollSetupService } from './payroll-setup.service.js';
 import { PayrollService } from './payroll.service.js';
 import { StaffAttendanceService } from './staff-attendance.service.js';
 
@@ -314,6 +334,17 @@ export class PayrollRunsController {
   reverse(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @Param('id', uuid) id: string, @ZodBody(payrollReverseSchema) body: PayrollReverseInput) {
     return this.payroll.reverse(scope, user, id, body);
   }
+
+  /** CSV of a finalized payroll: the bank transfer file or the full register. */
+  @Post(':id/export')
+  @HttpCode(200)
+  @RequirePermission('payroll:export')
+  async export(@Scope() scope: DataScope, @Param('id', uuid) id: string, @ZodBody(payrollExportSchema) body: PayrollExportInput, @Res({ passthrough: true }) res: Response) {
+    const { filename, csv } = await this.payroll.exportRun(scope, id, body);
+    res.setHeader('content-type', 'text/csv; charset=utf-8');
+    res.setHeader('content-disposition', `attachment; filename="${filename}"`);
+    return csv;
+  }
 }
 
 /**
@@ -337,5 +368,122 @@ export class PayslipsController {
   get(@Access() access: AccessContext, @CurrentUser() user: AuthenticatedUser, @Param('id', uuid) id: string) {
     if (!user.organizationId) throw new ForbiddenException('Payslips belong to an organization.');
     return this.payroll.payslip(access.resolveScope('payroll:view', undefined), user.organizationId, user, id);
+  }
+}
+
+@ApiTags('Human resources')
+@Controller('overtime')
+export class OvertimeController {
+  constructor(private readonly overtime: OvertimeService) {}
+
+  @Get()
+  @RequirePermission('staff_attendance:view')
+  list(@Scope() scope: DataScope, @Access() access: AccessContext, @CurrentUser() user: AuthenticatedUser, @ZodQuery(overtimeListQuerySchema) q: OvertimeListQuery) {
+    return this.overtime.list(scope, access, user, q);
+  }
+
+  @Post()
+  @RequirePermission('staff_attendance:create')
+  create(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @ZodBody(overtimeSchema) body: OvertimeInput) {
+    return this.overtime.create(scope, user, body);
+  }
+
+  /** Approving needs `staff_attendance:approve`, rejecting `staff_attendance:reject`; never by who recorded or worked it. */
+  @Post(':id/decision')
+  @RequirePermission('staff_attendance:view')
+  decide(@Scope() scope: DataScope, @Access() access: AccessContext, @CurrentUser() user: AuthenticatedUser, @Param('id', uuid) id: string, @ZodBody(leaveDecisionSchema) body: LeaveDecisionInput) {
+    return this.overtime.decide(scope, access, user, id, body);
+  }
+
+  @Post(':id/cancel')
+  @RequirePermission('staff_attendance:view')
+  cancel(@Scope() scope: DataScope, @Access() access: AccessContext, @CurrentUser() user: AuthenticatedUser, @Param('id', uuid) id: string) {
+    return this.overtime.cancel(scope, access, user, id);
+  }
+}
+
+@ApiTags('Payroll')
+@Controller('staff-loans')
+export class StaffLoansController {
+  constructor(private readonly loans: LoansService) {}
+
+  @Get()
+  @RequirePermission('payroll:view')
+  list(@Scope() scope: DataScope, @Access() access: AccessContext, @CurrentUser() user: AuthenticatedUser, @ZodQuery(staffLoanListQuerySchema) q: StaffLoanListQuery) {
+    return this.loans.list(scope, access, user, q);
+  }
+
+  @Post()
+  @RequirePermission('payroll:create')
+  create(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @ZodBody(staffLoanSchema) body: StaffLoanInput) {
+    return this.loans.create(scope, user, body);
+  }
+
+  /** Approving needs `payroll:approve`, rejecting `payroll:reject`; never by the requester or the borrower. */
+  @Post(':id/decision')
+  @RequirePermission('payroll:view')
+  decide(@Scope() scope: DataScope, @Access() access: AccessContext, @CurrentUser() user: AuthenticatedUser, @Param('id', uuid) id: string, @ZodBody(leaveDecisionSchema) body: LeaveDecisionInput) {
+    return this.loans.decide(scope, access, user, id, body);
+  }
+
+  @Post(':id/cancel')
+  @RequirePermission('payroll:create')
+  cancel(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @Param('id', uuid) id: string) {
+    return this.loans.cancel(scope, user, id);
+  }
+
+  @Post(':id/pay-out')
+  @RequirePermission('payroll:approve')
+  payOut(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @Param('id', uuid) id: string, @ZodBody(payrollPaySchema) body: PayrollPayInput) {
+    return this.loans.payOut(scope, user, id, body);
+  }
+
+  @Post(':id/repayments')
+  @RequirePermission('payroll:approve')
+  repay(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @Param('id', uuid) id: string, @ZodBody(loanRepaymentSchema) body: LoanRepaymentInput) {
+    return this.loans.repay(scope, user, id, body);
+  }
+}
+
+@ApiTags('Payroll')
+@Controller('payroll-setup')
+export class PayrollSetupController {
+  constructor(private readonly setup: PayrollSetupService) {}
+
+  @Get('settings')
+  @RequirePermission('payroll:view')
+  settings(@Scope() scope: DataScope) {
+    return this.setup.settings(scope);
+  }
+
+  @Put('settings')
+  @RequirePermission('payroll:configure')
+  saveSettings(@Scope() scope: DataScope, @ZodBody(payrollSettingsSchema) body: PayrollSettingsInput) {
+    return this.setup.saveSettings(scope, body);
+  }
+
+  @Get('tax-tables')
+  @RequirePermission('payroll:view')
+  taxTables(@Scope() scope: DataScope) {
+    return this.setup.taxTables(scope);
+  }
+
+  @Post('tax-tables')
+  @RequirePermission('payroll:configure')
+  createTaxTable(@Scope() scope: DataScope, @ZodBody(taxTableSchema) body: TaxTableInput) {
+    return this.setup.saveTaxTable(scope, null, body);
+  }
+
+  @Put('tax-tables/:id')
+  @RequirePermission('payroll:configure')
+  updateTaxTable(@Scope() scope: DataScope, @Param('id', uuid) id: string, @ZodBody(taxTableSchema) body: TaxTableInput) {
+    return this.setup.saveTaxTable(scope, id, body);
+  }
+
+  @Delete('tax-tables/:id')
+  @HttpCode(204)
+  @RequirePermission('payroll:configure')
+  async removeTaxTable(@Scope() scope: DataScope, @Param('id', uuid) id: string) {
+    await this.setup.removeTaxTable(scope, id);
   }
 }

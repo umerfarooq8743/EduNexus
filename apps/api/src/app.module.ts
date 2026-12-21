@@ -49,9 +49,15 @@ import {
   PayComponentsController,
   PayrollRunsController,
   PayslipsController,
+  OvertimeController,
+  StaffLoansController,
+  PayrollSetupController,
   StaffAttendanceController,
 } from './modules/hr/hr.controllers.js';
 import { LeaveService } from './modules/hr/leave.service.js';
+import { LoansService } from './modules/hr/loans.service.js';
+import { OvertimeService } from './modules/hr/overtime.service.js';
+import { PayrollSetupService } from './modules/hr/payroll-setup.service.js';
 import { PayrollService } from './modules/hr/payroll.service.js';
 import { ApprovalsController, WorkflowsController } from './modules/workflows/workflows.controller.js';
 import { WorkflowsService } from './modules/workflows/workflows.service.js';
@@ -178,6 +184,9 @@ class CoreModule {}
     LeaveRequestsController,
     PayComponentsController,
     PayrollRunsController,
+    OvertimeController,
+    StaffLoansController,
+    PayrollSetupController,
     PayslipsController,
     TimetableController,
     AnalyticsController,
@@ -228,6 +237,9 @@ class CoreModule {}
     StaffAttendanceService,
     LeaveService,
     PayrollService,
+    LoansService,
+    OvertimeService,
+    PayrollSetupService,
     TimetableService,
     TimetableSolver,
     AnalyticsService,
