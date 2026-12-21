@@ -196,6 +196,7 @@ model Organization {
   stockMovements         StockMovement[]
   purchaseOrders         PurchaseOrder[]
   assets                 Asset[]
+  documents              Document[]
 
   @@map("organizations")
 }
@@ -289,6 +290,7 @@ model Campus {
   stockMovements         StockMovement[]
   purchaseOrders         PurchaseOrder[]
   assets                 Asset[]
+  documents              Document[]
 
   @@unique([organizationId, code])
   @@index([organizationId, status])
@@ -400,6 +402,7 @@ model User {
   stockMoved              StockMovement[]
   purchasesRequested      PurchaseOrder[]          @relation("PurchaseRequester")
   purchasesDecided        PurchaseOrder[]          @relation("PurchaseDecider")
+  documentsUploaded       Document[]
 
   @@index([organizationId, status])
   @@map("users")
@@ -1072,6 +1075,7 @@ model Student {
   feeRefunds            FeeRefund[]
   libraryLoans          LibraryLoan[]
   transportAllocations  TransportAllocation[]
+  documents             Document[]
 
   @@unique([organizationId, admissionNumber])
   @@index([organizationId, campusId, status])
@@ -2355,6 +2359,7 @@ model Employee {
   salaries      EmployeeSalary[]
   payslips      Payslip[]
   libraryLoans  LibraryLoan[]
+  documents     Document[]
 
   @@unique([organizationId, employeeNumber])
   @@index([campusId, status])
@@ -3455,4 +3460,44 @@ model Asset {
   @@unique([organizationId, tag])
   @@index([campusId, status])
   @@map("assets")
+}
+
+// ── Documents ────────────────────────────────────────────────────────────────
+
+enum DocumentCategory {
+  IDENTITY
+  ACADEMIC
+  MEDICAL
+  CONTRACT
+  POLICY
+  OTHER
+}
+
+/// A stored file. The bytes live in document storage under `storageKey`; `sha256` detects damage.
+model Document {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  campusId       String           @map("campus_id") @db.Uuid
+  title          String           @db.VarChar(150)
+  category       DocumentCategory
+  studentId      String?          @map("student_id") @db.Uuid
+  employeeId     String?          @map("employee_id") @db.Uuid
+  fileName       String           @map("file_name") @db.VarChar(200)
+  mimeType       String           @map("mime_type") @db.VarChar(100)
+  size           Int
+  sha256         String           @db.Char(64)
+  storageKey     String           @unique @map("storage_key") @db.VarChar(100)
+  uploadedById   String           @map("uploaded_by_id") @db.Uuid
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  student      Student?     @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  employee     Employee?    @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  uploadedBy   User         @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, campusId, createdAt])
+  @@index([studentId])
+  @@index([employeeId])
+  @@map("documents")
 }

@@ -39,6 +39,8 @@ export const envSchema = z.object({
   WHATSAPP_FROM: z.string().optional(),
   /** How often queued notifications and scheduled announcements are processed (0 = never, e.g. in tests). */
   NOTIFICATIONS_DISPATCH_SECONDS: z.coerce.number().int().min(0).default(15),
+  /** Private folder for uploaded documents. In production, put it on a disk that is kept and backed up. */
+  DOCUMENTS_DIR: z.string().min(1).default('.data/documents'),
   /** Anthropic API key for optional AI summaries of aggregate analytics. Unset = AI summaries off. */
   ANTHROPIC_API_KEY: z.string().optional(),
   /** Claude model for AI summaries. */

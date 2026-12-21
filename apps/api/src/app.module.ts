@@ -61,6 +61,9 @@ import { TransportController } from './modules/transport/transport.controller.js
 import { TransportService } from './modules/transport/transport.service.js';
 import { InventoryController } from './modules/inventory/inventory.controller.js';
 import { InventoryService } from './modules/inventory/inventory.service.js';
+import { DocumentsController } from './modules/documents/documents.controller.js';
+import { DocumentStorage } from './modules/documents/document-storage.js';
+import { DocumentsService } from './modules/documents/documents.service.js';
 import { LoansService } from './modules/hr/loans.service.js';
 import { OvertimeService } from './modules/hr/overtime.service.js';
 import { PayrollSetupService } from './modules/hr/payroll-setup.service.js';
@@ -195,6 +198,7 @@ class CoreModule {}
     LibraryController,
     TransportController,
     InventoryController,
+    DocumentsController,
     PayrollSetupController,
     PayslipsController,
     TimetableController,
@@ -249,6 +253,8 @@ class CoreModule {}
     LoansService,
     OvertimeService,
     PayrollSetupService,
+    DocumentsService,
+    DocumentStorage,
     InventoryService,
     TransportService,
     LibraryService,

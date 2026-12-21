@@ -144,6 +144,10 @@ export class Client {
     const r = this.agent.put(`/api/v1${path}`).set(CSRF_HEADER, this.csrf).send(body);
     return campus ? r.set('x-campus-id', campus) : r;
   }
+  /** multipart/form-data with one file in `file`. */
+  upload(path: string, fields: Record<string, string>, data: Buffer, filename: string) {
+    return this.agent.post(`/api/v1${path}`).set(CSRF_HEADER, this.csrf).field(fields).attach('file', data, { filename });
+  }
   delete(path: string, campus?: string) {
     const r = this.agent.delete(`/api/v1${path}`).set(CSRF_HEADER, this.csrf);
     return campus ? r.set('x-campus-id', campus) : r;

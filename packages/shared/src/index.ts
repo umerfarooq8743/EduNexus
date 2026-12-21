@@ -10,6 +10,7 @@ export * from './hr.js';
 export * from './library.js';
 export * from './transport.js';
 export * from './inventory.js';
+export * from './documents.js';
 export * from './timetable.js';
 export * from './analytics.js';
 export * from './workflows.js';

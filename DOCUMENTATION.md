@@ -446,6 +446,17 @@ so totals never drift. Posted money records are never edited or deleted: mistake
 - **Assets** are tagged one by one (`AST-YYYY-NNNN` or your own tag) with place, user, cost and warranty. A disposed
   asset's record is closed. Depreciation is not calculated.
 
+### Document rules (Phase G)
+
+- **Files:** PDF, JPG, PNG, WEBP, DOCX or XLSX up to 10 MB; the content must match the extension. Files are kept in the
+  private folder `DOCUMENTS_DIR` under random names and checked against their SHA-256 when read. **Back this folder up together
+  with the database.** With more than one API server, it must be a shared disk.
+- **Who sees what:** campus documents are visible to everyone with `documents:view` there, teachers included. A student's
+  documents need full campus access and `students:view` (`student_medical:view` for medical ones). An employee's need full
+  campus access and `employees:edit`.
+- **Downloads** need `documents:download`, are always attachments, and are audited. Deleting removes the file for good.
+- Files are not scanned for viruses.
+
 ### Timetable rules (Phase F)
 
 **Inputs.** A timetable is built from:
@@ -983,6 +994,11 @@ columns: `leave_types.carry_forward_days`, `leave_requests.is_half_day`, `pay_co
 `suppliers`, `stock_items`, `stock_movements` (append-only trigger), `purchase_orders`, `purchase_order_lines`, `assets`. CHECKs keep
 stock at or above zero, receipts within the order, and the approver different from the requester.
 
+### Documents table (migration `documents`)
+
+`documents` holds the description, checksum and storage key; the bytes are on disk. CHECKs: about a student or an employee,
+not both; medical documents only for students.
+
 ### Phase F tables (migrations `phase_f_timetable`, `phase_f_workflows`, `phase_f_reports`)
 
 ```mermaid
@@ -1353,6 +1369,14 @@ Dates are calendar dates (`YYYY-MM-DD`). "Today" uses the organization's time zo
 | POST | `/inventory/orders/:id/receive`, `/close`, `/bill` | `inventory:edit` C | `/bill` also needs `expenses:create` |
 | GET / POST / PUT | `/inventory/assets[/:id]` | `inventory:view` / `:create` / `:edit` C | |
 
+### Documents — `/documents`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/documents` | `documents:view` C | Filter by student, employee, category, `about` |
+| POST | `/documents` | `documents:create` C | multipart/form-data: `file`, `title`, `category`, and one of `campusId`, `studentId`, `employeeId` |
+| POST | `/documents/:id/download` | `documents:download` C | |
+| DELETE | `/documents/:id` | `documents:delete` C | |
+
 ### Timetables — `/timetables`
 | Method | Path | Permission | Notes |
 |---|---|---|---|
@@ -1513,6 +1537,7 @@ The API validates its environment at startup and refuses to boot in production w
 | `LOGIN_MAX_ATTEMPTS` / `LOGIN_LOCKOUT_MINUTES` | `5` / `15` | Account lockout |
 | `RATE_LIMIT_PER_MINUTE` / `AUTH_RATE_LIMIT_PER_MINUTE` | `600` / `20` | Per-IP rate limits |
 | `COOKIE_SECURE` | `false` | Must be `true` behind HTTPS |
+| `DOCUMENTS_DIR` | `.data/documents` | Private folder for uploaded documents; keep and back it up |
 | `MAIL_TRANSPORT` | `log` | `log` (development) or `smtp` (requires `SMTP_*`, `MAIL_FROM`) |
 | `SEED_DEMO_PASSWORD` | `Demo-Password-2026` | Password for seeded demo users (never in production) |
 | `TIMETABLE_SOLVER_PYTHON` | `services/timetable-solver/.venv` if present, else `python3` / `python` | Python interpreter that has OR-Tools installed |
