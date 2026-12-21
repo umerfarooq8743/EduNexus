@@ -12,6 +12,7 @@ export const ACCOUNTS = {
   principal: 'principal@crescent.demo',
   librarian: 'librarian@crescent.demo',
   transportManager: 'transport@crescent.demo',
+  inventoryManager: 'inventory@crescent.demo',
 } as const;
 
 export const storageFor = (role: keyof typeof ACCOUNTS) => `e2e/.auth/${role}.json`;

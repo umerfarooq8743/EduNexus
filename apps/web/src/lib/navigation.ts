@@ -45,6 +45,7 @@ import {
   Undo2,
   Library,
   Bus,
+  Package,
 } from 'lucide-react';
 import type { PermissionKey } from '@school/shared';
 
@@ -196,6 +197,7 @@ export const NAV_SECTIONS: NavSection[] = [
     items: [
       { title: 'Library', href: '/library', icon: Library, permission: 'library:view', keywords: ['books', 'issue book', 'return book', 'overdue', 'library fine'] },
       { title: 'Transport', href: '/transport', icon: Bus, permission: 'transport:view', keywords: ['bus', 'van', 'route', 'driver', 'stop', 'pick up'] },
+      { title: 'Inventory', href: '/inventory', icon: Package, permission: 'inventory:view', keywords: ['stock', 'store', 'purchase order', 'supplier', 'asset'] },
     ],
   },
   {

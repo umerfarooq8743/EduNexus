@@ -73,8 +73,8 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
     - No scheduled reports and no Excel/PDF export.
     - The AI summary hasn't been run against the live provider (no key on this machine).
     - See §8.
-- **Overall programme progress is about 89% (an estimate).** Phase G has started: notifications, library and transport are in place. Inventory, documents and global search remain, along with Phase H (hardening and deployment).
-- **Quality gates:** 213 unit tests (plus 5 solver tests in Python), all 205 integration tests and all 80 E2E tests pass. See §4.1 for the E2E result. Strict typecheck, lint and the production build are clean.
+- **Overall programme progress is about 91% (an estimate).** Phase G has started: notifications, library, transport and inventory are in place. Documents and global search remain, along with Phase H (hardening and deployment).
+- **Quality gates:** 215 unit tests (plus 5 solver tests in Python), all 211 integration tests and all 82 E2E tests pass. See §4.1 for the E2E result. Strict typecheck, lint and the production build are clean.
 - **Phase B defects:** 3 were found and fixed during verification (see §6), including a form bug that blocked admitting a student without a roll number.
 
 ## 2. Phase status
@@ -87,7 +87,7 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 | D — Finance | Fees, vouchers, payments, concessions, accounting | ✅ fee setup, concessions, vouchers, payments, reversals, journals, trial balance, fee reports, expenses, refunds, profit and loss, balance sheet · payment gateway, bulk vouchers, per-head income accounts ⬜ |
 | E — HR & payroll | Employees, staff attendance, leave, salary, payroll | ✅ employees, staff attendance, leave, salary revisions, payroll, payslips, self-service, half-day leave, carry-forward, overtime, loans, tax slabs, bank file and register export · biometric devices ⬜ |
 | F — Intelligence & automation | AI analytics, CP-SAT timetable, workflow engine, report designer | ✅ CP-SAT timetable, explainable analytics with optional AI summary, workflow engine and approvals, report designer with CSV export · module approvals not yet routed through workflows, scheduled reports, timetable preferences ⬜ |
-| G — Additional modules | Notifications, library, transport, inventory, search, documents | 🟡 notifications (inbox, broadcasts, event messages; email, SMS and WhatsApp adapters, not tested with real providers), library (catalogue, lending, fines), transport (vehicles, routes, seats, fares on fee vouchers) · the rest ⬜ |
+| G — Additional modules | Notifications, library, transport, inventory, search, documents | 🟡 notifications (inbox, broadcasts, event messages; email, SMS and WhatsApp adapters, not tested with real providers), library (catalogue, lending, fines), transport (vehicles, routes, seats, fares on fee vouchers), inventory (stock, purchase orders, assets) · the rest ⬜ |
 | H — Quality & production | Mutation testing, MFA, performance, accessibility audit, deployment | 🟡 (test infrastructure only) |
 
 ## 3. Feature verification matrix
@@ -160,13 +160,13 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 
 | Suite | Result |
 |---|---|
-| `@school/shared` unit (Vitest) | 100 passed (16 finance, 14 HR, 13 Phase F) |
+| `@school/shared` unit (Vitest) | 102 passed (16 finance, 14 HR, 13 Phase F) |
 | `@school/validation` unit | 48 passed (6 finance, 5 HR) |
 | `@school/api` unit | 51 passed |
-| `@school/api` integration (real PostgreSQL) | 205 passed on 2026-12-22 with PostgreSQL 16. On 2026-12-17, with PostgreSQL 18: 164 passed |
+| `@school/api` integration (real PostgreSQL) | 211 passed on 2026-12-22 with PostgreSQL 16. On 2026-12-17, with PostgreSQL 18: 164 passed |
 | `@school/web` unit | 14 passed |
 | Timetable solver unit (Python `unittest`, OR-Tools 9.15) | 5 passed |
-| Playwright E2E (desktop Chrome + Pixel 7) | 80 passed on 2026-12-22, counting the sign-in steps. The leave test now picks a real working day, so it no longer fails during school holidays |
+| Playwright E2E (desktop Chrome + Pixel 7) | 82 passed on 2026-12-22, counting the sign-in steps. The leave test now picks a real working day, so it no longer fails during school holidays |
 | TypeScript strict typecheck | clean (api, web, packages) |
 | ESLint (type-aware) | clean (api, web) |
 | Mutation testing (Stryker) | ⬜ not run yet (Phase H) |
@@ -376,5 +376,5 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
    - timetable teacher availability and period preferences;
    - scheduled reports with Excel/PDF export;
    - analytics history and export.
-5. **Phase G remainder:** book import and barcode labels, student view of their loans, live vehicle tracking, inventory, global search, document storage.
+5. **Phase G remainder:** book import and barcode labels, student view of their loans, live vehicle tracking, asset depreciation, global search, document storage.
 6. **Phase H:** MFA, Stryker mutation testing, performance and accessibility audits, Redis/BullMQ, Docker images and deployment.

@@ -434,6 +434,18 @@ so totals never drift. Posted money records are never edited or deleted: mistake
   billed in full. Concessions for that head, or for all fees, apply. The class still needs a fee structure.
 - **Driver's list:** a CSV of a route's students by stop with the primary guardian's phone (`transport:export`, audited).
 
+### Inventory rules (Phase G)
+
+- **Stock** is counted per campus. It changes only through movements (received, issued, returned, corrected), which are
+  append-only and never take a count below zero. Items at or under their reorder level are flagged.
+- **Purchase orders** are requested by one person (`inventory:create`) and approved by another (`inventory:approve`; also a
+  database CHECK). Deliveries can come in parts and never exceed what was ordered. An order whose rest won't come is closed.
+- **Bills:** a received or closed order can be sent once as an expense request for the value that arrived
+  (`inventory:edit` and `expenses:create`). Finance approves and pays it as usual. If it is rejected, withdrawn or reversed,
+  it can be sent again. Stock is not valued in the books: purchases are expensed when the bill is approved.
+- **Assets** are tagged one by one (`AST-YYYY-NNNN` or your own tag) with place, user, cost and warranty. A disposed
+  asset's record is closed. Depreciation is not calculated.
+
 ### Timetable rules (Phase F)
 
 **Inputs.** A timetable is built from:
@@ -966,6 +978,11 @@ columns: `leave_types.carry_forward_days`, `leave_requests.is_half_day`, `pay_co
 `transport_settings`, `transport_vehicles`, `transport_routes`, `transport_stops`, `transport_allocations`. Exclusion constraint
 `transport_allocations_no_overlap` allows one seat per student at a time.
 
+### Inventory tables (migration `inventory`)
+
+`suppliers`, `stock_items`, `stock_movements` (append-only trigger), `purchase_orders`, `purchase_order_lines`, `assets`. CHECKs keep
+stock at or above zero, receipts within the order, and the approver different from the requester.
+
 ### Phase F tables (migrations `phase_f_timetable`, `phase_f_workflows`, `phase_f_reports`)
 
 ```mermaid
@@ -1323,6 +1340,18 @@ Dates are calendar dates (`YYYY-MM-DD`). "Today" uses the organization's time zo
 | POST | `/transport/routes/:id/export` | `transport:export` C | CSV |
 | GET / POST | `/transport/allocations` | `transport:view` / `:create` C | |
 | POST | `/transport/allocations/:id/end` | `transport:edit` C | |
+
+### Inventory — `/inventory`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET / POST / PUT | `/inventory/suppliers[/:id]` | `inventory:view` / `:create` / `:edit` | Shared by all campuses |
+| GET / POST / PUT / DELETE | `/inventory/items[/:id]` | `inventory:view` / `:create` / `:edit` / `:delete` C | `low=true` for low stock |
+| GET / POST | `/inventory/items/:id/movements` | `inventory:view` / `:edit` C | `ISSUE`, `RETURN` or `ADJUST` |
+| GET / POST | `/inventory/orders[/:id]` | `inventory:view` / `:create` C | |
+| POST | `/inventory/orders/:id/decision` | `inventory:approve` C | Not by the requester |
+| POST | `/inventory/orders/:id/cancel` | `inventory:view` C | Requester while pending; approver before delivery |
+| POST | `/inventory/orders/:id/receive`, `/close`, `/bill` | `inventory:edit` C | `/bill` also needs `expenses:create` |
+| GET / POST / PUT | `/inventory/assets[/:id]` | `inventory:view` / `:create` / `:edit` C | |
 
 ### Timetables — `/timetables`
 | Method | Path | Permission | Notes |
