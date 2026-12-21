@@ -157,7 +157,7 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 | `@school/api` integration (real PostgreSQL 18) | 172 of 179 passed on 2026-12-22 (the 7 report tests need the missing module). On 2026-12-17: 164 passed (35 Phase C, 14 Phase D, 10 Phase E, 27 Phase F: timetable 6, analytics 6, workflows 8, reports 7) |
 | `@school/web` unit | 10 passed |
 | Timetable solver unit (Python `unittest`, OR-Tools 9.15) | 5 passed |
-| Playwright E2E (desktop Chrome) | 🟡 2026-12-22, without the reports module: 65 passed; 1 leave test failed because its date overlapped the seeded leave request, so the 2 payroll tests after it did not run. Mobile and report specs not run |
+| Playwright E2E (desktop Chrome) | 🟡 2026-12-22, without the reports module: 65 passed; 1 leave test failed because it asks for leave on the next weekday, which falls in the seeded Winter Break (22 Dec – 2 Jan), so the 2 payroll tests after it did not run. Mobile and report specs not run |
 | TypeScript strict typecheck | clean (api, web, packages) |
 | ESLint (type-aware) | clean (api, web) |
 | Mutation testing (Stryker) | ⬜ not run yet (Phase H) |
