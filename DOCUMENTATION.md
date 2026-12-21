@@ -371,7 +371,22 @@ so totals never drift. Posted money records are never edited or deleted: mistake
   against the balance. Approval or rejection (`leave:approve` / `leave:reject`) is by **someone other than the
   employee or the requester**; rejection needs a note, and approval re-checks the balance. A pending request,
   or an approved one that hasn't started, can be cancelled by the employee, the requester or an approver.
-  Unpaid leave in a locked (finalized) month cannot change.
+  Unpaid and half-day leave in a locked (finalized) month cannot change.
+- **Half days and carry-forward:** half-day leave covers one date and counts 0.5. Paid half-day leave covers a "half
+  day" mark; unpaid costs half a day's pay. A leave type can carry unused days into the next year, up to its limit
+  (`carryForwardDays`). Nothing is carried from a year before the employee joined or the type was created.
+- **Overtime:** recorded per employee and day (`staff_attendance:create`), decided by someone who neither recorded nor
+  worked it, and paid with that month's payroll: basic ÷ (working days × hours in a day) × rate × hours. Hours in a day
+  (8) and the rate (1.5) are defaults an organization can change under **Payroll → Tax and rates**.
+- **Income tax:** HR enters yearly slabs for a date range; ranges can't overlap. When a table covers the month end, tax
+  = yearly tax on (basic + taxable allowances) × 12, divided by 12, plus the extra yearly tax caused by overtime. Pay is
+  annualized from the full month's salary; unpaid days, mid-year joining and tax already paid are not considered.
+  It replaces deductions marked as income tax; without a table those fixed amounts apply. **No rates ship with the
+  system**: confirm them with an accountant.
+- **Loans and advances:** requested by HR (`payroll:create`), approved and paid out by someone else (`payroll:approve`).
+  Paying out posts Dr 1200 Staff loans and advances / Cr Cash or Bank. Payroll deducts the monthly amount after all
+  other deductions, never below zero pay, from the first month chosen until it is repaid. Money can also be paid back
+  directly. Only finalized payrolls count as repaid, so reversing one restores the balance.
 - **Salaries:** append-only revisions with an effective date, basic salary, allowance/deduction components,
   payment method and bank details. A revision is never edited (database trigger); a new revision replaces it
   from its date. A revision used in a payroll cannot be deleted. Amounts and bank details are never written to
@@ -385,7 +400,7 @@ so totals never drift. Posted money records are never edited or deleted: mistake
 - **Finalize, pay, reverse** need `payroll:approve` and **someone other than the preparer**. Finalizing re-runs
   the calculation and refuses if anything changed since it was prepared (409: recalculate first); it locks the
   payslips and posts Dr 5000 Salaries and wages / Cr 2100 Salaries payable (net) and Cr 2110 Payroll deductions
-  payable (amounts withheld). Paying records the date, method and reference (required except for cash) and posts
+  payable (amounts withheld), with loan repayments credited to 1200 instead. Paying records the date, method and reference (required except for cash) and posts
   Dr 2100 / Cr Cash or Bank. A finalized, unpaid run can be reversed with a reason: a reversing journal is
   posted, the run is kept as reversed and the month can be prepared again. A paid run cannot be reversed.
 - **Payslips:** frozen copies of the employee, salary and lines at calculation time. Payroll staff see payslips in
@@ -905,6 +920,17 @@ erDiagram
 | CHECKs | Leaving needs a date on or after joining; birth date before joining; check-out after check-in; leave within one year with positive days, and a decider once decided; positive salary amounts; payroll totals add up and lifecycle fields match the status; payslip amounts non-negative |
 | Unique keys | One user per employee; one attendance record per employee per day; one salary revision per employee per date; one payslip per employee per run; employee and payroll numbers unique per organization |
 
+### HR and payroll extras (migration `hr_payroll_extras`)
+
+New tables: `payroll_settings`, `income_tax_tables`, `overtime_entries`, `staff_loans`, `staff_loan_repayments`. New
+columns: `leave_types.carry_forward_days`, `leave_requests.is_half_day`, `pay_components.is_taxable` / `is_income_tax`.
+
+| Integrity rule (hand-written SQL) | Purpose |
+|---|---|
+| `overtime_entries_one_live_per_day` (partial unique) | One pending or approved overtime entry per employee and day |
+| Exclusion constraint `income_tax_tables_no_overlap` | Only one tax table applies on a date |
+| Triggers `staff_loans_guard`, `staff_loan_repayments_guard` | Loan terms are fixed once requested; repayments of finalized payrolls can't be removed |
+
 ### Phase F tables (migrations `phase_f_timetable`, `phase_f_workflows`, `phase_f_reports`)
 
 ```mermaid
@@ -1202,6 +1228,14 @@ Dates are calendar dates (`YYYY-MM-DD`). "Today" uses the organization's time zo
 | PUT | `/staff-attendance` | `staff_attendance:create` C | Past dates also need `staff_attendance:edit`; refused in a finalized month |
 | GET | `/staff-attendance/report` | `staff_attendance:view` C | Monthly totals per employee |
 
+### Overtime — `/overtime`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/overtime` | `staff_attendance:view` C | Filter by month, status, employee |
+| POST | `/overtime` | `staff_attendance:create` C | Not in the future or in a finalized month |
+| POST | `/overtime/:id/decision` | `staff_attendance:approve` / `:reject` C | Not by who recorded or worked it |
+| POST | `/overtime/:id/cancel` | `staff_attendance:view` | Recorder while pending; an approver until payroll is finalized |
+
 ### Leave — `/leave-types`, `/leave-requests`
 | Method | Path | Permission | Notes |
 |---|---|---|---|
@@ -1225,6 +1259,13 @@ Dates are calendar dates (`YYYY-MM-DD`). "Today" uses the organization's time zo
 | POST | `/payroll-runs/:id/finalize` | `payroll:approve` C | Not by the preparer; posts the salary journal |
 | POST | `/payroll-runs/:id/pay` | `payroll:approve` C | Date, method, reference; posts the payment journal |
 | POST | `/payroll-runs/:id/reverse` | `payroll:approve` C | Finalized, unpaid runs; reason required |
+| POST | `/payroll-runs/:id/export` | `payroll:export` C | CSV: `BANK` (transfers, full account numbers) or `REGISTER` (masked); finalized or paid runs; audited |
+| GET / POST | `/staff-loans` | `payroll:view` / `payroll:create` C | |
+| POST | `/staff-loans/:id/decision` | `payroll:approve` / `:reject` C | Not by the requester or borrower |
+| POST | `/staff-loans/:id/cancel` | `payroll:create` C | The requester, while pending |
+| POST | `/staff-loans/:id/pay-out`, `/staff-loans/:id/repayments` | `payroll:approve` C | Post to the books |
+| GET / PUT | `/payroll-setup/settings` | `payroll:view` / `payroll:configure` | Overtime rate |
+| GET / POST / PUT / DELETE | `/payroll-setup/tax-tables[/:id]` | `payroll:view` / `payroll:configure` | Overlap gives 409 |
 | GET | `/payslips/mine` | signed in | Your payslips from finalized runs |
 | GET | `/payslips/:id` | signed in | Payroll staff in scope, or the employee once finalized |
 

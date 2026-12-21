@@ -1,13 +1,4 @@
-import type {
-  EmployeeStatus,
-  EmploymentType,
-  Gender,
-  LeaveStatus,
-  PayComponentType,
-  PaymentMethod,
-  PayrollStatus,
-  StaffAttendanceStatus,
-} from '@school/shared';
+import type { EmployeeStatus, EmploymentType, Gender, LeaveStatus, PayComponentType, PaymentMethod, PayrollStatus, StaffAttendanceStatus, StaffLoanStatus, TaxSlab } from '@school/shared';
 
 interface Named {
   id: string;
@@ -81,6 +72,8 @@ export interface PayComponent {
   code: string;
   type: PayComponentType;
   sortOrder: number;
+  isTaxable: boolean;
+  isIncomeTax: boolean;
   isActive: boolean;
 }
 
@@ -114,7 +107,7 @@ export interface StaffRegister {
   employees: {
     employee: EmployeeBrief;
     record: { status: StaffAttendanceStatus; checkIn: string | null; checkOut: string | null; note: string | null; markedBy: { firstName: string; lastName: string } } | null;
-    leave: { name: string; isPaid: boolean } | null;
+    leave: { name: string; isPaid: boolean; isHalfDay: boolean } | null;
   }[];
 }
 
@@ -129,6 +122,7 @@ export interface LeaveType {
   code: string;
   description: string | null;
   daysPerYear: number;
+  carryForwardDays: number;
   isPaid: boolean;
   isActive: boolean;
 }
@@ -139,6 +133,7 @@ export interface LeaveRequest {
   startDate: string;
   endDate: string;
   days: number;
+  isHalfDay: boolean;
   reason: string;
   status: LeaveStatus;
   decidedAt: string | null;
@@ -159,7 +154,7 @@ export interface LeaveRequest {
 export interface LeaveBalances {
   employee: EmployeeBrief | null;
   year: number | null;
-  items: { leaveType: { id: string; name: string; code: string; isPaid: boolean }; allowed: number | null; approved: number; pending: number; remaining: number | null }[];
+  items: { leaveType: { id: string; name: string; code: string; isPaid: boolean }; allowed: number | null; carried: number; approved: number; pending: number; remaining: number | null }[];
 }
 
 export interface PayrollRun {
@@ -229,6 +224,7 @@ export interface PayrollRunDetail extends PayrollRun {
   finalizeBlockedReason: string | null;
   canPay: boolean;
   canReverse: boolean;
+  canExport: boolean;
 }
 
 export interface PayslipDetail extends PayslipRow {
@@ -243,4 +239,51 @@ export interface PayslipDetail extends PayslipRow {
 export interface MyPayslips {
   employee: EmployeeBrief | null;
   items: { id: string; grossPay: number; totalDeductions: number; netPay: number; periodLabel: string; run: { number: string; period: string; status: PayrollStatus; paidOn: string | null } }[];
+}
+
+export interface OvertimeRow {
+  id: string;
+  date: string;
+  hours: number;
+  reason: string;
+  status: LeaveStatus;
+  decisionNote: string | null;
+  employee: EmployeeBrief;
+  requestedBy: Person;
+  decidedBy: Person | null;
+  canApprove: boolean;
+  canReject: boolean;
+  canCancel: boolean;
+}
+
+export interface StaffLoan {
+  id: string;
+  number: string;
+  amount: number;
+  installment: number;
+  firstPeriod: string;
+  reason: string;
+  status: StaffLoanStatus;
+  decisionNote: string | null;
+  repaid: number;
+  balance: number;
+  employee: EmployeeBrief;
+  canApprove: boolean;
+  canReject: boolean;
+  canCancel: boolean;
+  canPayOut: boolean;
+  canRepay: boolean;
+}
+
+export interface PayrollSettings {
+  hoursPerDay: number;
+  overtimeMultiplier: number;
+}
+
+export interface TaxTable {
+  id: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+  slabs: TaxSlab[];
 }
