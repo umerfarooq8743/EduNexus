@@ -1348,7 +1348,7 @@ The API validates its environment at startup and refuses to boot in production w
 
 - `docker-compose.yml` provides PostgreSQL 18 (UTF-8). Application containers arrive with Phase H.
 - `.github/workflows/ci.yml` runs install → build → typecheck → lint → unit tests → integration tests against a PostgreSQL service.
-  It doesn't set up Python yet. Until a Python step is added, the solver's unit tests don't run in CI and the timetable integration tests fail there.
+  It also sets up Python with OR-Tools, runs the solver's unit tests, and uses the same interpreter for the timetable integration tests.
 - Both files are provided but have **not** been executed yet (see the audit report).
 
 ### Regenerating the RBAC matrix

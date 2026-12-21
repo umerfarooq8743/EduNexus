@@ -3,7 +3,8 @@ dist/
 .next/
 .turbo/
 coverage/
-reports/
+/reports/
+/apps/*/reports/
 .stryker-tmp/
 *.tsbuildinfo
 .env

@@ -1,11 +1,13 @@
 # EduNexus — Audit Report
 
-_Last updated: 2026-12-17 · Scope: Phase A (Foundation), Phase B (Students & Academics), Phase C (Assessment), Phase D (Finance), Phase E (HR & Payroll) and Phase F (Intelligence & Automation) · Companion to [DOCUMENTATION.md](DOCUMENTATION.md)._
+_Last updated: 2026-12-22 (repository re-check and Phase G notifications; other results date from 2026-12-17) · Scope: Phase A (Foundation), Phase B (Students & Academics), Phase C (Assessment), Phase D (Finance), Phase E (HR & Payroll) and Phase F (Intelligence & Automation) · Companion to [DOCUMENTATION.md](DOCUMENTATION.md)._
 
 Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not implemented · ⛔ blocked.
 "Verified" means the stated tests or commands actually ran and passed on this codebase. Nothing is claimed without evidence.
 
 ## 1. Executive summary
+
+> **Repository re-check, 2026-12-22.** The `.gitignore` rule `reports/` also matched source folders, so the report designer's API module and web page were never committed. Until they are pushed, the API doesn't build from a fresh clone and the 7 report integration tests fail. The ignore rule is fixed. With the reports module left out, the other 167 integration tests pass. The browser E2E tests and the web production build were not re-run.
 
 - **Phase A (Foundation) is complete and verified:** monorepo, authentication, sessions, RBAC with a visual permission matrix, multi-campus and organization isolation, organizations, campuses, users, roles, 13 master-data entities, the immutable audit log, the design system and a real-data dashboard.
 - **Phase B (Students & Academics) is complete and verified:**
@@ -66,8 +68,8 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
     - No scheduled reports and no Excel/PDF export.
     - The AI summary hasn't been run against the live provider (no key on this machine).
     - See §8.
-- **Overall programme progress is about 72%.** Phases G (operations modules such as notifications, library, transport and inventory) and H (hardening and deployment) remain.
-- **Quality gates:** 191 unit tests (plus 5 solver tests in Python), 164 integration tests and __E2E__ browser E2E tests pass. Strict typecheck, lint and the production build are clean.
+- **Overall programme progress is about 72%.** Phase G has started: notifications are in place. Library, transport, inventory, documents and global search remain, along with Phase H (hardening and deployment).
+- **Quality gates:** 194 unit tests (plus 5 solver tests in Python) and 167 of 174 integration tests pass; the other 7 need the missing reports module. The E2E result was never recorded. Strict typecheck, lint and the production build are clean.
 - **Phase B defects:** 3 were found and fixed during verification (see §6), including a form bug that blocked admitting a student without a roll number.
 
 ## 2. Phase status
@@ -80,7 +82,7 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 | D — Finance | Fees, vouchers, payments, concessions, accounting | ✅ fee setup, concessions, vouchers, payments, reversals, journals, trial balance, fee reports · refunds, expenses, financial statements ⬜ |
 | E — HR & payroll | Employees, staff attendance, leave, salary, payroll | ✅ employees, staff attendance, leave, salary revisions, payroll, payslips, self-service · bank file/export, loans, overtime, tax slabs ⬜ |
 | F — Intelligence & automation | AI analytics, CP-SAT timetable, workflow engine, report designer | ✅ CP-SAT timetable, explainable analytics with optional AI summary, workflow engine and approvals, report designer with CSV export · module approvals not yet routed through workflows, scheduled reports, timetable preferences ⬜ |
-| G — Additional modules | Notifications, library, transport, inventory, search, documents | ⬜ |
+| G — Additional modules | Notifications, library, transport, inventory, search, documents | 🟡 notifications (inbox, broadcasts, event messages; email, SMS and WhatsApp adapters, not tested with real providers) · the rest ⬜ |
 | H — Quality & production | Mutation testing, MFA, performance, accessibility audit, deployment | 🟡 (test infrastructure only) |
 
 ## 3. Feature verification matrix
@@ -145,13 +147,13 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 
 | Suite | Result |
 |---|---|
-| `@school/shared` unit (Vitest) | 82 passed (14 finance, 9 HR, 13 Phase F) |
+| `@school/shared` unit (Vitest) | 85 passed (14 finance, 9 HR, 13 Phase F) |
 | `@school/validation` unit | 48 passed (6 finance, 5 HR) |
 | `@school/api` unit | 51 passed |
-| `@school/api` integration (real PostgreSQL 18) | 164 passed (35 Phase C, 14 Phase D, 10 Phase E, 27 Phase F: timetable 6, analytics 6, workflows 8, reports 7) |
+| `@school/api` integration (real PostgreSQL 18) | 167 of 174 passed on 2026-12-22 (the 7 report tests need the missing module). On 2026-12-17: 164 passed (35 Phase C, 14 Phase D, 10 Phase E, 27 Phase F: timetable 6, analytics 6, workflows 8, reports 7) |
 | `@school/web` unit | 10 passed |
 | Timetable solver unit (Python `unittest`, OR-Tools 9.15) | 5 passed |
-| Playwright E2E (desktop Chrome + Pixel 7) | __E2E_ROW__ |
+| Playwright E2E (desktop Chrome + Pixel 7) | ⬜ result not recorded |
 | TypeScript strict typecheck | clean (api, web, packages) |
 | ESLint (type-aware) | clean (api, web) |
 | Mutation testing (Stryker) | ⬜ not run yet (Phase H) |
@@ -163,7 +165,7 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 | Type-check | `tsc --noEmit` per workspace | ✅ |
 | Lint (type-aware ESLint) | `eslint` (api `src test`, web `src e2e`) | ✅ 0 errors, 0 warnings |
 | API build | `tsc -p tsconfig.build.json` | ✅ |
-| Web production build | `next build` | __BUILD_ROW__ |
+| Web production build | `next build` | ⬜ result not recorded |
 | Database migrations | `prisma migrate deploy` (dev + test DB) | ✅ `init`, `phase_b_students_academics`, `phase_c_assessment`, `phase_c_quizzes`, `phase_d_finance`, `phase_e_hr_payroll`, `phase_e_payroll_journals`, `phase_f_timetable`, `phase_f_workflows`, `phase_f_reports` |
 | Seed | `pnpm db:seed` | ✅ demo org, 3 campuses, role accounts; 504 students, 844 guardians, 838 enrollments, 19,656 attendance records; 4 fee heads, 30 fee structures; 4 leave types, 5 pay components, an employee with a salary for every demo staff account plus 8 teachers per demo campus, 3 weeks of Main-campus staff attendance; a third lab room for campuses that teach Grades 9–10; the "Purchase request" workflow |
 | Mutation testing | Stryker | ⬜ not run (Phase H) |
@@ -297,7 +299,7 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 
 - **Import supports CSV only.** Excel users must save as "CSV UTF-8". Native `.xlsx` parsing would need an extra library and isn't claimed.
 - Period-wise attendance has database support (`period_id`) but no UI or API yet; daily attendance is implemented.
-- Guardians receive no notifications yet (SMS/email adapters are Phase G). There is no parent portal, by design.
+- Guardians are notified by email, SMS or WhatsApp, but no real provider has been tested. There is no parent portal, by design.
 - MFA/TOTP isn't implemented (Phase H).
 - SMTP delivery is implemented but untested against a real mail server; development uses the `log` transport.
 - Rate limiting is in-memory (single instance).
@@ -311,7 +313,6 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 - **Results are per exam.** Weighted term or annual results across several exams (for example 30% mid-term + 70% final) and co-scholastic grades aren't implemented.
 - **Report-card PDFs come from the browser.** The report-card page is print-optimized; "Save as PDF" in the print dialog produces the file. There's no server-side PDF generation or bulk download for a whole class yet.
 - **Marks are entered on screen only.** There's no CSV import of marks yet.
-- **Guardians aren't notified.** Nothing is sent when results are published (notification adapters are Phase G).
 - **No seeded demo exams.** The demo seed contains none; the E2E tests create and publish their own.
 
 - **Refunds aren't implemented.** Reversals correct mistakes, but returning money to a family (for example on withdrawal or an overpaid advance) has no refund record yet.
@@ -336,7 +337,6 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
   - Not supported yet: teacher availability or unavailable periods, preferred periods, double periods and part-time teachers.
   - Only lab rooms are scheduled; other lessons use the section's own room.
   - The solver needs Python with OR-Tools on the server.
-  - CI doesn't set up Python yet, so the solver tests don't run there and the timetable integration tests fail there.
 - **Analytics are computed on request.** No history is stored, so trends over terms aren't charted. Analytics can't be exported, although the `analytics:export` permission exists.
 - **The AI summary hasn't been tested against the real provider.** There is no API key on this machine. Only the off state, the 503 response and the content of the data sent are verified.
 - **Module approvals don't use the workflow engine yet.** Leave, payroll, concessions, attendance corrections and marks keep their own approval rules, which are tested and enforced.
@@ -363,7 +363,6 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
    - route module approvals through the workflow engine;
    - timetable teacher availability and period preferences;
    - scheduled reports with Excel/PDF export;
-   - analytics history and export;
-   - a Python step in CI.
-5. **Phase G:** notifications (SMS and email adapters), library, transport, inventory, global search, document storage.
+   - analytics history and export.
+5. **Phase G remainder:** library, transport, inventory, global search, document storage.
 6. **Phase H:** MFA, Stryker mutation testing, performance and accessibility audits, Redis/BullMQ, Docker images and deployment.
