@@ -127,6 +127,13 @@ export class UsersController {
     return this.users.revokeSessions(scope, access, id);
   }
 
+  @Post(':id/reset-mfa')
+  @HttpCode(204)
+  @RequirePermission('users:manage')
+  async resetMfa(@Scope() scope: DataScope, @Access() access: AccessContext, @Param('id', ParseUUIDPipe) id: string) {
+    await this.users.resetMfa(scope, access, id);
+  }
+
   @Delete(':id')
   @HttpCode(204)
   @RequirePermission('users:delete')

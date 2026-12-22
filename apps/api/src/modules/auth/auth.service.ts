@@ -22,6 +22,7 @@ import type { AuthenticatedUser } from '../access/access.decorators.js';
 import { AuditService } from '../audit/audit.service.js';
 import { generateToken, getDummyHash, hashPassword, hashToken, verifyPassword } from './crypto.js';
 import { MailService } from './mail.service.js';
+import { MfaService } from './mfa.service.js';
 import { SessionService, type SessionMeta } from './session.service.js';
 
 const INVALID_CREDENTIALS = 'Invalid email or password.';
@@ -35,6 +36,7 @@ export class AuthService {
     private readonly sessions: SessionService,
     private readonly audit: AuditService,
     private readonly mail: MailService,
+    private readonly mfa: MfaService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -51,6 +53,7 @@ export class AuthService {
         organizationId: true,
         failedLoginCount: true,
         lockedUntil: true,
+        mfaEnabledAt: true,
         organization: { select: { status: true } },
       },
     });
@@ -85,8 +88,8 @@ export class AuthService {
       );
     }
 
-    const valid = await verifyPassword(user.passwordHash, input.password);
-    if (!valid) {
+    /** Counts towards the lockout, for a wrong password and a wrong code alike. */
+    const fail = async (reason: 'BAD_PASSWORD' | 'BAD_CODE') => {
       const failed = user.failedLoginCount + 1;
       const lock = failed >= this.env.LOGIN_MAX_ATTEMPTS;
       await this.prisma.user.update({
@@ -98,7 +101,7 @@ export class AuthService {
             }
           : { failedLoginCount: failed },
       });
-      await recordAttempt(false, lock ? 'LOCKED_NOW' : 'BAD_PASSWORD');
+      await recordAttempt(false, lock ? 'LOCKED_NOW' : reason);
       await this.audit.record({
         action: 'LOGIN_FAILED',
         module: 'auth',
@@ -109,6 +112,9 @@ export class AuthService {
         actorName: `${user.firstName} ${user.lastName}`,
         summary: lock ? 'Account locked after repeated failed sign-ins' : 'Failed sign-in',
       });
+    };
+    if (!(await verifyPassword(user.passwordHash, input.password))) {
+      await fail('BAD_PASSWORD');
       throw new UnauthorizedException(INVALID_CREDENTIALS);
     }
 
@@ -123,6 +129,18 @@ export class AuthService {
     if (user.organization && user.organization.status !== 'ACTIVE') {
       await recordAttempt(false, 'ORG_INACTIVE');
       throw new ForbiddenException('Your organization is not active. Contact support.');
+    }
+
+    if (user.mfaEnabledAt) {
+      const ask = (message: string) => new UnauthorizedException({ statusCode: 401, error: 'Unauthorized', message, issues: [{ path: 'code', message }] });
+      if (!input.code) {
+        await recordAttempt(false, 'CODE_NEEDED');
+        throw ask('Enter the code from your authenticator app.');
+      }
+      if (!(await this.mfa.verify(user.id, input.code))) {
+        await fail('BAD_CODE');
+        throw ask('This code is not right, or it was already used.');
+      }
     }
 
     const session = await this.sessions.create(user.id, meta);

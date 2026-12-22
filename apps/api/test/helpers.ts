@@ -120,8 +120,8 @@ export class Client {
     this.agent = request.agent(app.getHttpServer());
   }
 
-  async login(email: string, password = PASSWORD) {
-    const res = await this.agent.post('/api/v1/auth/login').send({ email, password });
+  async login(email: string, password = PASSWORD, code?: string) {
+    const res = await this.agent.post('/api/v1/auth/login').send({ email, password, code });
     const cookies = ([] as string[]).concat(res.headers['set-cookie'] ?? []);
     const csrf = cookies.find((c) => c.startsWith(`${CSRF_COOKIE}=`));
     if (csrf) this.csrf = decodeURIComponent(csrf.split(';')[0]!.split('=')[1]!);
@@ -143,6 +143,10 @@ export class Client {
   put(path: string, body: object = {}, campus?: string) {
     const r = this.agent.put(`/api/v1${path}`).set(CSRF_HEADER, this.csrf).send(body);
     return campus ? r.set('x-campus-id', campus) : r;
+  }
+  /** multipart/form-data with one file in `file`. */
+  upload(path: string, fields: Record<string, string>, data: Buffer, filename: string) {
+    return this.agent.post(`/api/v1${path}`).set(CSRF_HEADER, this.csrf).field(fields).attach('file', data, { filename });
   }
   delete(path: string, campus?: string) {
     const r = this.agent.delete(`/api/v1${path}`).set(CSRF_HEADER, this.csrf);

@@ -1,0 +1,17 @@
+.git
+.github
+**/node_modules
+**/dist
+**/.next
+**/.turbo
+**/.data
+**/.env
+**/.env.*
+!**/.env.example
+**/.venv
+**/__pycache__
+**/*.tsbuildinfo
+**/test-results
+**/playwright-report
+**/coverage
+apps/api/src/generated

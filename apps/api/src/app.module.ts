@@ -61,6 +61,9 @@ import { TransportController } from './modules/transport/transport.controller.js
 import { TransportService } from './modules/transport/transport.service.js';
 import { InventoryController } from './modules/inventory/inventory.controller.js';
 import { InventoryService } from './modules/inventory/inventory.service.js';
+import { DocumentsController } from './modules/documents/documents.controller.js';
+import { DocumentStorage } from './modules/documents/document-storage.js';
+import { DocumentsService } from './modules/documents/documents.service.js';
 import { LoansService } from './modules/hr/loans.service.js';
 import { OvertimeService } from './modules/hr/overtime.service.js';
 import { PayrollSetupService } from './modules/hr/payroll-setup.service.js';
@@ -103,6 +106,7 @@ import { AuditService } from './modules/audit/audit.service.js';
 import { AuthController } from './modules/auth/auth.controller.js';
 import { AuthService } from './modules/auth/auth.service.js';
 import { MailService } from './modules/auth/mail.service.js';
+import { MfaService } from './modules/auth/mfa.service.js';
 import { SessionService } from './modules/auth/session.service.js';
 import { CampusesController } from './modules/campuses/campuses.controller.js';
 import { CampusesService } from './modules/campuses/campuses.service.js';
@@ -195,6 +199,7 @@ class CoreModule {}
     LibraryController,
     TransportController,
     InventoryController,
+    DocumentsController,
     PayrollSetupController,
     PayslipsController,
     TimetableController,
@@ -210,6 +215,7 @@ class CoreModule {}
   ],
   providers: [
     SessionService,
+    MfaService,
     AuthService,
     AccessService,
     OrganizationsService,
@@ -249,6 +255,8 @@ class CoreModule {}
     LoansService,
     OvertimeService,
     PayrollSetupService,
+    DocumentsService,
+    DocumentStorage,
     InventoryService,
     TransportService,
     LibraryService,
