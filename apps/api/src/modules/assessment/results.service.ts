@@ -11,7 +11,7 @@ import {
   type StudentResult,
   type SubjectResult,
 } from '@school/shared';
-import type { ResultsQuery, WithdrawResultsInput } from '@school/validation';
+import type { ReportCardsQuery, ResultsQuery, WithdrawResultsInput } from '@school/validation';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import { fromDateOnly, present } from '../../common/dates.js';
@@ -55,7 +55,7 @@ export class ResultsService {
 
   // ── Computation ────────────────────────────────────────────────────────────
 
-  private async scaleOf(gradingScaleId: string) {
+  async scaleOf(gradingScaleId: string) {
     const scale = await this.prisma.gradingScale.findUniqueOrThrow({
       where: { id: gradingScaleId },
       select: { name: true, passingPercent: true, bands: { select: { grade: true, minPercent: true, maxPercent: true, gradePoint: true, isPassing: true, remark: true }, orderBy: { minPercent: 'desc' } } },
@@ -143,7 +143,7 @@ export class ResultsService {
     return { rows: sectionFilter ? rows.filter((r) => sectionFilter(r.sectionId)) : rows, scale };
   }
 
-  private summarize(rows: { percentage: number; isPass: boolean; grade: string | null; subjects: SubjectResult[] }[]) {
+  summarize(rows: { percentage: number; isPass: boolean; grade: string | null; subjects: Pick<SubjectResult, 'subjectCode' | 'subjectName' | 'percentage' | 'isPass'>[] }[]) {
     const count = rows.length;
     const passed = rows.filter((r) => r.isPass).length;
     const gradeDistribution: Record<string, number> = {};
@@ -172,7 +172,7 @@ export class ResultsService {
     };
   }
 
-  private sectionVisible(rs: RecordScope, campusId: string) {
+  sectionVisible(rs: RecordScope, campusId: string) {
     const full = rs.fullCampusIds.includes(campusId);
     return (sectionId: string) => full || rs.sectionIds.includes(sectionId);
   }
@@ -357,6 +357,9 @@ export class ResultsService {
     return this.prisma.$transaction(async (tx) => {
       const { count } = await tx.exam.updateMany({ where: { id: examId, status: 'PUBLISHED' }, data: { status: 'SCHEDULED' } });
       if (!count) throw new ConflictException('The exam was changed by someone else. Reload and try again.');
+      // The update above locks the exam row; publishing a term result locks it too, so neither can slip past the other.
+      const used = await tx.termResultPublication.findFirst({ where: { withdrawnAt: null, termResult: { exams: { some: { examId } } } }, select: { termResult: { select: { name: true } } } });
+      if (used) throw new ConflictException(`These results are part of the published result “${used.termResult.name}”. Withdraw that first.`);
       await tx.examPublication.updateMany({
         where: { examId, withdrawnAt: null },
         data: { withdrawnAt: new Date(), withdrawnById: viewer.userId, withdrawReason: input.reason },
@@ -371,7 +374,7 @@ export class ResultsService {
 
   // ── Student-facing views ───────────────────────────────────────────────────
 
-  private async visibleStudent(rs: RecordScope, studentId: string) {
+  async visibleStudent(rs: RecordScope, studentId: string) {
     const student = await this.prisma.student.findFirst({
       where: { AND: [{ id: studentId }, RecordScopeService.studentWhere(rs)] },
       select: { id: true, firstName: true, lastName: true, admissionNumber: true, dateOfBirth: true, gender: true, campusId: true },
@@ -403,14 +406,66 @@ export class ResultsService {
     return present(rows);
   }
 
-  /** Everything a printable report card needs, from the published snapshot. */
+  /** The parts of a report card that don't depend on marks: student, roll number, guardian and attendance. */
+  async cardPeople(studentIds: string[], placements: ReadonlyMap<string, string>, exam: { academicYearId: string; startDate: Date; endDate: Date }, from: Date) {
+    const [students, enrollments, guardians, attendance] = await Promise.all([
+      this.prisma.student.findMany({ where: { id: { in: studentIds } }, select: { id: true, firstName: true, lastName: true, admissionNumber: true, dateOfBirth: true, gender: true } }),
+      this.prisma.enrollment.findMany({ where: { ...rosterWindow(exam), studentId: { in: studentIds } }, select: { studentId: true, sectionId: true, rollNumber: true }, orderBy: { startDate: 'asc' } }),
+      this.prisma.studentGuardian.findMany({ where: { studentId: { in: studentIds }, isPrimary: true }, select: { studentId: true, relationship: true, guardian: { select: { firstName: true, lastName: true } } } }),
+      this.prisma.studentAttendance.groupBy({
+        by: ['studentId', 'status'],
+        where: { studentId: { in: studentIds }, date: { gte: from, lte: exam.endDate }, periodId: null },
+        _count: { _all: true },
+      }),
+    ]);
+    return new Map(
+      students.map((student) => {
+        const guardian = guardians.find((g) => g.studentId === student.id);
+        const counts: AttendanceCounts = {};
+        for (const a of attendance) if (a.studentId === student.id) counts[a.status] = a._count._all;
+        return [
+          student.id,
+          {
+            student: { ...student, rollNumber: enrollments.findLast((e) => e.studentId === student.id && e.sectionId === placements.get(student.id))?.rollNumber ?? null },
+            guardian: guardian ? { relationship: guardian.relationship, guardian: guardian.guardian } : null,
+            attendance: { ...summarizeAttendance(counts), counts, from: fromDateOnly(from), to: fromDateOnly(exam.endDate) },
+          },
+        ] as const;
+      }),
+    );
+  }
+
+  /** Which students' cards the viewer asked for and may see: one student, or a whole section. */
+  async cardStudentWhere(rs: RecordScope, campusId: string, q: ReportCardsQuery): Promise<{ studentId?: string; sectionId?: string; student?: Prisma.StudentWhereInput }> {
+    if (q.studentId) {
+      await this.visibleStudent(rs, q.studentId);
+      return { studentId: q.studentId };
+    }
+    if (!this.sectionVisible(rs, campusId)(q.sectionId!)) throw new NotFoundException('Section not found.');
+    return { sectionId: q.sectionId!, student: RecordScopeService.studentWhere(rs) };
+  }
+
+  async cardHeader(organizationId: string, campusId: string) {
+    const [organization, campus] = await Promise.all([
+      this.prisma.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { name: true, logoUrl: true } }),
+      this.prisma.campus.findUniqueOrThrow({ where: { id: campusId }, select: { name: true, address: true, phone: true, email: true } }),
+    ]);
+    return { organization, campus };
+  }
+
   async reportCard(viewer: Viewer, examId: string, studentId: string) {
+    return (await this.reportCards(viewer, examId, { studentId }))[0]!;
+  }
+
+  /** Everything printable report cards need, from the published snapshot. A section's cards come in roll-number order. */
+  async reportCards(viewer: Viewer, examId: string, q: ReportCardsQuery) {
     const rs = await this.access.resolve(viewer);
-    const student = await this.visibleStudent(rs, studentId);
     const exam = await this.access.examInScope(rs.organizationId, rs.campusIds, examId);
-    const result = await this.prisma.examResult.findFirst({
-      where: { examId, studentId, publication: { withdrawnAt: null } },
+    const live = { examId, publication: { withdrawnAt: null } } satisfies Prisma.ExamResultWhereInput;
+    const results = await this.prisma.examResult.findMany({
+      where: { ...live, ...(await this.cardStudentWhere(rs, exam.campusId, q)) },
       select: {
+        studentId: true,
         classId: true,
         sectionId: true,
         totalObtained: true,
@@ -427,47 +482,45 @@ export class ResultsService {
         section: { select: { name: true } },
       },
     });
-    if (!result) throw new NotFoundException('No published result for this student in this exam.');
-    const [scale, org, campus, classSize, sectionSize, enrollment, guardian, attendance] = await Promise.all([
+    if (!results.length) throw new NotFoundException(q.studentId ? 'No published result for this student in this exam.' : 'No published results for this section in this exam.');
+    const [scale, header, people, classSizes, sectionSizes] = await Promise.all([
       this.scaleOf(exam.gradingScaleId),
-      this.prisma.organization.findUniqueOrThrow({ where: { id: rs.organizationId }, select: { name: true, logoUrl: true } }),
-      this.prisma.campus.findUniqueOrThrow({ where: { id: exam.campusId }, select: { name: true, address: true, phone: true, email: true } }),
-      this.prisma.examResult.count({ where: { examId, classId: result.classId, publication: { withdrawnAt: null } } }),
-      this.prisma.examResult.count({ where: { examId, sectionId: result.sectionId, publication: { withdrawnAt: null } } }),
-      this.prisma.enrollment.findFirst({ where: rosterWhere(result.sectionId, exam), select: { rollNumber: true } }),
-      this.prisma.studentGuardian.findFirst({ where: { studentId, isPrimary: true }, select: { relationship: true, guardian: { select: { firstName: true, lastName: true } } } }),
-      this.prisma.studentAttendance.groupBy({
-        by: ['status'],
-        where: { studentId, date: { gte: exam.academicYear.startDate, lte: exam.endDate }, periodId: null },
-        _count: { _all: true },
-      }),
+      this.cardHeader(rs.organizationId, exam.campusId),
+      this.cardPeople(results.map((x) => x.studentId), new Map(results.map((x) => [x.studentId, x.sectionId])), exam, exam.academicYear.startDate),
+      this.prisma.examResult.groupBy({ by: ['classId'], where: live, _count: { _all: true } }),
+      this.prisma.examResult.groupBy({ by: ['sectionId'], where: live, _count: { _all: true } }),
     ]);
-    const counts: AttendanceCounts = {};
-    for (const a of attendance) counts[a.status] = a._count._all;
-    const band = scale.bands.find((b) => b.grade === result.grade);
-    return present({
-      organization: org,
-      campus,
-      exam: { id: exam.id, name: exam.name, type: exam.type, startDate: exam.startDate, endDate: exam.endDate, academicYear: exam.academicYear.name, session: exam.academicSession?.name ?? null },
-      student: { ...student, rollNumber: enrollment?.rollNumber ?? null, className: result.schoolClass.name, sectionName: result.section.name },
-      guardian,
-      result: {
-        totalObtained: Number(result.totalObtained),
-        totalMax: Number(result.totalMax),
-        percentage: Number(result.percentage),
-        grade: result.grade,
-        gradePoint: result.gradePoint === null ? null : Number(result.gradePoint),
-        remark: band?.remark ?? null,
-        isPass: result.isPass,
-        sectionRank: result.sectionRank,
-        classRank: result.classRank,
-        sectionSize,
-        classSize,
-        subjects: result.subjects as unknown as SubjectResult[],
-        publishedAt: result.publication.publishedAt,
-      },
-      attendance: { ...summarizeAttendance(counts), counts, from: fromDateOnly(exam.academicYear.startDate), to: fromDateOnly(exam.endDate) },
-      gradingScale: scale,
+    const cards = results.map((result) => {
+      const person = people.get(result.studentId)!;
+      return {
+        ...header,
+        exam: { id: exam.id, name: exam.name, type: exam.type, startDate: exam.startDate, endDate: exam.endDate, academicYear: exam.academicYear.name, session: exam.academicSession?.name ?? null },
+        student: { ...person.student, className: result.schoolClass.name, sectionName: result.section.name },
+        guardian: person.guardian,
+        result: {
+          totalObtained: Number(result.totalObtained),
+          totalMax: Number(result.totalMax),
+          percentage: Number(result.percentage),
+          grade: result.grade,
+          gradePoint: result.gradePoint === null ? null : Number(result.gradePoint),
+          remark: scale.bands.find((b) => b.grade === result.grade)?.remark ?? null,
+          isPass: result.isPass,
+          sectionRank: result.sectionRank,
+          classRank: result.classRank,
+          sectionSize: sectionSizes.find((x) => x.sectionId === result.sectionId)!._count._all,
+          classSize: classSizes.find((x) => x.classId === result.classId)!._count._all,
+          subjects: result.subjects as unknown as SubjectResult[],
+          publishedAt: result.publication.publishedAt,
+        },
+        attendance: person.attendance,
+        gradingScale: scale,
+      };
     });
+    return present(cards.sort(byRollNumber));
   }
+}
+
+/** Roll number first, then name; students without a roll number come last. */
+export function byRollNumber(a: { student: { rollNumber: number | null; firstName: string } }, b: { student: { rollNumber: number | null; firstName: string } }): number {
+  return (a.student.rollNumber ?? 1e9) - (b.student.rollNumber ?? 1e9) || a.student.firstName.localeCompare(b.student.firstName);
 }

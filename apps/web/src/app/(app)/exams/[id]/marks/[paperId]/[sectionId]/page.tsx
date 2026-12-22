@@ -3,7 +3,7 @@
 import { use, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, CheckCircle2, Lock, RotateCcw, Save, Send, Undo2 } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Download, FileUp, Lock, RotateCcw, Save, Send, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@school/ui/button';
 import { Alert, Card, CardContent, Skeleton, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@school/ui/display';
@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { cn } from '@school/ui/lib/utils';
 import { api } from '@/lib/api';
 import { formatDate, formatRelative } from '@/lib/format';
+import { marksTemplate, readMarksCsv, type ImportedMark, type MarksImportResult } from '@/lib/marks-import';
 import { PageHeader } from '@/components/page-header';
 import { formatMarks, SheetStatusBadge } from '@/features/assessment/shared';
 import type { MarkSheetDetail } from '@/features/assessment/types';
@@ -45,6 +46,70 @@ function initialRows(data: MarkSheetDetail): Record<string, RowState> {
   );
 }
 
+/** Checks a CSV file and, only if every row is fine, fills the sheet. Nothing is saved until the teacher saves. */
+function ImportDialog({ data, onClose, onApply }: { data: MarkSheetDetail; onClose: () => void; onApply: (marks: ImportedMark[]) => void }) {
+  const [file, setFile] = useState<{ name: string; result: MarksImportResult } | null>(null);
+  const errors = file?.result.errors ?? [];
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Import marks from CSV</DialogTitle>
+          <DialogDescription>Download the template, fill in the Marks column (write “AB” or put “Yes” under Absent for absent students) and save it as CSV. Students are matched by admission number.</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-1.5">
+          <Label htmlFor="marks-file">CSV file</Label>
+          <Input
+            id="marks-file"
+            type="file"
+            accept=".csv,text/csv"
+            onChange={async (e) => {
+              const picked = e.target.files?.[0];
+              setFile(picked ? { name: picked.name, result: readMarksCsv(await picked.text(), data.students, data.paper.maxMarks) } : null);
+            }}
+          />
+        </div>
+        {file && errors.length > 0 && (
+          <Alert variant="destructive">
+            <div className="space-y-1">
+              <p className="font-medium">
+                {errors.length === 1 ? '1 problem' : `${errors.length} problems`}. Fix the file and choose it again; nothing was imported.
+              </p>
+              <ul className="max-h-48 list-disc space-y-0.5 overflow-y-auto pl-4 text-sm">
+                {errors.slice(0, 50).map((e) => (
+                  <li key={e}>{e}</li>
+                ))}
+              </ul>
+            </div>
+          </Alert>
+        )}
+        {file && errors.length === 0 && (
+          <Alert variant="info">
+            <span>
+              {file.result.marks.length} of {data.students.length} students will be filled in, {file.result.marks.filter((m) => m.absent).length} of them absent.
+              {file.result.blank > 0 && ` ${file.result.blank} left empty in the file won’t change.`} Check the sheet, then save.
+            </span>
+          </Alert>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            disabled={!file || errors.length > 0}
+            onClick={() => {
+              onApply(file!.result.marks);
+              onClose();
+            }}
+          >
+            Fill in marks
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function MarksEntryPage({ params }: { params: Promise<{ id: string; paperId: string; sectionId: string }> }) {
   const { id, paperId, sectionId } = use(params);
   const queryClient = useQueryClient();
@@ -57,6 +122,7 @@ export default function MarksEntryPage({ params }: { params: Promise<{ id: strin
   const [busy, setBusy] = useState<'save' | 'submit' | 'review' | 'reopen' | null>(null);
   const [dialog, setDialog] = useState<'return' | 'reopen' | null>(null);
   const [note, setNote] = useState('');
+  const [importing, setImporting] = useState(false);
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
 
   if (data && query.dataUpdatedAt !== loadedAt) {
@@ -148,6 +214,21 @@ export default function MarksEntryPage({ params }: { params: Promise<{ id: strin
       setNote('');
     });
 
+  const applyImport = (marks: ImportedMark[]) => {
+    setRows((prev) => ({ ...prev, ...Object.fromEntries(marks.map((m) => [m.studentId, { marks: m.marks, absent: m.absent, remarks: m.remarks ?? prev[m.studentId]?.remarks ?? '' }])) }));
+    setDirty(true);
+    toast.success(`${marks.length} students filled in`, { description: 'Check the marks, then save.' });
+  };
+  const downloadTemplate = () => {
+    // The BOM makes Excel read the file as UTF-8.
+    const url = URL.createObjectURL(new Blob(['\ufeff', marksTemplate(data.students, rows)], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `marks-${data.paper.subject.code}-${data.paper.schoolClass.name}-${data.section.name}.csv`.replace(/[^\w.-]+/g, '-');
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const focusRow = (index: number) => {
     const el = inputs.current[index];
     if (el) {
@@ -166,6 +247,16 @@ export default function MarksEntryPage({ params }: { params: Promise<{ id: strin
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <SheetStatusBadge status={sheet.status} />
+            {editable && data.students.length > 0 && (
+              <>
+                <Button variant="outline" onClick={downloadTemplate}>
+                  <Download /> Template
+                </Button>
+                <Button variant="outline" onClick={() => setImporting(true)}>
+                  <FileUp /> Import CSV
+                </Button>
+              </>
+            )}
             <Button variant="ghost" asChild>
               <Link href={`/exams/${id}?tab=marks`}>
                 <ArrowLeft /> Mark sheets
@@ -295,7 +386,7 @@ export default function MarksEntryPage({ params }: { params: Promise<{ id: strin
                           aria-label={`Remarks for ${name}`}
                           className="h-9"
                           value={r.remarks}
-                          maxLength={500}
+                          maxLength={300}
                           disabled={!editable}
                           onChange={(e) => update(s.id, { remarks: e.target.value })}
                         />
@@ -340,6 +431,7 @@ export default function MarksEntryPage({ params }: { params: Promise<{ id: strin
         </div>
       </div>
 
+      {importing && <ImportDialog data={data} onClose={() => setImporting(false)} onApply={applyImport} />}
       <Dialog open={dialog !== null} onOpenChange={(o) => !o && setDialog(null)}>
         <DialogContent className="max-w-md">
           <DialogHeader>

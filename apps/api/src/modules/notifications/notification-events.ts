@@ -139,6 +139,19 @@ export class NotificationEvents implements OnModuleDestroy {
       where: { publicationId },
       select: { organizationId: true, campusId: true, studentId: true, exam: { select: { name: true } }, student: { select: { firstName: true, lastName: true, userId: true } } },
     });
+    await this.announceResults(results.map((r) => ({ ...r, examName: r.exam.name })));
+  }
+
+  /** The same message for a published term or annual result. */
+  async termResultPublished(publicationId: string) {
+    const rows = await this.prisma.termResultRow.findMany({
+      where: { publicationId },
+      select: { organizationId: true, campusId: true, studentId: true, publication: { select: { termResult: { select: { name: true } } } }, student: { select: { firstName: true, lastName: true, userId: true } } },
+    });
+    await this.announceResults(rows.map((r) => ({ ...r, examName: r.publication.termResult.name })));
+  }
+
+  private async announceResults(results: { organizationId: string; campusId: string; studentId: string; examName: string; student: { firstName: string; lastName: string; userId: string | null } }[]) {
     if (!results.length) return;
     const contacts = await this.notifications.guardianContacts(results.map((r) => r.studentId));
     for (const r of results) {
@@ -148,7 +161,7 @@ export class NotificationEvents implements OnModuleDestroy {
         event: 'RESULT_PUBLISHED',
         userIds: r.student.userId ? [r.student.userId] : [],
         contacts: contacts.get(r.studentId) ?? [],
-        vars: { studentName: fullName(r.student), examName: r.exam.name },
+        vars: { studentName: fullName(r.student), examName: r.examName },
       });
     }
   }

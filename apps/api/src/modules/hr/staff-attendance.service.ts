@@ -46,12 +46,12 @@ export class StaffAttendanceService {
       }),
       this.prisma.leaveRequest.findMany({
         where: { campusId, status: 'APPROVED', startDate: { lte: toDateOnly(date) }, endDate: { gte: toDateOnly(date) } },
-        select: { employeeId: true, leaveType: { select: { name: true, isPaid: true } } },
+        select: { employeeId: true, isHalfDay: true, leaveType: { select: { name: true, isPaid: true } } },
       }),
       payrollLocked(this.prisma, campusId, date.slice(0, 7)),
     ]);
     const byEmployee = new Map(records.map((r) => [r.employeeId, r]));
-    const leaveBy = new Map(leave.map((l) => [l.employeeId, l.leaveType]));
+    const leaveBy = new Map(leave.map((l) => [l.employeeId, { ...l.leaveType, isHalfDay: l.isHalfDay }]));
     const holiday = cal.holidays.length > 0;
     const workingDay = workingDatesIn({ startDate: date, endDate: date }, cal).length === 1;
     const past = date < today;
@@ -86,7 +86,7 @@ export class StaffAttendanceService {
       const [onRoll, leave] = await Promise.all([
         tx.employee.findMany({ where: { ...onRollWhere(scope.organizationId, input.campusId, input.date), id: { in: ids } }, select: { id: true } }),
         tx.leaveRequest.findMany({
-          where: { employeeId: { in: ids }, status: 'APPROVED', startDate: { lte: toDateOnly(input.date) }, endDate: { gte: toDateOnly(input.date) } },
+          where: { employeeId: { in: ids }, status: 'APPROVED', isHalfDay: false, startDate: { lte: toDateOnly(input.date) }, endDate: { gte: toDateOnly(input.date) } },
           select: { employeeId: true },
         }),
       ]);
@@ -95,7 +95,7 @@ export class StaffAttendanceService {
       const bad = input.records.find((r) => !allowed.has(r.employeeId));
       if (bad) throw new BadRequestException('Some employees are not on this campus roll for that date.');
       const leaveless = input.records.find((r) => r.status === 'ON_LEAVE' && !onLeave.has(r.employeeId));
-      if (leaveless) throw new BadRequestException('"On leave" needs an approved leave request covering that day.');
+      if (leaveless) throw new BadRequestException('"On leave" needs an approved full-day leave request covering that day. For half-day leave, mark a half day.');
 
       const date = toDateOnly(input.date);
       for (const r of input.records) {

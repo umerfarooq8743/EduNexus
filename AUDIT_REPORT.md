@@ -7,7 +7,7 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 
 ## 1. Executive summary
 
-> **Repository re-check, 2026-12-22.** The `.gitignore` rule `reports/` also matched source folders, so the report designer's API module and web page were never committed. Until they are pushed, the API doesn't build from a fresh clone and the 7 report integration tests fail. The ignore rule is fixed. With the reports module left out, the other 172 integration tests pass.
+> **Repository re-check, 2026-12-22.** The `.gitignore` rule `reports/` also matched source folders, so the report designer's API module and web page were never committed. The ignore rule is fixed and the module has been rewritten from its tests and documentation; all report tests pass.
 
 - **Phase A (Foundation) is complete and verified:** monorepo, authentication, sessions, RBAC with a visual permission matrix, multi-campus and organization isolation, organizations, campuses, users, roles, 13 master-data entities, the immutable audit log, the design system and a real-data dashboard.
 - **Phase B (Students & Academics) is complete and verified:**
@@ -26,7 +26,9 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
   - Assignments with hand-in tracking and grading.
   - Students' published results on their profile.
   - Online quizzes: question bank, timed attempts with server-side deadlines, automatic marking, teacher marking of written answers, per-question analysis. Students sign in with an account linked to their student record.
-  - **Not implemented:** weighted term/annual results across several exams, bulk report-card download and marks CSV import (see §8).
+  - Term and annual results that combine several exams by weight, with their own publication, history and report cards.
+  - Marks import from CSV, and report cards for a whole section in one print or PDF.
+  - **Not implemented:** co-scholastic grades and server-side PDF files (see §8).
 - **Phase D (Finance) is implemented and verified for fee management and core accounting, with honest gaps listed below:**
   - Fee heads and per-class fee structures (monthly, annual and one-time fees, due day, late fee).
   - Concessions and scholarships with an approval step by someone other than the requester.
@@ -45,7 +47,8 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
   - Append-only salary revisions with allowances and deductions; amounts and bank details never written to the audit log; account numbers masked.
   - Monthly payroll: HR prepares, someone else (finance) finalizes, pays or reverses. Unpaid days come from absences and unpaid leave; joiners and leavers are prorated; payslips are frozen by database triggers; salary journals are posted to the books.
   - Printable payslips, and **My leave & pay** for every employee: balances, requests and their own payslips.
-  - **Not implemented:** bank transfer file and payroll export, loans and advances, overtime, tax slabs, leave carry-forward and half-day leave, biometric attendance devices (see §8).
+  - Half-day leave, leave carry-forward, overtime, staff loans and advances, income tax from slabs entered by HR, and CSV exports of finalized payroll (bank transfers and register).
+  - **Not implemented:** biometric attendance devices (see §8).
 - **Phase F (Intelligence & Automation) is implemented and verified. Its gaps are listed below:**
   - **Smart timetable.** The Google OR-Tools CP-SAT solver runs in a Python process; **no LLM is used**.
     - A pre-solve check explains what blocks generation.
@@ -70,8 +73,8 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
     - No scheduled reports and no Excel/PDF export.
     - The AI summary hasn't been run against the live provider (no key on this machine).
     - See §8.
-- **Overall programme progress is about 72%.** Phase G has started: notifications are in place. Library, transport, inventory, documents and global search remain, along with Phase H (hardening and deployment).
-- **Quality gates:** 196 unit tests (plus 5 solver tests in Python) and 172 of 179 integration tests pass; the other 7 need the missing reports module. See §4.1 for the E2E result. Strict typecheck, lint and the production build are clean.
+- **Overall programme progress is about 96% (an estimate).** All planned modules are in place, with two-step sign-in, record search and Docker deployment. What remains is listed in §9.
+- **Quality gates:** 221 unit tests (plus 5 solver tests in Python), all 224 integration tests and all 85 E2E tests pass. See §4.1 for the E2E result. Strict typecheck, lint and the production build are clean.
 - **Phase B defects:** 3 were found and fixed during verification (see §6), including a form bug that blocked admitting a student without a roll number.
 
 ## 2. Phase status
@@ -80,12 +83,12 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 |---|---|---|
 | A — Foundation | Monorepo, auth, RBAC, multi-campus, organizations, master data, design system, audit | ✅ |
 | B — Students & academics | Admissions, students, guardians, enrollment, promotions, student attendance, curriculum, teacher assignments, CSV import | ✅ (timetable generation was added in Phase F) |
-| C — Assessment | Exams, quizzes, assignments, marks, results, report cards | ✅ exams, marks, results, report cards, assignments, quizzes · multi-exam term results ⬜ |
+| C — Assessment | Exams, quizzes, assignments, marks, results, report cards | ✅ exams, marks, results, report cards, assignments, quizzes, weighted term and annual results |
 | D — Finance | Fees, vouchers, payments, concessions, accounting | ✅ fee setup, concessions, vouchers, payments, reversals, journals, trial balance, fee reports, expenses, refunds, profit and loss, balance sheet · payment gateway, bulk vouchers, per-head income accounts ⬜ |
-| E — HR & payroll | Employees, staff attendance, leave, salary, payroll | ✅ employees, staff attendance, leave, salary revisions, payroll, payslips, self-service · bank file/export, loans, overtime, tax slabs ⬜ |
+| E — HR & payroll | Employees, staff attendance, leave, salary, payroll | ✅ employees, staff attendance, leave, salary revisions, payroll, payslips, self-service, half-day leave, carry-forward, overtime, loans, tax slabs, bank file and register export · biometric devices ⬜ |
 | F — Intelligence & automation | AI analytics, CP-SAT timetable, workflow engine, report designer | ✅ CP-SAT timetable, explainable analytics with optional AI summary, workflow engine and approvals, report designer with CSV export · module approvals not yet routed through workflows, scheduled reports, timetable preferences ⬜ |
-| G — Additional modules | Notifications, library, transport, inventory, search, documents | 🟡 notifications (inbox, broadcasts, event messages; email, SMS and WhatsApp adapters, not tested with real providers) · the rest ⬜ |
-| H — Quality & production | Mutation testing, MFA, performance, accessibility audit, deployment | 🟡 (test infrastructure only) |
+| G — Additional modules | Notifications, library, transport, inventory, search, documents | 🟡 notifications (inbox, broadcasts, event messages; email, SMS and WhatsApp adapters, not tested with real providers), library (catalogue, lending, fines), transport (vehicles, routes, seats, fares on fee vouchers), inventory (stock, purchase orders, assets), documents (private files with checked types), record search · smaller gaps in §9 ⬜ |
+| H — Quality & production | Mutation testing, MFA, performance, accessibility audit, deployment | 🟡 two-step sign-in, first-administrator setup, Docker images checked in CI · mutation testing, load tests, accessibility audit ⬜ |
 
 ## 3. Feature verification matrix
 
@@ -120,6 +123,8 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 | Report cards (print / Save as PDF) | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ |
 | Assignments & submissions | ✅ | ✅ | ✅ | ✅ | ✅ (schemas) | ✅ | ✅ |
 | Student results on profile | ✅ | ✅ | ✅ | ✅ | — | ✅ | ⬜ |
+| Term and annual results (weights, publish, withdraw, report cards) | ✅ | ✅ | ✅ (snapshot and exam-guard triggers) | ✅ | ✅ (weighting, pass rule) | ✅ | 🟡 (create and wait; publishing tested at integration level) |
+| Marks import from CSV | ✅ | n/a (uses normal save) | n/a | ✅ | ✅ | n/a | ✅ |
 | Quizzes (question bank, attempts, auto-marking) | ✅ | ✅ | ✅ (one-open-attempt index, frozen-questions trigger) | ✅ | ✅ (grading, normalization, schemas) | ✅ | ✅ |
 | Student sign-in accounts (linked to a student record) | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ (student takes a quiz) |
 | Fee heads & fee structures | ✅ | ✅ | ✅ | ✅ | ✅ (schemas) | ✅ | ✅ (view; edit button hidden for accountants) |
@@ -138,6 +143,10 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 | Salary revisions (append-only) | ✅ | ✅ | ✅ (append-only trigger) | ✅ | ✅ (schemas) | ✅ | ⬜ (integration only) |
 | Payroll runs (prepare → finalize → pay / reverse) | ✅ | ✅ | ✅ (one live run per month, guard and frozen triggers) | ✅ | ✅ (payslip arithmetic) | ✅ | ✅ (prepare, finalize, reverse; pay at integration level) |
 | Payslips & self-service (My leave & pay) | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ (teacher sees own payslip) |
+| Overtime (record → approve → paid in payroll) | ✅ | ✅ | ✅ (one live entry per day) | ✅ | ✅ (arithmetic) | ✅ | ✅ (record, approve, cancel) |
+| Staff loans (request → approve → pay out → repay) | ✅ | ✅ | ✅ (terms and repayment guards) | ✅ | ✅ (deduction order) | ✅ | ✅ |
+| Income tax tables and overtime rate | ✅ | ✅ | ✅ (no-overlap constraint) | ✅ | ✅ (slab arithmetic) | ✅ | ✅ (tax table) |
+| Payroll CSV exports (bank, register) | ✅ | ✅ | — | ✅ | ✅ (CSV cell guard) | ✅ | ✅ (register) |
 | Smart timetable (check, CP-SAT generate, move, publish, My timetable) | ✅ | ✅ | ✅ (one published per campus and year, frozen-lessons triggers) | ✅ | ✅ (slot maths; 5 solver tests in Python) | ✅ | ✅ (generate → publish; teacher's own timetable) |
 | Performance analytics (risk levels, sections, subjects) | ✅ | ✅ | n/a (computed from live data) | ✅ | ✅ (risk rules, statistics) | ✅ | ✅ (campus admin, teacher scope, accountant denied) |
 | AI summary of analytics (optional) | ✅ | ✅ | n/a | ✅ | ✅ (facts contain no names or ids) | 🟡 (off state and 503 tested; never run with a real key) | 🟡 (off state shown) |
@@ -151,13 +160,13 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 
 | Suite | Result |
 |---|---|
-| `@school/shared` unit (Vitest) | 87 passed (16 finance, 9 HR, 13 Phase F) |
+| `@school/shared` unit (Vitest) | 104 passed (16 finance, 14 HR, 13 Phase F) |
 | `@school/validation` unit | 48 passed (6 finance, 5 HR) |
-| `@school/api` unit | 51 passed |
-| `@school/api` integration (real PostgreSQL 18) | 172 of 179 passed on 2026-12-22 (the 7 report tests need the missing module). On 2026-12-17: 164 passed (35 Phase C, 14 Phase D, 10 Phase E, 27 Phase F: timetable 6, analytics 6, workflows 8, reports 7) |
-| `@school/web` unit | 10 passed |
+| `@school/api` unit | 55 passed |
+| `@school/api` integration (real PostgreSQL) | 224 passed on 2026-12-22 with PostgreSQL 16. On 2026-12-17, with PostgreSQL 18: 164 passed |
+| `@school/web` unit | 14 passed |
 | Timetable solver unit (Python `unittest`, OR-Tools 9.15) | 5 passed |
-| Playwright E2E (desktop Chrome) | 🟡 2026-12-22, without the reports module: 65 passed; 1 leave test failed because it asks for leave on the next weekday, which falls in the seeded Winter Break (22 Dec – 2 Jan), so the 2 payroll tests after it did not run. Mobile and report specs not run |
+| Playwright E2E (desktop Chrome + Pixel 7) | 85 passed on 2026-12-22, counting the sign-in steps. The leave test now picks a real working day, so it no longer fails during school holidays |
 | TypeScript strict typecheck | clean (api, web, packages) |
 | ESLint (type-aware) | clean (api, web) |
 | Mutation testing (Stryker) | ⬜ not run yet (Phase H) |
@@ -170,7 +179,7 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 | Lint (type-aware ESLint) | `eslint` (api `src test`, web `src e2e`) | ✅ 0 errors, 0 warnings |
 | API build | `tsc -p tsconfig.build.json` | ✅ |
 | Web production build | `next build` | ✅ 2026-12-22 (with a local font; Google Fonts wasn't reachable) |
-| Database migrations | `prisma migrate deploy` (dev + test DB) | ✅ `init`, `phase_b_students_academics`, `phase_c_assessment`, `phase_c_quizzes`, `phase_d_finance`, `phase_e_hr_payroll`, `phase_e_payroll_journals`, `phase_f_timetable`, `phase_f_workflows`, `phase_f_reports` |
+| Database migrations | `prisma migrate deploy` (dev + test DB) | ✅ `init`, `phase_b_students_academics`, `phase_c_assessment`, `phase_c_quizzes`, `phase_d_finance`, `phase_e_hr_payroll`, `phase_e_payroll_journals`, `phase_f_timetable`, `phase_f_workflows`, `phase_f_reports`. Later migrations (from 2026-12-22) were applied to an empty PostgreSQL 16 database with Prisma's schema engine (WASM build), with no drift; the CLI itself could not run there |
 | Seed | `pnpm db:seed` | ✅ demo org, 3 campuses, role accounts; 504 students, 844 guardians, 838 enrollments, 19,656 attendance records; 4 fee heads, 30 fee structures; 4 leave types, 5 pay components, an employee with a salary for every demo staff account plus 8 teachers per demo campus, 3 weeks of Main-campus staff attendance; a third lab room for campuses that teach Grades 9–10; the "Purchase request" workflow |
 | Mutation testing | Stryker | ⬜ not run (Phase H) |
 
@@ -244,7 +253,7 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 | Error handling | ✅ | No stack traces or SQL in responses; request ids for support |
 | Audit immutability | ✅ | Database trigger blocks UPDATE, DELETE and TRUNCATE |
 | Secrets | ✅ | `.env` files ignored by git; secrets never logged or audited |
-| MFA | ⬜ | Not implemented (Phase H) |
+| MFA | ✅ | Optional TOTP with recovery codes; secrets encrypted; codes single-use (integration + E2E). Can't be made mandatory yet |
 | Distributed rate limiting | ⬜ | In-memory only; needs a Redis store before running multiple API instances |
 | Dependency audit (`pnpm audit`) | ⬜ | Not run yet |
 
@@ -297,26 +306,26 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 - Lists are server-paginated (max 100 per page), and sort fields are whitelisted and indexed.
 - Attendance summaries and defaulters use `groupBy` aggregates in the database, not per-student queries.
 - Bulk operations (promotion, import) run in one transaction with explicit timeouts (60 s / 180 s). Import is capped at 2,000 rows per file.
-- **Not yet done:** load testing with large datasets, Redis caching, BullMQ background jobs (planned for later phases).
+- **Not yet done:** load testing with large datasets, Redis caching.
 
 ## 8. Known issues & limitations
 
 - **Import supports CSV only.** Excel users must save as "CSV UTF-8". Native `.xlsx` parsing would need an extra library and isn't claimed.
 - Period-wise attendance has database support (`period_id`) but no UI or API yet; daily attendance is implemented.
 - Guardians are notified by email, SMS or WhatsApp, but no real provider has been tested. There is no parent portal, by design.
-- MFA/TOTP isn't implemented (Phase H).
+- Two-step sign-in is optional; an organization can't require it for a role yet.
 - SMTP delivery is implemented but untested against a real mail server; development uses the `log` transport.
 - Rate limiting is in-memory (single instance).
-- Docker Compose and CI files are provided but **not executed** on this machine (Docker isn't installed).
+- The Docker images are built and started in CI, not on a real server.
 - E2E tests run against the development database and create uniquely named records each run.
 - Platform organization management has an API but no UI yet.
 - `next dev` compiles each page slowly on first visit on this machine (up to ~15 s); E2E navigation waits allow for this. Production builds aren't affected.
 
 - **Quizzes are objective plus short answer.** There are no essay questions with file uploads, no negative marking and no partial credit for multiple-choice questions (all-or-nothing by design). Quiz scores don't feed into exam results.
-- **Expired quiz attempts are submitted lazily**, when the student, a teacher or the results page next touches them, or when the quiz is closed. No background job runs at the deadline (BullMQ is planned for Phase H); results are the same either way.
-- **Results are per exam.** Weighted term or annual results across several exams (for example 30% mid-term + 70% final) and co-scholastic grades aren't implemented.
-- **Report-card PDFs come from the browser.** The report-card page is print-optimized; "Save as PDF" in the print dialog produces the file. There's no server-side PDF generation or bulk download for a whole class yet.
-- **Marks are entered on screen only.** There's no CSV import of marks yet.
+- **Expired quiz attempts are submitted lazily**, when the student, a teacher or the results page next touches them, or when the quiz is closed. No background job runs at the deadline (none is planned); results are the same either way.
+- **Co-scholastic grades** (such as conduct and sports) aren't implemented. Quizzes and assignments don't count towards term results.
+- **Report-card PDFs come from the browser.** The report-card page is print-optimized; "Save as PDF" in the print dialog produces the file. A section's cards print together; there's no server-side PDF generation and no download for a whole class at once.
+- **Marks import is per mark sheet** (one subject in one section) and CSV only.
 - **No seeded demo exams.** The demo seed contains none; the E2E tests create and publish their own.
 
 - **Expenses** have no bill attachments, no part payments and no editing; withdraw the request and submit it again.
@@ -326,10 +335,10 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 - **Vouchers print one at a time** from the browser; there's no bulk PDF for a class, and no SMS/email fee reminders (Phase G adapters).
 - **Vouchers aren't seeded.** The demo seed creates fee heads and structures only; vouchers are generated from the UI.
 
-- **No bank transfer file or payroll export.** Salaries are marked as paid with a reference; generating a bank upload file or a payroll spreadsheet isn't implemented, although the `payroll:export` permission exists.
-- **No loans, advances, overtime or bonuses** beyond the fixed allowances and deductions on a salary revision.
-- **No tax slabs.** Income tax is a fixed amount on the salary revision, not calculated from tax brackets.
-- **Leave can't span two calendar years** (split it into two requests). There's no carry-forward, encashment or half-day leave.
+- **The bank file is a plain CSV.** Banks use different upload layouts, so columns may need rearranging for yours.
+- **Income tax is a monthly estimate** from that month's pay and the slabs HR entered. It doesn't use tax already paid this year or mid-year joining. No official rates are included.
+- **No one-off bonuses** beyond overtime and the allowances on a salary revision.
+- **Leave can't span two calendar years** (split it into two requests). Unused leave can't be paid out (encashment).
 - **Staff attendance is marked by hand.** No biometric or card-reader device is integrated (that needs a vendor adapter and real hardware).
 - **Suspended employees are left out of payroll entirely**; partial pay during a suspension isn't supported.
 - **A paid payroll can't be reversed.** Mistakes found after payment need a manual journal and an adjustment in a later month.
@@ -359,13 +368,13 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 
 ## 9. Remaining work (next phases)
 
-1. **Phase C remainder:** weighted term/annual results, bulk report-card download, marks CSV import.
+1. **Phase C remainder:** co-scholastic grades, server-side report-card PDFs.
 2. **Phase D remainder:** online payment gateway, year-end closing, per-head income accounts, bulk voucher printing.
-3. **Phase E remainder:** bank transfer file and payroll export, loans and advances, overtime, tax slabs, leave carry-forward and half-day leave, biometric attendance adapter.
+3. **Phase E remainder:** biometric attendance adapter, leave encashment, bonuses.
 4. **Phase F remainder:**
    - route module approvals through the workflow engine;
    - timetable teacher availability and period preferences;
    - scheduled reports with Excel/PDF export;
    - analytics history and export.
-5. **Phase G remainder:** library, transport, inventory, global search, document storage.
-6. **Phase H:** MFA, Stryker mutation testing, performance and accessibility audits, Redis/BullMQ, Docker images and deployment.
+5. **Phase G remainder:** book import and barcode labels, student view of their loans, live vehicle tracking, asset depreciation, virus scanning and cloud storage for documents.
+6. **Phase H remainder:** Stryker mutation testing, load tests, accessibility audit, shared rate limiting for several API servers, mandatory two-step sign-in per role.

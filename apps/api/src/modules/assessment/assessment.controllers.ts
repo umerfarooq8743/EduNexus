@@ -35,6 +35,12 @@ import {
   type UpdateExamInput,
   type UpdateExamPaperInput,
   type WithdrawResultsInput,
+  reportCardsQuerySchema,
+  termResultSchema,
+  updateTermResultSchema,
+  type ReportCardsQuery,
+  type TermResultInput,
+  type UpdateTermResultInput,
 } from '@school/validation';
 import { ZodBody, ZodQuery } from '../../common/zod.js';
 import type { AccessContext, DataScope } from '../access/access-context.js';
@@ -44,6 +50,7 @@ import { AssignmentsService } from './assignments.service.js';
 import { ExamsService } from './exams.service.js';
 import { MarksService } from './marks.service.js';
 import { ResultsService } from './results.service.js';
+import { TermResultsService } from './term-results.service.js';
 
 const uuid = new ParseUUIDPipe();
 
@@ -220,6 +227,82 @@ export class ReportCardsController {
   @RequirePermission('report_cards:view')
   reportCard(@CurrentViewer() viewer: Viewer, @Param('examId', uuid) examId: string, @Param('studentId', uuid) studentId: string) {
     return this.results.reportCard(viewer, examId, studentId);
+  }
+
+  /** Every published card of one section, for printing together. */
+  @Get(':examId')
+  @RequirePermission('report_cards:view')
+  reportCards(@CurrentViewer() viewer: Viewer, @Param('examId', uuid) examId: string, @ZodQuery(reportCardsQuerySchema) q: ReportCardsQuery) {
+    return this.results.reportCards(viewer, examId, q);
+  }
+}
+
+@ApiTags('Results')
+@Controller('term-results')
+export class TermResultsController {
+  constructor(private readonly terms: TermResultsService) {}
+
+  @Get()
+  @RequirePermission('results:view')
+  list(@CurrentViewer() viewer: Viewer, @ZodQuery(examListQuerySchema) q: ExamListQuery) {
+    return this.terms.list(viewer, q);
+  }
+
+  @Post()
+  @RequirePermission('exams:create')
+  create(@CurrentViewer() viewer: Viewer, @ZodBody(termResultSchema) body: TermResultInput) {
+    return this.terms.create(viewer, body);
+  }
+
+  @Get('students/:studentId')
+  @RequirePermission('results:view')
+  student(@CurrentViewer() viewer: Viewer, @Param('studentId', uuid) studentId: string) {
+    return this.terms.studentResults(viewer, studentId);
+  }
+
+  @Get(':id')
+  @RequirePermission('results:view')
+  get(@CurrentViewer() viewer: Viewer, @Param('id', uuid) id: string) {
+    return this.terms.get(viewer, id);
+  }
+
+  @Put(':id')
+  @RequirePermission('exams:edit')
+  update(@CurrentViewer() viewer: Viewer, @Param('id', uuid) id: string, @ZodBody(updateTermResultSchema) body: UpdateTermResultInput) {
+    return this.terms.update(viewer, id, body);
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  @RequirePermission('exams:delete')
+  async remove(@CurrentViewer() viewer: Viewer, @Param('id', uuid) id: string) {
+    await this.terms.remove(viewer, id);
+  }
+
+  @Get(':id/results')
+  @RequirePermission('results:view')
+  results(@CurrentViewer() viewer: Viewer, @Param('id', uuid) id: string) {
+    return this.terms.results(viewer, id);
+  }
+
+  @Get(':id/report-cards')
+  @RequirePermission('report_cards:view')
+  reportCards(@CurrentViewer() viewer: Viewer, @Param('id', uuid) id: string, @ZodQuery(reportCardsQuerySchema) q: ReportCardsQuery) {
+    return this.terms.reportCards(viewer, id, q);
+  }
+
+  @Post(':id/publish')
+  @HttpCode(200)
+  @RequirePermission('results:approve')
+  publish(@CurrentViewer() viewer: Viewer, @Param('id', uuid) id: string) {
+    return this.terms.publish(viewer, id);
+  }
+
+  @Post(':id/withdraw')
+  @HttpCode(200)
+  @RequirePermission('results:reject')
+  withdraw(@CurrentViewer() viewer: Viewer, @Param('id', uuid) id: string, @ZodBody(withdrawResultsSchema) body: WithdrawResultsInput) {
+    return this.terms.withdraw(viewer, id, body);
   }
 }
 

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ASSIGNMENT_STATUSES, EXAM_STATUSES, EXAM_TYPES, SUBMISSION_STATUSES } from '@school/shared';
+import { ASSIGNMENT_STATUSES, EXAM_STATUSES, EXAM_TYPES, SUBMISSION_STATUSES, weightsProblem } from '@school/shared';
 import { dateSchema, idSchema, listQuerySchema, optionalText, requiredText, timeSchema } from './common.js';
 
 /** Marks with at most two decimals, e.g. 47.5 or 33.25. */
@@ -121,6 +121,28 @@ export const resultsQuerySchema = z.object({
   sectionId: idSchema.optional(),
 });
 export type ResultsQuery = z.infer<typeof resultsQuerySchema>;
+
+// ── Term and annual results ──────────────────────────────────────────────────
+const termExams = z
+  .array(z.object({ examId: idSchema, weight: marksValue.refine((v) => v > 0 && v <= 100, 'Use a weight above 0 and up to 100') }))
+  .min(2, 'Choose at least two exams')
+  .max(10)
+  .superRefine((v, ctx) => {
+    if (new Set(v.map((x) => x.examId)).size !== v.length) ctx.addIssue({ code: 'custom', message: 'Each exam can be used only once' });
+    const problem = weightsProblem(v.map((x) => x.weight));
+    if (problem) ctx.addIssue({ code: 'custom', message: problem });
+  });
+const termFields = { academicSessionId: optionalId, gradingScaleId: idSchema, name: requiredText('Name', 120), exams: termExams };
+export const termResultSchema = z.object({ campusId: idSchema, academicYearId: idSchema, ...termFields });
+export type TermResultInput = z.infer<typeof termResultSchema>;
+export const updateTermResultSchema = z.object(termFields);
+export type UpdateTermResultInput = z.infer<typeof updateTermResultSchema>;
+
+/** Report cards for one student or for a whole section. */
+export const reportCardsQuerySchema = z
+  .object({ studentId: idSchema.optional(), sectionId: idSchema.optional() })
+  .refine((v) => !!v.studentId !== !!v.sectionId, { message: 'Choose a student or a section', path: ['sectionId'] });
+export type ReportCardsQuery = z.infer<typeof reportCardsQuerySchema>;
 
 // ── Assignments ──────────────────────────────────────────────────────────────
 const assignmentFields = {

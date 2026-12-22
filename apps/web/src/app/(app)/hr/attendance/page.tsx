@@ -12,6 +12,7 @@ import { api, errorText } from '@/lib/api';
 import { PageHeader } from '@/components/page-header';
 import { monthOf, todayLocal } from '@/features/fees/shared';
 import { useCampusesWith } from '@/features/admissions/dialogs';
+import { OvertimeTab } from '@/features/hr/payroll-extras';
 import { StaffAttendanceBadge, personName } from '@/features/hr/shared';
 import type { StaffAttendanceReport, StaffRegister } from '@/features/hr/types';
 
@@ -47,7 +48,7 @@ function RegisterTab() {
       Object.fromEntries(
         q.data.employees.map((r) => [
           r.employee.id,
-          { status: r.record?.status ?? (r.leave ? 'ON_LEAVE' : 'PRESENT'), checkIn: r.record?.checkIn ?? '', checkOut: r.record?.checkOut ?? '', note: r.record?.note ?? '' },
+          { status: r.record?.status ?? (r.leave ? (r.leave.isHalfDay ? 'HALF_DAY' : 'ON_LEAVE') : 'PRESENT'), checkIn: r.record?.checkIn ?? '', checkOut: r.record?.checkOut ?? '', note: r.record?.note ?? '' },
         ]),
       ),
     );
@@ -82,7 +83,10 @@ function RegisterTab() {
         <Input aria-label="Date" type="date" value={date} max={todayLocal()} onChange={(e) => setDate(e.target.value)} className="w-44" />
         {reg?.canMark && (
           <>
-            <Button variant="outline" onClick={() => setRows((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.status === 'ON_LEAVE' ? v : { ...v, status: 'PRESENT' as const }])))}>
+            <Button
+              variant="outline"
+              onClick={() => setRows((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, reg.employees.find((e) => e.employee.id === k)?.leave ? v : { ...v, status: 'PRESENT' as const }])))}
+            >
               Mark all present
             </Button>
             <Button onClick={() => void save()} loading={busy} disabled={!reg.employees.length}>
@@ -124,13 +128,13 @@ function RegisterTab() {
                         <p className="font-medium">{name}</p>
                         <p className="text-xs text-muted-foreground">
                           {r.employee.employeeNumber} · {r.employee.designation?.name ?? '—'}
-                          {r.leave ? ` · on ${r.leave.name.toLowerCase()}` : ''}
+                          {r.leave ? ` · ${r.leave.isHalfDay ? 'half day of' : 'on'} ${r.leave.name.toLowerCase()}` : ''}
                         </p>
                       </TableCell>
                       <TableCell>
                         {reg.canMark ? (
                           <NativeSelect aria-label={`Status for ${name}`} value={v.status} onChange={(e) => set(r.employee.id, { status: e.target.value as StaffAttendanceStatus })} className="w-36">
-                            {STAFF_ATTENDANCE_STATUSES.filter((s) => s !== 'ON_LEAVE' || r.leave).map((s) => (
+                            {STAFF_ATTENDANCE_STATUSES.filter((s) => s !== 'ON_LEAVE' || (r.leave && !r.leave.isHalfDay)).map((s) => (
                               <option key={s} value={s}>
                                 {STAFF_ATTENDANCE_STATUS_LABELS[s]}
                               </option>
@@ -143,10 +147,18 @@ function RegisterTab() {
                         )}
                       </TableCell>
                       <TableCell className="hidden md:table-cell">
-                        {reg.canMark ? <Input aria-label={`Check-in for ${name}`} type="time" value={v.checkIn} onChange={(e) => set(r.employee.id, { checkIn: e.target.value })} className="w-32" /> : (r.record?.checkIn ?? '—')}
+                        {reg.canMark ? (
+                          <Input aria-label={`Check-in for ${name}`} type="time" value={v.checkIn} onChange={(e) => set(r.employee.id, { checkIn: e.target.value })} className="w-32" />
+                        ) : (
+                          (r.record?.checkIn ?? '—')
+                        )}
                       </TableCell>
                       <TableCell className="hidden md:table-cell">
-                        {reg.canMark ? <Input aria-label={`Check-out for ${name}`} type="time" value={v.checkOut} onChange={(e) => set(r.employee.id, { checkOut: e.target.value })} className="w-32" /> : (r.record?.checkOut ?? '—')}
+                        {reg.canMark ? (
+                          <Input aria-label={`Check-out for ${name}`} type="time" value={v.checkOut} onChange={(e) => set(r.employee.id, { checkOut: e.target.value })} className="w-32" />
+                        ) : (
+                          (r.record?.checkOut ?? '—')
+                        )}
                       </TableCell>
                       <TableCell className="hidden lg:table-cell">
                         {reg.canMark ? <Input aria-label={`Note for ${name}`} value={v.note} onChange={(e) => set(r.employee.id, { note: e.target.value })} /> : (r.record?.note ?? '')}
@@ -223,12 +235,16 @@ export default function StaffAttendancePage() {
         <TabsList>
           <TabsTrigger value="register">Daily register</TabsTrigger>
           <TabsTrigger value="report">Monthly report</TabsTrigger>
+          <TabsTrigger value="overtime">Overtime</TabsTrigger>
         </TabsList>
         <TabsContent value="register">
           <RegisterTab />
         </TabsContent>
         <TabsContent value="report">
           <ReportTab />
+        </TabsContent>
+        <TabsContent value="overtime">
+          <OvertimeTab />
         </TabsContent>
       </Tabs>
     </>

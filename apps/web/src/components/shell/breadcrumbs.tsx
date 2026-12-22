@@ -22,7 +22,7 @@ export function Breadcrumbs() {
   const segments = pathname.split('/').filter(Boolean);
   if (segments.length < 2) return null;
   return (
-    <nav aria-label="Breadcrumb" className="mb-4">
+    <nav aria-label="Breadcrumb" className="mb-4 print:hidden">
       <ol className="flex flex-wrap items-center gap-1 text-sm text-muted-foreground">
         {segments.map((seg, i) => {
           const href = `/${segments.slice(0, i + 1).join('/')}`;

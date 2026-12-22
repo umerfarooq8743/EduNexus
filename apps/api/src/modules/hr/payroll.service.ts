@@ -1,8 +1,9 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { accountForMethod, computePayslip, employeeName, fromCents, monthRange, periodLabel, toCents, unpaidWeight, type StaffAttendanceStatus } from '@school/shared';
+import { accountForMethod, computePayslip, csvCell, employeeName, fromCents, monthRange, periodLabel, toCents, unpaidPart, type StaffAttendanceStatus } from '@school/shared';
 import type {
   ListQuery,
   PayComponentInput,
+  PayrollExportInput,
   PayrollListQuery,
   PayrollPayInput,
   PayrollReverseInput,
@@ -23,6 +24,8 @@ import { orgToday } from '../finance/finance.helpers.js';
 import { LedgerService } from '../finance/ledger.service.js';
 import { EMPLOYEE_BRIEF, assertHrCampus, employedRange, hrCampuses, loadCalendar, workingDatesIn } from './hr.helpers.js';
 import { LeaveService } from './leave.service.js';
+import { lockLoansOfRun, loansDue } from './loans.service.js';
+import { payrollSettings, taxSlabsFor } from './payroll-setup.service.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -95,6 +98,7 @@ interface ComputedPayslip {
   bankName: string | null;
   accountNumber: string | null;
   lines: { name: string; type: 'EARNING' | 'DEDUCTION'; amount: number }[];
+  loanDeductions: { loanId: string; amount: number }[];
 }
 
 /** Masks all but the last four characters of a bank account number. */
@@ -135,6 +139,7 @@ export class PayrollService {
   async updateComponent(scope: DataScope, id: string, input: UpdatePayComponentInput) {
     const before = await this.prisma.payComponent.findFirst({ where: { id, organizationId: scope.organizationId }, include: { _count: { select: { salaryItems: true } } } });
     if (!before) throw new NotFoundException('Pay component not found.');
+    if ((input.isIncomeTax ?? before.isIncomeTax) && (input.type ?? before.type) !== 'DEDUCTION') throw new BadRequestException('Only a deduction can be income tax.');
     if (input.type && input.type !== before.type && before._count.salaryItems) throw new ConflictException('This component is used in salaries, so it cannot switch between allowance and deduction.');
     return this.prisma.$transaction(async (tx) => {
       const c = await tx.payComponent.update({ where: { id }, data: input });
@@ -248,7 +253,7 @@ export class PayrollService {
 
   /**
    * Payslips for every employee on a campus roll during the month (not suspended), from their salary in force at
-   * month end, the working calendar, attendance and approved unpaid leave.
+   * month end, the working calendar, attendance, approved leave and overtime, the tax table and loans.
    */
   private async compute(tx: Tx, organizationId: string, campusId: string, period: string) {
     const range = monthRange(period);
@@ -266,17 +271,21 @@ export class PayrollService {
       orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
     });
     const ids = employees.map((e) => e.id);
-    const [salaries, attendance, unpaidLeave] = await Promise.all([
+    const [salaries, attendance, leaveOf, overtime, settings, taxSlabs, loans] = await Promise.all([
       tx.employeeSalary.findMany({
         where: { employeeId: { in: ids }, effectiveFrom: { lte: toDateOnly(range.endDate) } },
         orderBy: { effectiveFrom: 'desc' },
-        include: { items: { include: { component: { select: { name: true, type: true, sortOrder: true } } } } },
+        include: { items: { include: { component: { select: { name: true, type: true, sortOrder: true, isTaxable: true, isIncomeTax: true } } } } },
       }),
       tx.staffAttendance.findMany({
         where: { employeeId: { in: ids }, date: { gte: toDateOnly(range.startDate), lte: toDateOnly(range.endDate) } },
         select: { employeeId: true, date: true, status: true },
       }),
-      LeaveService.unpaidLeaveDates(tx, ids, period),
+      LeaveService.payrollLeave(tx, ids, period),
+      tx.overtimeEntry.groupBy({ by: ['employeeId'], where: { employeeId: { in: ids }, status: 'APPROVED', date: { gte: toDateOnly(range.startDate), lte: toDateOnly(range.endDate) } }, _sum: { hours: true } }),
+      payrollSettings(tx, organizationId),
+      taxSlabsFor(tx, organizationId, range.endDate),
+      loansDue(tx, ids, period),
     ]);
     const salaryOf = new Map<string, (typeof salaries)[number]>();
     for (const s of salaries) if (!salaryOf.has(s.employeeId)) salaryOf.set(s.employeeId, s);
@@ -296,17 +305,13 @@ export class PayrollService {
       }
       const employed = employedRange(e, range);
       const payDates = working.filter((d) => employed && d >= employed.startDate && d <= employed.endDate);
-      const leave = unpaidLeave.get(e.id) ?? [];
+      const leave = leaveOf.get(e.id) ?? [];
       const m = marks.get(e.id);
-      const unpaidDays = payDates.reduce((sum, d) => {
-        const onUnpaidLeave = leave.some((l) => l.startDate <= d && d <= l.endDate) ? 1 : 0;
-        const absent = m?.has(d) ? unpaidWeight(m.get(d)!) : 0;
-        return sum + Math.max(onUnpaidLeave, absent);
-      }, 0);
+      const unpaidDays = payDates.reduce((sum, d) => sum + unpaidPart(m?.get(d), leave.find((l) => l.startDate <= d && d <= l.endDate)), 0);
       const items = [...salary.items]
         .sort((a, b) => a.component.sortOrder - b.component.sortOrder)
-        .map((i) => ({ name: i.component.name, type: i.component.type, amount: Number(i.amount) }));
-      const r = computePayslip({ basic: Number(salary.basicSalary), items, workingDays: working.length, payableDays: payDates.length, unpaidDays });
+        .map((i) => ({ name: i.component.name, type: i.component.type, amount: Number(i.amount), isTaxable: i.component.isTaxable, isIncomeTax: i.component.isIncomeTax }));
+      const r = computePayslip({ basic: Number(salary.basicSalary), items, workingDays: working.length, payableDays: payDates.length, unpaidDays, overtime: { hours: Number(overtime.find((o) => o.employeeId === e.id)?._sum.hours ?? 0), ...settings }, taxSlabs, loans: loans.get(e.id) });
       payslips.push({
         employeeId: e.id,
         salaryId: salary.id,
@@ -325,6 +330,7 @@ export class PayrollService {
         bankName: salary.bankName,
         accountNumber: salary.accountNumber,
         lines: r.lines,
+        loanDeductions: r.loanDeductions,
       });
     }
     const sum = (f: (p: ComputedPayslip) => number) => fromCents(payslips.reduce((a, p) => a + toCents(f(p)), 0));
@@ -337,7 +343,7 @@ export class PayrollService {
   }
 
   private async writePayslips(tx: Tx, organizationId: string, campusId: string, runId: string, payslips: ComputedPayslip[]) {
-    for (const { lines, ...p } of payslips) {
+    for (const { lines, loanDeductions, ...p } of payslips) {
       await tx.payslip.create({
         data: {
           organizationId,
@@ -345,6 +351,7 @@ export class PayrollService {
           runId,
           ...p,
           lines: { create: lines.map((l, position) => ({ position, name: l.name, type: l.type, amount: l.amount })) },
+          loanRepayments: { create: loanDeductions },
         },
       });
     }
@@ -390,6 +397,7 @@ export class PayrollService {
         run.status === 'DRAFT' && at('payroll:approve') && run.createdById === user.id ? 'Someone other than the person who prepared this payroll must finalize it.' : null,
       canPay: run.status === 'FINALIZED' && at('payroll:approve'),
       canReverse: run.status === 'FINALIZED' && at('payroll:approve'),
+      canExport: (run.status === 'FINALIZED' || run.status === 'PAID') && at('payroll:export'),
     });
   }
 
@@ -470,6 +478,8 @@ export class PayrollService {
     const entryDate = await this.postingDate(scope.organizationId, run.period);
     const done = await this.prisma.$transaction(
       async (tx) => {
+        // Money paid back directly at this moment must not be deducted again.
+        await lockLoansOfRun(tx, id);
         // The approver signs off on the figures they reviewed: if attendance, leave or salaries changed since the
         // draft was calculated, the totals differ and the draft must be recalculated and reviewed again.
         const c = await this.compute(tx, scope.organizationId, run.campusId, run.period);
@@ -485,6 +495,7 @@ export class PayrollService {
         const net = toCents(Number(run.netTotal));
         const withheld = toCents(Number(run.deductionTotal)) - toCents(Number(run.unpaidTotal));
         const expense = net + withheld;
+        const loanTotal = toCents(Number((await tx.staffLoanRepayment.aggregate({ where: { payslip: { runId: id } }, _sum: { amount: true } }))._sum.amount ?? 0));
         await this.ledger.post(tx, {
           organizationId: scope.organizationId,
           campusId: run.campusId,
@@ -496,7 +507,8 @@ export class PayrollService {
           lines: [
             { accountId: acc.SALARY_EXPENSE, debit: fromCents(expense), credit: 0 },
             { accountId: acc.SALARIES_PAYABLE, debit: 0, credit: fromCents(net) },
-            { accountId: acc.PAYROLL_DEDUCTIONS, debit: 0, credit: fromCents(withheld) },
+            { accountId: acc.STAFF_LOANS, debit: 0, credit: fromCents(loanTotal) },
+            { accountId: acc.PAYROLL_DEDUCTIONS, debit: 0, credit: fromCents(withheld - loanTotal) },
           ],
         });
         await this.audit.record(
@@ -569,6 +581,54 @@ export class PayrollService {
       await this.audit.record({ action: 'REVERSE', module: 'payroll', entityType: 'PayrollRun', entityId: id, campusId: run.campusId, summary: `Reversed payroll ${run.number}: ${input.reason}` }, tx);
       return present(await tx.payrollRun.findUniqueOrThrow({ where: { id }, select: RUN_SELECT }));
     });
+  }
+
+  /**
+   * CSV of a finalized payroll. BANK lists the transfers to make, with full account numbers; REGISTER lists every
+   * payslip with its amounts and masked accounts. Every export is audited.
+   */
+  async exportRun(scope: DataScope, id: string, input: PayrollExportInput): Promise<{ filename: string; csv: string }> {
+    const run = await this.findRun(scope, id);
+    if (run.status !== 'FINALIZED' && run.status !== 'PAID') throw new ConflictException('Only a finalized payroll can be exported.');
+    const bank = input.kind === 'BANK';
+    const payslips = await this.prisma.payslip.findMany({
+      where: { runId: id, ...(bank ? { paymentMethod: 'BANK_TRANSFER', netPay: { gt: 0 } } : {}) },
+      select: { ...PAYSLIP_SELECT, salary: { select: { accountTitle: true } } },
+      orderBy: { employeeName: 'asc' },
+    });
+    if (!payslips.length) throw new ConflictException('No salary in this payroll is paid by bank transfer.');
+    const rows: (string | number | null)[][] = bank
+      ? [
+          ['Employee no.', 'Account title', 'Account number', 'Bank', 'Amount', 'Reference'],
+          ...payslips.map((p) => [p.employee.employeeNumber, p.salary.accountTitle ?? p.employeeName, p.accountNumber, p.bankName, p.netPay.toFixed(2), `${run.number} ${periodLabel(run.period)}`]),
+          ]
+      : [
+          ['Employee no.', 'Name', 'Designation', 'Working days', 'Days paid', 'Unpaid days', 'Basic', 'Gross', 'Unpaid deduction', 'Other deductions', 'Net pay', 'Payment', 'Account'],
+          ...payslips.map((p) => [
+            p.employee.employeeNumber,
+            p.employeeName,
+            p.designation,
+            p.workingDays,
+            p.payableDays,
+            Number(p.unpaidDays),
+            p.basicSalary.toFixed(2),
+            p.grossPay.toFixed(2),
+            p.unpaidDeduction.toFixed(2),
+            p.totalDeductions.minus(p.unpaidDeduction).toFixed(2),
+            p.netPay.toFixed(2),
+            p.paymentMethod,
+            maskAccount(p.accountNumber),
+          ]),
+        ];
+    await this.audit.record({
+      action: 'EXPORT',
+      module: 'payroll',
+      entityType: 'PayrollRun',
+      entityId: id,
+      campusId: run.campusId,
+      summary: `Exported the ${bank ? 'bank transfer file' : 'payroll register'} of ${run.number} (${payslips.length} employees)`,
+    });
+    return { filename: `${run.number}-${bank ? 'bank' : 'register'}.csv`, csv: `\uFEFF${rows.map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n` };
   }
 
   // ── Payslips ───────────────────────────────────────────────────────────────

@@ -15,6 +15,7 @@ import {
   ExamsController,
   MarksController,
   ReportCardsController,
+  TermResultsController,
   ResultsController,
 } from './modules/assessment/assessment.controllers.js';
 import { AssessmentAccess } from './modules/assessment/assessment.helpers.js';
@@ -48,9 +49,24 @@ import {
   PayComponentsController,
   PayrollRunsController,
   PayslipsController,
+  OvertimeController,
+  StaffLoansController,
+  PayrollSetupController,
   StaffAttendanceController,
 } from './modules/hr/hr.controllers.js';
 import { LeaveService } from './modules/hr/leave.service.js';
+import { LibraryController } from './modules/library/library.controller.js';
+import { LibraryService } from './modules/library/library.service.js';
+import { TransportController } from './modules/transport/transport.controller.js';
+import { TransportService } from './modules/transport/transport.service.js';
+import { InventoryController } from './modules/inventory/inventory.controller.js';
+import { InventoryService } from './modules/inventory/inventory.service.js';
+import { DocumentsController } from './modules/documents/documents.controller.js';
+import { DocumentStorage } from './modules/documents/document-storage.js';
+import { DocumentsService } from './modules/documents/documents.service.js';
+import { LoansService } from './modules/hr/loans.service.js';
+import { OvertimeService } from './modules/hr/overtime.service.js';
+import { PayrollSetupService } from './modules/hr/payroll-setup.service.js';
 import { PayrollService } from './modules/hr/payroll.service.js';
 import { ApprovalsController, WorkflowsController } from './modules/workflows/workflows.controller.js';
 import { WorkflowsService } from './modules/workflows/workflows.service.js';
@@ -81,6 +97,7 @@ import { VouchersService } from './modules/finance/vouchers.service.js';
 import { ExamsService } from './modules/assessment/exams.service.js';
 import { MarksService } from './modules/assessment/marks.service.js';
 import { ResultsService } from './modules/assessment/results.service.js';
+import { TermResultsService } from './modules/assessment/term-results.service.js';
 import { AccessGuard } from './modules/access/access.guard.js';
 import { AccessService } from './modules/access/access.service.js';
 import { RecordScopeService } from './modules/access/record-scope.js';
@@ -89,6 +106,7 @@ import { AuditService } from './modules/audit/audit.service.js';
 import { AuthController } from './modules/auth/auth.controller.js';
 import { AuthService } from './modules/auth/auth.service.js';
 import { MailService } from './modules/auth/mail.service.js';
+import { MfaService } from './modules/auth/mfa.service.js';
 import { SessionService } from './modules/auth/session.service.js';
 import { CampusesController } from './modules/campuses/campuses.controller.js';
 import { CampusesService } from './modules/campuses/campuses.service.js';
@@ -156,6 +174,7 @@ class CoreModule {}
     MarksController,
     ResultsController,
     ReportCardsController,
+    TermResultsController,
     AssignmentsController,
     QuestionBankController,
     QuizzesController,
@@ -175,6 +194,13 @@ class CoreModule {}
     LeaveRequestsController,
     PayComponentsController,
     PayrollRunsController,
+    OvertimeController,
+    StaffLoansController,
+    LibraryController,
+    TransportController,
+    InventoryController,
+    DocumentsController,
+    PayrollSetupController,
     PayslipsController,
     TimetableController,
     AnalyticsController,
@@ -189,6 +215,7 @@ class CoreModule {}
   ],
   providers: [
     SessionService,
+    MfaService,
     AuthService,
     AccessService,
     OrganizationsService,
@@ -207,6 +234,7 @@ class CoreModule {}
     ExamsService,
     MarksService,
     ResultsService,
+    TermResultsService,
     AssignmentsService,
     QuestionBankService,
     QuizAttemptsService,
@@ -224,6 +252,14 @@ class CoreModule {}
     StaffAttendanceService,
     LeaveService,
     PayrollService,
+    LoansService,
+    OvertimeService,
+    PayrollSetupService,
+    DocumentsService,
+    DocumentStorage,
+    InventoryService,
+    TransportService,
+    LibraryService,
     TimetableService,
     TimetableSolver,
     AnalyticsService,

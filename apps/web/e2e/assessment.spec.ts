@@ -1,4 +1,6 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { CSRF_COOKIE, CSRF_HEADER } from '@school/shared';
 import { storageFor, unique, waitForTable } from './helpers';
 
 /** Local YYYY-MM-DD, `offset` days from today. */
@@ -31,6 +33,25 @@ async function fillSheet(page: Page) {
   await expect(page.getByRole('button', { name: 'Submit for approval' })).toBeDisabled();
   for (let i = 1; i < count; i++) await inputs.nth(i).fill(String(25 + (i % 20)));
   await expect(page.getByText('Maximum is 50')).toHaveCount(0);
+}
+
+/** Fills a mark sheet from the downloaded template: a broken file is refused, then the corrected one fills every row. */
+async function importSheet(page: Page) {
+  await expect(page.getByLabel(/^Marks for /).first()).toBeEditable();
+  const waiting = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Template' }).click();
+  const [header, ...lines] = (await readFile((await (await waiting).path()), 'utf8')).trim().split('\r\n');
+  // Columns: roll no., admission no., student, marks, absent, remarks (the last three are empty).
+  const filled = (marks: number) => [header, ...lines.map((l) => l.replace(/,,,$/, `,${marks},,`))].join('\r\n');
+  await page.getByRole('button', { name: 'Import CSV' }).click();
+  const dialog = page.getByRole('dialog');
+  const choose = (csv: string) => dialog.getByLabel('CSV file').setInputFiles({ name: 'marks.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await choose(filled(60));
+  await expect(dialog.getByText(/more than the maximum of 50/).first()).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Fill in marks' })).toBeDisabled();
+  await choose(filled(35));
+  await dialog.getByRole('button', { name: 'Fill in marks' }).click();
+  await expect(page.getByLabel(/^Marks for /).last()).toHaveValue('35');
 }
 
 test.describe.serial('exam lifecycle: date sheet → marks → approval → results → report card', () => {
@@ -85,7 +106,8 @@ test.describe.serial('exam lifecycle: date sheet → marks → approval → resu
     for (const section of ['Grade 5 – A', 'Grade 5 – B']) {
       await page.getByRole('row', { name: new RegExp(section) }).getByRole('link', { name: 'Enter marks' }).click();
       await expect(page.getByRole('heading', { name: new RegExp(`Mathematics · ${section}`) })).toBeVisible({ timeout: 60_000 });
-      await fillSheet(page);
+      if (section.endsWith('A')) await fillSheet(page);
+      else await importSheet(page);
       await page.getByRole('button', { name: 'Submit for approval' }).click();
       await expect(toast(page, 'Submitted for approval')).toBeVisible();
       await expect(page.getByText('Submitted for approval.')).toBeVisible();
@@ -130,6 +152,58 @@ test.describe.serial('exam lifecycle: date sheet → marks → approval → resu
     await expect(page.getByRole('cell', { name: 'Mathematics' })).toBeVisible();
     await expect(page.getByText(/Passing requires every paper passed/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Print' })).toBeVisible();
+
+    // All cards of one section on one screen, ready to print together.
+    await page.goto(`${examUrl}?tab=results`);
+    await selectByText(page.getByLabel('Section'), 'Grade 5 – A');
+    await page.getByRole('link', { name: 'Section report cards' }).click();
+    await expect(page.getByRole('button', { name: /^Print all \d+$/ })).toBeVisible({ timeout: 60_000 });
+    expect(await page.getByRole('article').count()).toBeGreaterThan(1);
+    await page.close();
+  });
+
+  test('two exams are combined into a weighted term result, which waits for every exam to be published', async ({ browser }) => {
+    const page = await browser.newPage({ storageState: storageFor('orgAdmin') });
+    const second = `${examName} retake`;
+    // A second published exam, prepared through the API with the same class and subject.
+    const { campusId, academicYearId, gradingScaleId, papers } = (await (await page.request.get(`/api/v1${examUrl}`)).json()) as {
+      campusId: string;
+      academicYearId: string;
+      gradingScaleId: string;
+      papers: { classId: string; subjectId: string }[];
+    };
+    await page.goto('/dashboard');
+    const call = (method: string, path: string, body?: unknown) =>
+      page.evaluate(
+        async ({ method, path, body, cookie, header }) => {
+          const csrf = document.cookie.split('; ').find((c) => c.startsWith(`${cookie}=`))?.split('=')[1] ?? '';
+          const res = await fetch(`/api/v1${path}`, { method, headers: { 'content-type': 'application/json', [header]: decodeURIComponent(csrf) }, body: body === undefined ? undefined : JSON.stringify(body) });
+          return (await res.json()) as { id: string; items: { paperId: string; sectionId: string }[]; students: { id: string }[] };
+        },
+        { method, path, body, cookie: CSRF_COOKIE, header: CSRF_HEADER },
+      );
+    const exam = await call('POST', '/exams', { campusId, academicYearId, gradingScaleId, name: second, type: 'FINAL', startDate: isoDay(-1), endDate: isoDay(-1) });
+    await call('POST', `/exams/${exam.id}/papers`, { classId: papers[0]!.classId, subjectId: papers[0]!.subjectId, paperDate: null, startTime: null, durationMinutes: null, maxMarks: 100, passMarks: 40 });
+    await call('POST', `/exams/${exam.id}/status`, { status: 'SCHEDULED' });
+
+    // The new exam isn't published yet, so the term result has to wait for it.
+    await page.goto('/term-results');
+    await waitForTable(page);
+    await page.getByRole('button', { name: 'New term result' }).click();
+    const dialog = page.getByRole('dialog');
+    const name = unique('Annual result ');
+    await dialog.getByLabel('Name').fill(name);
+    await selectByText(dialog.getByLabel('Campus'), 'Crescent Main Campus');
+    await dialog.getByLabel(`Include ${examName}`, { exact: true }).click();
+    await dialog.getByLabel(`Include ${second}`, { exact: true }).click();
+    await dialog.getByLabel(`Weight of ${examName}`, { exact: true }).fill('30');
+    await dialog.getByLabel(`Weight of ${second}`, { exact: true }).fill('60');
+    await expect(dialog.getByText(/add up to 90%/)).toBeVisible();
+    await dialog.getByLabel(`Weight of ${second}`, { exact: true }).fill('70');
+    await dialog.getByRole('button', { name: 'Create' }).click();
+    await expect(page.getByRole('heading', { name })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText(/Publish the results of .+ first/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Publish' })).toBeDisabled();
     await page.close();
   });
 

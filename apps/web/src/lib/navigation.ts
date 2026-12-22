@@ -43,6 +43,10 @@ import {
   CircleUserRound,
   Receipt,
   Undo2,
+  Library,
+  Bus,
+  Package,
+  FolderLock,
 } from 'lucide-react';
 import type { PermissionKey } from '@school/shared';
 
@@ -143,6 +147,13 @@ export const NAV_SECTIONS: NavSection[] = [
         keywords: ['examination', 'marks entry', 'results', 'report card', 'date sheet', 'grades'],
       },
       {
+        title: 'Term results',
+        href: '/term-results',
+        icon: Award,
+        permission: 'results:view',
+        keywords: ['annual result', 'final result', 'weighted', 'combined result', 'report card'],
+      },
+      {
         title: 'Assignments',
         href: '/assignments',
         icon: NotebookPen,
@@ -180,6 +191,15 @@ export const NAV_SECTIONS: NavSection[] = [
       { title: 'Leave', href: '/hr/leave', icon: Plane, permission: 'leave:approve', keywords: ['leave requests', 'approve leave', 'holiday'] },
       { title: 'Payroll', href: '/payroll', icon: HandCoins, permission: 'payroll:view', keywords: ['salaries', 'payslips', 'pay run'] },
       { title: 'My leave & pay', href: '/hr/me', icon: CircleUserRound, permission: 'leave:view', keywords: ['my payslip', 'apply leave', 'leave balance'] },
+    ],
+  },
+  {
+    title: 'Operations',
+    items: [
+      { title: 'Library', href: '/library', icon: Library, permission: 'library:view', keywords: ['books', 'issue book', 'return book', 'overdue', 'library fine'] },
+      { title: 'Transport', href: '/transport', icon: Bus, permission: 'transport:view', keywords: ['bus', 'van', 'route', 'driver', 'stop', 'pick up'] },
+      { title: 'Inventory', href: '/inventory', icon: Package, permission: 'inventory:view', keywords: ['stock', 'store', 'purchase order', 'supplier', 'asset'] },
+      { title: 'Documents', href: '/documents', icon: FolderLock, permission: 'documents:view', keywords: ['files', 'upload', 'scan', 'policy', 'certificate'] },
     ],
   },
   {

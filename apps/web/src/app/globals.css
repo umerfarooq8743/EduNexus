@@ -15,6 +15,10 @@
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
+  /* Notifications that are on screen must not end up on paper. */
+  [data-sonner-toaster] {
+    display: none !important;
+  }
 }
 
 /* Categorical series for analytics charts: blue, orange, aqua. Checked for colour-blind separation on the
