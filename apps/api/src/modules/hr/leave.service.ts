@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { employeeName, monthRange } from '@school/shared';
+import { carriedDays, employeeName, monthRange } from '@school/shared';
 import type { CancelLeaveInput, LeaveBalanceQuery, LeaveDecisionInput, LeaveListQuery, LeaveRequestInput, LeaveTypeInput, ListQuery, UpdateLeaveTypeInput } from '@school/validation';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { fromDateOnly, present, toDateOnly } from '../../common/dates.js';
@@ -21,6 +21,7 @@ const LEAVE_SELECT = {
   startDate: true,
   endDate: true,
   days: true,
+  isHalfDay: true,
   reason: true,
   status: true,
   decidedAt: true,
@@ -72,6 +73,7 @@ export class LeaveService {
   async updateType(scope: DataScope, id: string, input: UpdateLeaveTypeInput) {
     const before = await this.prisma.leaveType.findFirst({ where: { id, organizationId: scope.organizationId } });
     if (!before) throw new NotFoundException('Leave type not found.');
+    if ((input.carryForwardDays ?? before.carryForwardDays) > (input.daysPerYear ?? before.daysPerYear)) throw new BadRequestException('Carry forward at most the days allowed per year.');
     return this.prisma.$transaction(async (tx) => {
       const t = await tx.leaveType.update({ where: { id }, data: input });
       await this.audit.record({ action: 'UPDATE', module: 'leave', entityType: 'LeaveType', entityId: id, summary: `Updated leave type ${t.name}`, before, after: t }, tx);
@@ -156,7 +158,18 @@ export class LeaveService {
       },
       _sum: { days: true },
     });
-    return agg._sum.days ?? 0;
+    return Number(agg._sum.days ?? 0);
+  }
+
+  /**
+   * Days of a type an employee may take in a year: the yearly allowance plus what is carried over from the year before.
+   * Nothing is carried from a year in which the employee or the leave type wasn't there yet.
+   */
+  private async allowance(db: Db, employee: { id: string; joinDate: Date }, type: { id: string; daysPerYear: number; carryForwardDays: number; createdAt: Date }, year: number) {
+    const before = `${year - 1}-12-31`;
+    const carries = type.carryForwardDays > 0 && fromDateOnly(employee.joinDate) <= before && fromDateOnly(type.createdAt) <= before;
+    const carried = carries ? carriedDays(type, await this.usedDays(db, employee.id, type.id, year - 1, ['PENDING', 'APPROVED'])) : 0;
+    return { carried, allowed: type.daysPerYear + carried };
   }
 
   async create(scope: DataScope, user: AuthenticatedUser, input: LeaveRequestInput) {
@@ -175,7 +188,8 @@ export class LeaveService {
     const type = await this.prisma.leaveType.findFirst({ where: { id: input.leaveTypeId, organizationId: scope.organizationId, isActive: true } });
     if (!type) throw new BadRequestException('Choose an active leave type.');
     const cal = await loadCalendar(this.prisma, scope.organizationId, employee.campusId, input);
-    const days = workingDatesIn(input, cal).length;
+    const workingDays = workingDatesIn(input, cal).length;
+    const days = input.isHalfDay ? workingDays * 0.5 : workingDays;
     if (days === 0) throw new BadRequestException('Those dates have no working days.');
 
     try {
@@ -187,8 +201,9 @@ export class LeaveService {
         if (overlapping) throw new ConflictException('There is already a pending or approved leave request covering some of these days.');
         if (type.daysPerYear > 0) {
           const used = await this.usedDays(tx, employee.id, type.id, Number(input.startDate.slice(0, 4)), ['PENDING', 'APPROVED']);
-          if (used + days > type.daysPerYear) {
-            throw new ConflictException(`Only ${Math.max(0, type.daysPerYear - used)} of ${type.daysPerYear} days of ${type.name} are left this year (requests awaiting approval included).`);
+          const { allowed } = await this.allowance(tx, employee, type, Number(input.startDate.slice(0, 4)));
+          if (used + days > allowed) {
+            throw new ConflictException(`Only ${Math.max(0, allowed - used)} of ${allowed} days of ${type.name} are left this year (requests awaiting approval included).`);
           }
         }
         const r = await tx.leaveRequest.create({
@@ -200,6 +215,7 @@ export class LeaveService {
             startDate: toDateOnly(input.startDate),
             endDate: toDateOnly(input.endDate),
             days,
+            isHalfDay: input.isHalfDay,
             reason: input.reason,
             requestedById: user.id,
           },
@@ -245,9 +261,10 @@ export class LeaveService {
         const type = await tx.leaveType.findUniqueOrThrow({ where: { id: r.leaveTypeId } });
         if (type.daysPerYear > 0) {
           const used = await this.usedDays(tx, r.employeeId, type.id, Number(fromDateOnly(r.startDate).slice(0, 4)), ['APPROVED'], r.id);
-          if (used + r.days > type.daysPerYear) throw new ConflictException(`Approving would exceed the ${type.daysPerYear} days of ${type.name} allowed this year (${used} already approved).`);
+          const { allowed } = await this.allowance(tx, await tx.employee.findUniqueOrThrow({ where: { id: r.employeeId }, select: { id: true, joinDate: true } }), type, Number(fromDateOnly(r.startDate).slice(0, 4)));
+          if (used + Number(r.days) > allowed) throw new ConflictException(`Approving would exceed the ${allowed} days of ${type.name} allowed this year (${used} already approved).`);
         }
-        if (!type.isPaid) await this.assertMonthsOpen(tx, r.campusId, fromDateOnly(r.startDate), fromDateOnly(r.endDate));
+        if (!type.isPaid || r.isHalfDay) await this.assertMonthsOpen(tx, r.campusId, fromDateOnly(r.startDate), fromDateOnly(r.endDate));
       }
       const res = await tx.leaveRequest.updateMany({
         where: { id, status: 'PENDING' },
@@ -261,7 +278,7 @@ export class LeaveService {
           entityType: 'LeaveRequest',
           entityId: id,
           campusId: r.campusId,
-          summary: `${input.decision === 'APPROVED' ? 'Approved' : 'Rejected'} ${r.days} day(s) of ${r.leaveType.name} for ${name}${input.note ? `: ${input.note}` : ''}`,
+          summary: `${input.decision === 'APPROVED' ? 'Approved' : 'Rejected'} ${Number(r.days)} day(s) of ${r.leaveType.name} for ${name}${input.note ? `: ${input.note}` : ''}`,
         },
         tx,
       );
@@ -271,10 +288,10 @@ export class LeaveService {
     return done;
   }
 
-  /** Unpaid leave changes pay, so it can't be approved or withdrawn inside a finalized payroll month. */
+  /** Unpaid leave and half days change pay, so they can't be approved or withdrawn inside a finalized payroll month. */
   private async assertMonthsOpen(db: Db, campusId: string, start: string, end: string) {
     for (const period of new Set([start.slice(0, 7), end.slice(0, 7)])) {
-      if (await payrollLocked(db, campusId, period)) throw new ConflictException(`Payroll for ${period} is finalized, so unpaid leave in that month can't change.`);
+      if (await payrollLocked(db, campusId, period)) throw new ConflictException(`Payroll for ${period} is finalized, so unpaid and half-day leave in that month can't change.`);
     }
   }
 
@@ -288,7 +305,7 @@ export class LeaveService {
       throw new ForbiddenException("You can't cancel this request.");
     }
     return this.prisma.$transaction(async (tx) => {
-      if (r.status === 'APPROVED' && !r.leaveType.isPaid) await this.assertMonthsOpen(tx, r.campusId, fromDateOnly(r.startDate), fromDateOnly(r.endDate));
+      if (r.status === 'APPROVED' && (!r.leaveType.isPaid || r.isHalfDay)) await this.assertMonthsOpen(tx, r.campusId, fromDateOnly(r.startDate), fromDateOnly(r.endDate));
       const res = await tx.leaveRequest.updateMany({
         where: { id, status: r.status },
         data: { status: 'CANCELLED', cancelledById: user.id, cancelledAt: new Date(), cancelReason: input.reason },
@@ -307,9 +324,9 @@ export class LeaveService {
     const employee = q.employeeId
       ? await this.prisma.employee.findFirst({
           where: { id: q.employeeId, organizationId: scope.organizationId, OR: [{ campusId: { in: hrCampuses(scope) } }, { userId: user.id }] },
-          select: { ...EMPLOYEE_BRIEF },
+          select: { ...EMPLOYEE_BRIEF, joinDate: true },
         })
-      : await this.prisma.employee.findFirst({ where: { organizationId: scope.organizationId, userId: user.id }, select: { ...EMPLOYEE_BRIEF } });
+      : await this.prisma.employee.findFirst({ where: { organizationId: scope.organizationId, userId: user.id }, select: { ...EMPLOYEE_BRIEF, joinDate: true } });
     if (!employee) {
       if (q.employeeId) throw new NotFoundException('Employee not found.');
       return { employee: null, year: q.year ?? null, items: [] };
@@ -324,28 +341,37 @@ export class LeaveService {
       }),
     ]);
     const sum = (typeId: string, status: string) => sums.find((s) => s.leaveTypeId === typeId && s.status === status)?._sum.days ?? 0;
+    const allowances = new Map(await Promise.all(types.map(async (t) => [t.id, await this.allowance(this.prisma, employee, t, year)] as const)));
+    const { joinDate: _joined, ...brief } = employee;
     return {
-      employee,
+      employee: brief,
       year,
       items: types.map((t) => {
-        const approved = sum(t.id, 'APPROVED');
-        const pending = sum(t.id, 'PENDING');
-        return { leaveType: { id: t.id, name: t.name, code: t.code, isPaid: t.isPaid }, allowed: t.daysPerYear || null, approved, pending, remaining: t.daysPerYear ? Math.max(0, t.daysPerYear - approved - pending) : null };
+        const approved = Number(sum(t.id, 'APPROVED'));
+        const pending = Number(sum(t.id, 'PENDING'));
+        const { allowed, carried } = allowances.get(t.id)!;
+        return { leaveType: { id: t.id, name: t.name, code: t.code, isPaid: t.isPaid }, allowed: t.daysPerYear ? allowed : null, carried, approved, pending, remaining: t.daysPerYear ? Math.max(0, allowed - approved - pending) : null };
       }),
     };
   }
 
-  /** Approved unpaid leave dates per employee within a month (used by payroll). */
-  static async unpaidLeaveDates(db: Db, employeeIds: string[], period: string): Promise<Map<string, { startDate: string; endDate: string }[]>> {
+  /** Approved leave per employee within a month that affects pay: unpaid leave, and half days of any kind. */
+  static async payrollLeave(db: Db, employeeIds: string[], period: string): Promise<Map<string, { startDate: string; endDate: string; isPaid: boolean; isHalfDay: boolean }[]>> {
     const range = monthRange(period);
     const rows = await db.leaveRequest.findMany({
-      where: { employeeId: { in: employeeIds }, status: 'APPROVED', leaveType: { isPaid: false }, startDate: { lte: toDateOnly(range.endDate) }, endDate: { gte: toDateOnly(range.startDate) } },
-      select: { employeeId: true, startDate: true, endDate: true },
+      where: {
+        employeeId: { in: employeeIds },
+        status: 'APPROVED',
+        OR: [{ leaveType: { isPaid: false } }, { isHalfDay: true }],
+        startDate: { lte: toDateOnly(range.endDate) },
+        endDate: { gte: toDateOnly(range.startDate) },
+      },
+      select: { employeeId: true, startDate: true, endDate: true, isHalfDay: true, leaveType: { select: { isPaid: true } } },
     });
-    const out = new Map<string, { startDate: string; endDate: string }[]>();
+    const out = new Map<string, { startDate: string; endDate: string; isPaid: boolean; isHalfDay: boolean }[]>();
     for (const r of rows) {
       if (!out.has(r.employeeId)) out.set(r.employeeId, []);
-      out.get(r.employeeId)!.push({ startDate: fromDateOnly(r.startDate), endDate: fromDateOnly(r.endDate) });
+      out.get(r.employeeId)!.push({ startDate: fromDateOnly(r.startDate), endDate: fromDateOnly(r.endDate), isPaid: r.leaveType.isPaid, isHalfDay: r.isHalfDay });
     }
     return out;
   }

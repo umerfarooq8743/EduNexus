@@ -44,6 +44,7 @@ export interface UserRow {
   status: UserStatus;
   lastLoginAt: string | null;
   lockedUntil: string | null;
+  mfaEnabledAt: string | null;
   createdAt: string;
   defaultCampusId: string | null;
   roles: {

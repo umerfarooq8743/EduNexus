@@ -19,12 +19,18 @@ import {
   changePasswordSchema,
   forgotPasswordSchema,
   loginSchema,
+  mfaDisableSchema,
+  mfaEnableSchema,
+  mfaSetupSchema,
   resetPasswordSchema,
   updateProfileSchema,
   type AcceptInvitationInput,
   type ChangePasswordInput,
   type ForgotPasswordInput,
   type LoginInput,
+  type MfaDisableInput,
+  type MfaEnableInput,
+  type MfaSetupInput,
   type ResetPasswordInput,
   type UpdateProfileInput,
 } from '@school/validation';
@@ -41,6 +47,7 @@ import {
 } from '../access/access.decorators.js';
 import { AuthService } from './auth.service.js';
 import { generateToken } from './crypto.js';
+import { MfaService } from './mfa.service.js';
 
 /** Stricter per-IP limit on credential endpoints (brute-force protection), configurable via env. */
 const AUTH_THROTTLE = {
@@ -52,6 +59,7 @@ const AUTH_THROTTLE = {
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
+    private readonly mfa: MfaService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -136,6 +144,36 @@ export class AuthController {
     @ZodBody(changePasswordSchema) body: ChangePasswordInput,
   ) {
     await this.auth.changePassword(user, body);
+  }
+
+  @AuthenticatedOnly()
+  @Get('mfa')
+  mfaStatus(@CurrentUser() user: AuthenticatedUser) {
+    return this.mfa.status(user.id);
+  }
+
+  @AuthenticatedOnly()
+  @Throttle(AUTH_THROTTLE)
+  @Post('mfa/setup')
+  @HttpCode(200)
+  mfaSetup(@CurrentUser() user: AuthenticatedUser, @ZodBody(mfaSetupSchema) body: MfaSetupInput) {
+    return this.mfa.setup(user, body);
+  }
+
+  @AuthenticatedOnly()
+  @Throttle(AUTH_THROTTLE)
+  @Post('mfa/enable')
+  @HttpCode(200)
+  mfaEnable(@CurrentUser() user: AuthenticatedUser, @ZodBody(mfaEnableSchema) body: MfaEnableInput) {
+    return this.mfa.enable(user, body);
+  }
+
+  @AuthenticatedOnly()
+  @Throttle(AUTH_THROTTLE)
+  @Post('mfa/disable')
+  @HttpCode(204)
+  async mfaDisable(@CurrentUser() user: AuthenticatedUser, @ZodBody(mfaDisableSchema) body: MfaDisableInput) {
+    await this.mfa.disable(user, body);
   }
 
   @AuthenticatedOnly()
