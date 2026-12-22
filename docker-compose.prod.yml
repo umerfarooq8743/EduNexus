@@ -1,0 +1,63 @@
+# The whole system on one server. Copy .env.production.example to .env.production, fill it in, then:
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+# Put a reverse proxy with HTTPS in front of the web port: sign-in cookies are sent only over HTTPS.
+name: edunexus
+
+x-database-url: &database-url postgresql://edunexus:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD (letters and digits only)}@postgres:5432/edunexus
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: edunexus
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: edunexus
+      POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=C
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U edunexus']
+      interval: 5s
+      retries: 20
+
+  migrate:
+    build: { context: ., target: migrate }
+    environment:
+      DATABASE_URL: *database-url
+      APP_URL: ${APP_URL:?set APP_URL}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    build: { context: ., target: api }
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: *database-url
+      APP_URL: ${APP_URL}
+      WEB_ORIGIN: ${APP_URL}
+      COOKIE_SECURE: 'true'
+      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-}
+      MAIL_TRANSPORT: ${MAIL_TRANSPORT:-log}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-EduNexus <no-reply@example.com>}
+    volumes:
+      - documents:/data
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  web:
+    build: { context: ., target: web }
+    restart: unless-stopped
+    ports:
+      - '${WEB_PORT:-127.0.0.1:3000}:3000'
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  documents:

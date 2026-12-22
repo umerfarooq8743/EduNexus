@@ -166,7 +166,7 @@ test.describe('organization administrator journeys', () => {
   test('command palette navigates and theme can be switched', async ({ page }) => {
     await page.goto('/dashboard');
     await page.keyboard.press('Control+k');
-    await page.getByPlaceholder('Type a page, campus or action…').fill('rooms');
+    await page.getByPlaceholder('Type a page, a name or a number…').fill('rooms');
     // The best match must be highlighted before Enter is pressed.
     await expect(page.getByRole('option', { name: /^Rooms/ })).toHaveAttribute(
       'aria-selected',

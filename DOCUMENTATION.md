@@ -409,6 +409,54 @@ so totals never drift. Posted money records are never edited or deleted: mistake
 - **Scope:** HR and payroll staff work within campuses where they have full campus scope. Teachers
   (assigned-section scope) see only their own leave and payslips.
 
+### Library rules (Phase G)
+
+- **Catalogue:** a book belongs to one campus and has numbered copies. Numbers (`LB-YYYY-NNNNN`) are generated, or an
+  existing label can be typed in; they are unique in the organization. A book that has been lent can't be deleted.
+- **Lending:** one copy to one active student of that campus or one active employee. A borrower can't exceed the limit or
+  borrow while holding an overdue book. The database allows one open loan per copy.
+- **Rules** (days, limits, renewals, daily fine) are organization-wide and changed with `library:edit`. Defaults: 14 days
+  and 3 books for students, 30 days and 5 books for staff, 1 renewal, no fine.
+- **Fines:** calendar days past the due date × the daily rate when the book comes back, plus a replacement charge if it is
+  lost. A fine is paid (Dr Cash or Bank / Cr 4100 Library fines) or waived with a reason. Unpaid fines aren't in the
+  books and don't block lending.
+
+### Transport rules (Phase G)
+
+- **Vehicles** belong to a campus and hold a number of seats. Insurance and fitness dates that have passed or end within
+  30 days are flagged. **Routes** have a vehicle and ordered stops, each with times and a monthly fare. Stops and routes
+  that students have used can't be deleted.
+- **Seats:** one per student at a time (database exclusion constraint). A new seat ends the old one the day before. A
+  route can't hold more students than its vehicle; seats starting later count too. The fare is agreed when the seat is
+  given, so changing a stop's fare affects only new seats.
+- **Billing:** once a monthly fee head is chosen, voucher generation adds the fare for every student with a seat on any day
+  of the month, replacing any class-wide amount under the same head. If the seat changed during the month, the latest is
+  billed in full. Concessions for that head, or for all fees, apply. The class still needs a fee structure.
+- **Driver's list:** a CSV of a route's students by stop with the primary guardian's phone (`transport:export`, audited).
+
+### Inventory rules (Phase G)
+
+- **Stock** is counted per campus. It changes only through movements (received, issued, returned, corrected), which are
+  append-only and never take a count below zero. Items at or under their reorder level are flagged.
+- **Purchase orders** are requested by one person (`inventory:create`) and approved by another (`inventory:approve`; also a
+  database CHECK). Deliveries can come in parts and never exceed what was ordered. An order whose rest won't come is closed.
+- **Bills:** a received or closed order can be sent once as an expense request for the value that arrived
+  (`inventory:edit` and `expenses:create`). Finance approves and pays it as usual. If it is rejected, withdrawn or reversed,
+  it can be sent again. Stock is not valued in the books: purchases are expensed when the bill is approved.
+- **Assets** are tagged one by one (`AST-YYYY-NNNN` or your own tag) with place, user, cost and warranty. A disposed
+  asset's record is closed. Depreciation is not calculated.
+
+### Document rules (Phase G)
+
+- **Files:** PDF, JPG, PNG, WEBP, DOCX or XLSX up to 10 MB; the content must match the extension. Files are kept in the
+  private folder `DOCUMENTS_DIR` under random names and checked against their SHA-256 when read. **Back this folder up together
+  with the database.** With more than one API server, it must be a shared disk.
+- **Who sees what:** campus documents are visible to everyone with `documents:view` there, teachers included. A student's
+  documents need full campus access and `students:view` (`student_medical:view` for medical ones). An employee's need full
+  campus access and `employees:edit`.
+- **Downloads** need `documents:download`, are always attachments, and are audited. Deleting removes the file for good.
+- Files are not scanned for viruses.
+
 ### Timetable rules (Phase F)
 
 **Inputs.** A timetable is built from:
@@ -615,7 +663,11 @@ Every run checks the permission and record scope again. A shared report never sh
   lifetime, 2 h idle timeout, revocable per device or for all devices.
 - Lockout: 5 failures ⇒ 15 min lock; generic errors; dummy-hash verification for unknown emails (timing-safe).
 - Password reset and invitations use single-use hashed tokens (1 h / 7 days); a reset revokes every session.
-- **Not implemented yet:** MFA (TOTP). It's planned for Phase H and isn't claimed.
+- **Two-step sign-in (optional per user):** a 6-digit code from an authenticator app (TOTP, RFC 6238) after the password,
+  with 10 one-time recovery codes. Secrets are encrypted with AES-256-GCM under `MFA_ENCRYPTION_KEY`; recovery codes are
+  stored as digests. Each code works once, one step (30 s) of clock drift is allowed, and wrong codes count towards the
+  lockout. Turning it on signs other devices out. Users who lose their phone and codes can be reset by someone who may
+  manage them (`users:manage`), never by themselves. A role can't yet be forced to use it.
 
 ### Audit logging
 
@@ -931,6 +983,26 @@ columns: `leave_types.carry_forward_days`, `leave_requests.is_half_day`, `pay_co
 | Exclusion constraint `income_tax_tables_no_overlap` | Only one tax table applies on a date |
 | Triggers `staff_loans_guard`, `staff_loan_repayments_guard` | Loan terms are fixed once requested; repayments of finalized payrolls can't be removed |
 
+### Library tables (migration `library`)
+
+`library_settings`, `library_books`, `library_copies`, `library_loans`. Partial unique index
+`library_loans_one_open_per_copy`; CHECKs for exactly one borrower, date order, and fine status matching its amount and payment.
+
+### Transport tables (migration `transport`)
+
+`transport_settings`, `transport_vehicles`, `transport_routes`, `transport_stops`, `transport_allocations`. Exclusion constraint
+`transport_allocations_no_overlap` allows one seat per student at a time.
+
+### Inventory tables (migration `inventory`)
+
+`suppliers`, `stock_items`, `stock_movements` (append-only trigger), `purchase_orders`, `purchase_order_lines`, `assets`. CHECKs keep
+stock at or above zero, receipts within the order, and the approver different from the requester.
+
+### Documents table (migration `documents`)
+
+`documents` holds the description, checksum and storage key; the bytes are on disk. CHECKs: about a student or an employee,
+not both; medical documents only for students.
+
 ### Phase F tables (migrations `phase_f_timetable`, `phase_f_workflows`, `phase_f_reports`)
 
 ```mermaid
@@ -987,6 +1059,7 @@ Base path `/api/v1`. Live OpenAPI/Swagger UI: `http://localhost:4000/api/docs` (
 |---|---|---|---|
 | POST | `/auth/login` | public, rate-limited | Sets session + CSRF cookies; lockout after repeated failures |
 | POST | `/auth/logout` | session | Revokes current session |
+| GET / POST | `/auth/mfa`, `/auth/mfa/setup`, `/auth/mfa/enable`, `/auth/mfa/disable` | session | Two-step sign-in. `/auth/login` answers 401 with an issue on `code` when a code is needed |
 | GET / PATCH | `/auth/me` | session | Session bootstrap (permissions, campuses) / update own profile |
 | POST | `/auth/forgot-password` | public | Always 204 |
 | POST | `/auth/reset-password` | public | Single-use token; revokes all sessions |
@@ -1020,7 +1093,7 @@ GET list / `:id` (`campuses:view` C) · POST (`campuses:create` O) · PATCH `:id
 | GET | `/users`, `/users/:id`, `/:id/role-history`, `/:id/login-history` | `users:view` C |
 | POST | `/users` (invite), `/:id/resend-invitation` | `users:create` C + escalation check |
 | PATCH | `/users/:id` | `users:edit` C |
-| POST | `/:id/suspend`, `/:id/reactivate`, `/:id/revoke-sessions` | `users:manage` C |
+| POST | `/:id/suspend`, `/:id/reactivate`, `/:id/revoke-sessions`, `/:id/reset-mfa` | `users:manage` C |
 | PUT | `/:id/roles` | `users:manage` C + escalation check |
 | DELETE | `/users/:id` (soft) | `users:delete` C |
 
@@ -1269,6 +1342,46 @@ Dates are calendar dates (`YYYY-MM-DD`). "Today" uses the organization's time zo
 | GET | `/payslips/mine` | signed in | Your payslips from finalized runs |
 | GET | `/payslips/:id` | signed in | Payroll staff in scope, or the employee once finalized |
 
+### Library — `/library`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET / PUT | `/library/settings` | `library:view` / `library:edit` | Lending rules |
+| GET / POST | `/library/books` | `library:view` / `library:create` C | |
+| GET / PUT / DELETE | `/library/books/:id` | `library:view` / `:edit` / `:delete` C | Delete only if never lent |
+| POST / PATCH | `/library/books/:id/copies`, `/library/copies/:id` | `library:create` / `:edit` C | |
+| GET / POST | `/library/loans` | `library:view` / `library:create` C | `view=OPEN`, `OVERDUE` or `RETURNED` |
+| POST | `/library/loans/:id/renew`, `/return`, `/fine` | `library:edit` C | |
+
+### Transport — `/transport`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET / PUT | `/transport/settings` | `transport:view` / `:edit` | Fee head for fares |
+| GET / POST / PUT / DELETE | `/transport/vehicles[/:id]` | `transport:view` / `:create` / `:edit` / `:delete` C | |
+| GET / POST / PUT / DELETE | `/transport/routes[/:id]` | `transport:view` / `:create` / `:edit` / `:delete` C | PUT sends the full list of stops |
+| POST | `/transport/routes/:id/export` | `transport:export` C | CSV |
+| GET / POST | `/transport/allocations` | `transport:view` / `:create` C | |
+| POST | `/transport/allocations/:id/end` | `transport:edit` C | |
+
+### Inventory — `/inventory`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET / POST / PUT | `/inventory/suppliers[/:id]` | `inventory:view` / `:create` / `:edit` | Shared by all campuses |
+| GET / POST / PUT / DELETE | `/inventory/items[/:id]` | `inventory:view` / `:create` / `:edit` / `:delete` C | `low=true` for low stock |
+| GET / POST | `/inventory/items/:id/movements` | `inventory:view` / `:edit` C | `ISSUE`, `RETURN` or `ADJUST` |
+| GET / POST | `/inventory/orders[/:id]` | `inventory:view` / `:create` C | |
+| POST | `/inventory/orders/:id/decision` | `inventory:approve` C | Not by the requester |
+| POST | `/inventory/orders/:id/cancel` | `inventory:view` C | Requester while pending; approver before delivery |
+| POST | `/inventory/orders/:id/receive`, `/close`, `/bill` | `inventory:edit` C | `/bill` also needs `expenses:create` |
+| GET / POST / PUT | `/inventory/assets[/:id]` | `inventory:view` / `:create` / `:edit` C | |
+
+### Documents — `/documents`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/documents` | `documents:view` C | Filter by student, employee, category, `about` |
+| POST | `/documents` | `documents:create` C | multipart/form-data: `file`, `title`, `category`, and one of `campusId`, `studentId`, `employeeId` |
+| POST | `/documents/:id/download` | `documents:download` C | |
+| DELETE | `/documents/:id` | `documents:delete` C | |
+
 ### Timetables — `/timetables`
 | Method | Path | Permission | Notes |
 |---|---|---|---|
@@ -1429,6 +1542,8 @@ The API validates its environment at startup and refuses to boot in production w
 | `LOGIN_MAX_ATTEMPTS` / `LOGIN_LOCKOUT_MINUTES` | `5` / `15` | Account lockout |
 | `RATE_LIMIT_PER_MINUTE` / `AUTH_RATE_LIMIT_PER_MINUTE` | `600` / `20` | Per-IP rate limits |
 | `COOKIE_SECURE` | `false` | Must be `true` behind HTTPS |
+| `MFA_ENCRYPTION_KEY` | — (off) | 32 random bytes in base64; needed for two-step sign-in. If it is lost, enrolled users need a recovery code or a reset |
+| `DOCUMENTS_DIR` | `.data/documents` | Private folder for uploaded documents; keep and back it up |
 | `MAIL_TRANSPORT` | `log` | `log` (development) or `smtp` (requires `SMTP_*`, `MAIL_FROM`) |
 | `SEED_DEMO_PASSWORD` | `Demo-Password-2026` | Password for seeded demo users (never in production) |
 | `TIMETABLE_SOLVER_PYTHON` | `services/timetable-solver/.venv` if present, else `python3` / `python` | Python interpreter that has OR-Tools installed |
@@ -1444,10 +1559,26 @@ The API validates its environment at startup and refuses to boot in production w
 
 ### Docker & CI
 
-- `docker-compose.yml` provides PostgreSQL 18 (UTF-8). Application containers arrive with Phase H.
+- `docker-compose.yml` provides PostgreSQL 18 (UTF-8) for development. `docker-compose.prod.yml` runs the whole system.
 - `.github/workflows/ci.yml` runs install → build → typecheck → lint → unit tests → integration tests against a PostgreSQL service.
   It also sets up Python with OR-Tools, runs the solver's unit tests, and uses the same interpreter for the timetable integration tests.
-- Both files are provided but have **not** been executed yet (see the audit report).
+- A second CI job builds the images, starts the whole system, creates the first administrator and signs in.
+
+### Deployment with Docker
+
+1. Copy `.env.production.example` to `.env.production` and fill it in.
+2. `docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build`
+3. `docker compose -f docker-compose.prod.yml --env-file .env.production logs migrate` shows a link, valid for 24 hours, for
+   choosing the first administrator's password.
+4. Put a reverse proxy with HTTPS (Caddy, nginx) in front of `127.0.0.1:3000`. Sign-in doesn't work over plain HTTP.
+
+Run step 2 again to update: migrations and new permissions are applied before the API starts. Without Docker, run
+`pnpm db:migrate` and `pnpm --filter @school/api db:setup` on each release.
+
+**Backups:** save the database (`pg_dump`) and the `documents` volume together, plus `MFA_ENCRYPTION_KEY`. Test a restore.
+
+**One API server only**, unless the rate limiter gets shared storage: its counters are kept in memory. Queued notifications
+are safe with several servers, because each message is claimed in the database before it is sent.
 
 ### Regenerating the RBAC matrix
 

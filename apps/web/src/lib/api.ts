@@ -61,11 +61,13 @@ export function setUnauthorizedHandler(handler: () => void): void {
 }
 
 async function request<T>(method: string, path: string, body?: unknown, query?: Query): Promise<T> {
+  const form = body instanceof FormData;
   const headers: Record<string, string> = {
     accept: 'application/json',
     [CAMPUS_HEADER]: getSelectedCampus(),
   };
-  if (body !== undefined) headers['content-type'] = 'application/json';
+  // The browser sets the content type of a form itself, with its boundary.
+  if (body !== undefined && !form) headers['content-type'] = 'application/json';
   if (method !== 'GET') {
     const csrf = readCookie(CSRF_COOKIE);
     if (csrf) headers[CSRF_HEADER] = csrf;
@@ -74,7 +76,7 @@ async function request<T>(method: string, path: string, body?: unknown, query?: 
     method,
     headers,
     credentials: 'same-origin',
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined ? undefined : form ? body : JSON.stringify(body),
   });
   if (res.status === 204) return undefined as T;
   const data: unknown = await res.json().catch(() => null);

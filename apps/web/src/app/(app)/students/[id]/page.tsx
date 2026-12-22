@@ -33,6 +33,7 @@ import {
   periodLabel,
   type AuditAction,
 } from '@school/shared';
+import { DocumentsTable } from '@/features/documents/documents-table';
 import { ConcessionStatusBadge, Money, VoucherStatusBadge } from '@/features/fees/shared';
 import type { StudentFees } from '@/features/fees/types';
 import { Button } from '@school/ui/button';
@@ -600,6 +601,7 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
           {can('results:view') && <TabsTrigger value="results">Results</TabsTrigger>}
           {can('fees:view') && <TabsTrigger value="fees">Fees</TabsTrigger>}
           {s.canViewMedical && <TabsTrigger value="medical">Medical</TabsTrigger>}
+          {can('documents:view') && <TabsTrigger value="documents">Documents</TabsTrigger>}
           <TabsTrigger value="timeline">Timeline</TabsTrigger>
         </TabsList>
 
@@ -805,6 +807,12 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
                 )}
               </CardContent>
             </Card>
+          </TabsContent>
+        )}
+
+        {can('documents:view') && (
+          <TabsContent value="documents">
+            <DocumentsTable studentId={s.id} />
           </TabsContent>
         )}
 
