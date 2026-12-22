@@ -30,6 +30,7 @@ import { formatDateTime, formatRelative } from '@/lib/format';
 import { useSession } from '@/lib/session';
 import { applyServerErrors, Field, FormError } from '@/components/form';
 import { PageHeader } from '@/components/page-header';
+import { TwoStepCard } from '@/features/account/two-step';
 
 interface SessionRow {
   id: string;
@@ -251,6 +252,8 @@ export default function AccountPage() {
             </CardFooter>
           </form>
         </Card>
+
+        <TwoStepCard />
 
         <Card className="xl:col-span-2">
           <CardHeader className="flex-row items-center justify-between">

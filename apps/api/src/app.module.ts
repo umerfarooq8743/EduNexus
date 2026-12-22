@@ -106,6 +106,7 @@ import { AuditService } from './modules/audit/audit.service.js';
 import { AuthController } from './modules/auth/auth.controller.js';
 import { AuthService } from './modules/auth/auth.service.js';
 import { MailService } from './modules/auth/mail.service.js';
+import { MfaService } from './modules/auth/mfa.service.js';
 import { SessionService } from './modules/auth/session.service.js';
 import { CampusesController } from './modules/campuses/campuses.controller.js';
 import { CampusesService } from './modules/campuses/campuses.service.js';
@@ -214,6 +215,7 @@ class CoreModule {}
   ],
   providers: [
     SessionService,
+    MfaService,
     AuthService,
     AccessService,
     OrganizationsService,

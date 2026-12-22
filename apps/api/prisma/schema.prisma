@@ -316,6 +316,11 @@ model User {
   lockedUntil       DateTime?  @map("locked_until") @db.Timestamptz(3)
   lastLoginAt       DateTime?  @map("last_login_at") @db.Timestamptz(3)
   passwordChangedAt DateTime?  @map("password_changed_at") @db.Timestamptz(3)
+  /// Encrypted authenticator secret. It counts only once `mfaEnabledAt` is set.
+  mfaSecret         String?    @map("mfa_secret") @db.VarChar(200)
+  mfaEnabledAt      DateTime?  @map("mfa_enabled_at") @db.Timestamptz(3)
+  /// Time step of the last code used, so a code works only once.
+  mfaLastStep       Int?       @map("mfa_last_step")
   createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt         DateTime?  @map("deleted_at") @db.Timestamptz(3)
@@ -403,9 +408,24 @@ model User {
   purchasesRequested      PurchaseOrder[]          @relation("PurchaseRequester")
   purchasesDecided        PurchaseOrder[]          @relation("PurchaseDecider")
   documentsUploaded       Document[]
+  recoveryCodes           MfaRecoveryCode[]
 
   @@index([organizationId, status])
   @@map("users")
+}
+
+/// One-time codes for signing in without the authenticator app. Only digests are stored.
+model MfaRecoveryCode {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  codeHash  String    @map("code_hash") @db.Char(64)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, codeHash])
+  @@map("mfa_recovery_codes")
 }
 
 model Session {

@@ -120,8 +120,8 @@ export class Client {
     this.agent = request.agent(app.getHttpServer());
   }
 
-  async login(email: string, password = PASSWORD) {
-    const res = await this.agent.post('/api/v1/auth/login').send({ email, password });
+  async login(email: string, password = PASSWORD, code?: string) {
+    const res = await this.agent.post('/api/v1/auth/login').send({ email, password, code });
     const cookies = ([] as string[]).concat(res.headers['set-cookie'] ?? []);
     const csrf = cookies.find((c) => c.startsWith(`${CSRF_COOKIE}=`));
     if (csrf) this.csrf = decodeURIComponent(csrf.split(';')[0]!.split('=')[1]!);

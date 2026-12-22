@@ -663,7 +663,11 @@ Every run checks the permission and record scope again. A shared report never sh
   lifetime, 2 h idle timeout, revocable per device or for all devices.
 - Lockout: 5 failures ⇒ 15 min lock; generic errors; dummy-hash verification for unknown emails (timing-safe).
 - Password reset and invitations use single-use hashed tokens (1 h / 7 days); a reset revokes every session.
-- **Not implemented yet:** MFA (TOTP). It's planned for Phase H and isn't claimed.
+- **Two-step sign-in (optional per user):** a 6-digit code from an authenticator app (TOTP, RFC 6238) after the password,
+  with 10 one-time recovery codes. Secrets are encrypted with AES-256-GCM under `MFA_ENCRYPTION_KEY`; recovery codes are
+  stored as digests. Each code works once, one step (30 s) of clock drift is allowed, and wrong codes count towards the
+  lockout. Turning it on signs other devices out. Users who lose their phone and codes can be reset by someone who may
+  manage them (`users:manage`), never by themselves. A role can't yet be forced to use it.
 
 ### Audit logging
 
@@ -1055,6 +1059,7 @@ Base path `/api/v1`. Live OpenAPI/Swagger UI: `http://localhost:4000/api/docs` (
 |---|---|---|---|
 | POST | `/auth/login` | public, rate-limited | Sets session + CSRF cookies; lockout after repeated failures |
 | POST | `/auth/logout` | session | Revokes current session |
+| GET / POST | `/auth/mfa`, `/auth/mfa/setup`, `/auth/mfa/enable`, `/auth/mfa/disable` | session | Two-step sign-in. `/auth/login` answers 401 with an issue on `code` when a code is needed |
 | GET / PATCH | `/auth/me` | session | Session bootstrap (permissions, campuses) / update own profile |
 | POST | `/auth/forgot-password` | public | Always 204 |
 | POST | `/auth/reset-password` | public | Single-use token; revokes all sessions |
@@ -1088,7 +1093,7 @@ GET list / `:id` (`campuses:view` C) · POST (`campuses:create` O) · PATCH `:id
 | GET | `/users`, `/users/:id`, `/:id/role-history`, `/:id/login-history` | `users:view` C |
 | POST | `/users` (invite), `/:id/resend-invitation` | `users:create` C + escalation check |
 | PATCH | `/users/:id` | `users:edit` C |
-| POST | `/:id/suspend`, `/:id/reactivate`, `/:id/revoke-sessions` | `users:manage` C |
+| POST | `/:id/suspend`, `/:id/reactivate`, `/:id/revoke-sessions`, `/:id/reset-mfa` | `users:manage` C |
 | PUT | `/:id/roles` | `users:manage` C + escalation check |
 | DELETE | `/users/:id` (soft) | `users:delete` C |
 
@@ -1537,6 +1542,7 @@ The API validates its environment at startup and refuses to boot in production w
 | `LOGIN_MAX_ATTEMPTS` / `LOGIN_LOCKOUT_MINUTES` | `5` / `15` | Account lockout |
 | `RATE_LIMIT_PER_MINUTE` / `AUTH_RATE_LIMIT_PER_MINUTE` | `600` / `20` | Per-IP rate limits |
 | `COOKIE_SECURE` | `false` | Must be `true` behind HTTPS |
+| `MFA_ENCRYPTION_KEY` | — (off) | 32 random bytes in base64; needed for two-step sign-in. If it is lost, enrolled users need a recovery code or a reset |
 | `DOCUMENTS_DIR` | `.data/documents` | Private folder for uploaded documents; keep and back it up |
 | `MAIL_TRANSPORT` | `log` | `log` (development) or `smtp` (requires `SMTP_*`, `MAIL_FROM`) |
 | `SEED_DEMO_PASSWORD` | `Demo-Password-2026` | Password for seeded demo users (never in production) |
@@ -1553,10 +1559,26 @@ The API validates its environment at startup and refuses to boot in production w
 
 ### Docker & CI
 
-- `docker-compose.yml` provides PostgreSQL 18 (UTF-8). Application containers arrive with Phase H.
+- `docker-compose.yml` provides PostgreSQL 18 (UTF-8) for development. `docker-compose.prod.yml` runs the whole system.
 - `.github/workflows/ci.yml` runs install → build → typecheck → lint → unit tests → integration tests against a PostgreSQL service.
   It also sets up Python with OR-Tools, runs the solver's unit tests, and uses the same interpreter for the timetable integration tests.
-- Both files are provided but have **not** been executed yet (see the audit report).
+- A second CI job builds the images, starts the whole system, creates the first administrator and signs in.
+
+### Deployment with Docker
+
+1. Copy `.env.production.example` to `.env.production` and fill it in.
+2. `docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build`
+3. `docker compose -f docker-compose.prod.yml --env-file .env.production logs migrate` shows a link, valid for 24 hours, for
+   choosing the first administrator's password.
+4. Put a reverse proxy with HTTPS (Caddy, nginx) in front of `127.0.0.1:3000`. Sign-in doesn't work over plain HTTP.
+
+Run step 2 again to update: migrations and new permissions are applied before the API starts. Without Docker, run
+`pnpm db:migrate` and `pnpm --filter @school/api db:setup` on each release.
+
+**Backups:** save the database (`pg_dump`) and the `documents` volume together, plus `MFA_ENCRYPTION_KEY`. Test a restore.
+
+**One API server only**, unless the rate limiter gets shared storage: its counters are kept in memory. Queued notifications
+are safe with several servers, because each message is claimed in the database before it is sent.
 
 ### Regenerating the RBAC matrix
 
