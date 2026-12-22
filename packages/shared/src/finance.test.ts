@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   balanceSheet,
+  closingLines,
   compactLines,
   computeVoucherLines,
   incomeStatement,
@@ -140,5 +141,17 @@ describe('financial statements', () => {
   it('balance sheet: assets equal liabilities, equity and the accumulated surplus', () => {
     expect(balanceSheet(rows)).toMatchObject({ assets: { total: 600.05 }, liabilities: { total: 100 }, equity: { total: 200 }, accumulatedSurplus: 300.05, totalLiabilitiesAndEquity: 600.05, balanced: true });
     expect(balanceSheet([row('1000', 'ASSET', 5, 0)]).balanced).toBe(false);
+  });
+});
+
+describe('closing the books', () => {
+  const row = (id: string, type: 'INCOME' | 'EXPENSE' | 'ASSET', debit: number, credit: number) => ({ account: { id, code: id, name: id, type }, debit, credit });
+  it('zeroes income and expenses and moves the difference to equity', () => {
+    const r = closingLines([row('cash', 'ASSET', 70, 0), row('fees', 'INCOME', 0, 100.1), row('rent', 'EXPENSE', 30.1, 0), row('unused', 'INCOME', 5, 5)], 'equity');
+    expect(r).toEqual({ net: 70, lines: [{ accountId: 'fees', debit: 100.1, credit: 0 }, { accountId: 'rent', debit: 0, credit: 30.1 }, { accountId: 'equity', debit: 0, credit: 70 }] });
+  });
+  it('debits equity for a loss and has nothing to do in an empty year', () => {
+    expect(closingLines([row('rent', 'EXPENSE', 30, 0)], 'equity').lines.at(-1)).toEqual({ accountId: 'equity', debit: 30, credit: 0 });
+    expect(closingLines([], 'equity')).toEqual({ net: 0, lines: [] });
   });
 });

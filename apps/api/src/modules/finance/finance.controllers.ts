@@ -61,12 +61,19 @@ import {
   type UpdateFeeStructureInput,
   type UpdateLedgerAccountInput,
   type VoucherListQuery,
+  closeBooksSchema,
+  reopenBooksSchema,
+  voucherPrintQuerySchema,
+  type CloseBooksInput,
+  type ReopenBooksInput,
+  type VoucherPrintQuery,
 } from '@school/validation';
 import { z } from 'zod';
 import { ZodBody, ZodQuery } from '../../common/zod.js';
 import type { AccessContext, DataScope } from '../access/access-context.js';
 import { Access, CurrentUser, RequirePermission, Scope, type AuthenticatedUser } from '../access/access.decorators.js';
 import { AccountingService } from './accounting.service.js';
+import { ClosingService } from './closing.service.js';
 import { ConcessionsService } from './concessions.service.js';
 import { ExpensesService } from './expenses.service.js';
 import { FeeReportsService } from './fee-reports.service.js';
@@ -198,6 +205,13 @@ export class FeeVouchersController {
     return this.vouchers.list(scope, q);
   }
 
+  /** One month's vouchers of a campus, class or section, for printing together. */
+  @Get('print')
+  @RequirePermission('fees:view')
+  print(@Scope() scope: DataScope, @ZodQuery(voucherPrintQuerySchema) q: VoucherPrintQuery) {
+    return this.vouchers.forPrint(scope, q);
+  }
+
   @Post('generate')
   @RequirePermission('fees:create')
   generate(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @ZodBody(generateVouchersSchema) body: GenerateVouchersInput) {
@@ -287,7 +301,10 @@ export class FeeReportsController {
 @ApiTags('Accounting')
 @Controller('finance')
 export class AccountingController {
-  constructor(private readonly accounting: AccountingService) {}
+  constructor(
+    private readonly accounting: AccountingService,
+    private readonly closing: ClosingService,
+  ) {}
 
   @Get('accounts')
   @RequirePermission('finance:view')
@@ -353,6 +370,31 @@ export class AccountingController {
   @RequirePermission('finance:view')
   balanceSheet(@Scope() scope: DataScope, @ZodQuery(trialBalanceQuerySchema) q: TrialBalanceQuery) {
     return this.accounting.balanceSheet(scope, q);
+  }
+
+  @Get('closings')
+  @RequirePermission('finance:view')
+  closings(@Scope() scope: DataScope, @Access() access: AccessContext) {
+    return this.closing.list(scope, access);
+  }
+
+  @Get('closings/preview')
+  @RequirePermission('finance:approve')
+  previewClosing(@Scope() scope: DataScope, @ZodQuery(closeBooksSchema) q: CloseBooksInput) {
+    return this.closing.preview(scope, q);
+  }
+
+  /** Needs `finance:approve` for the whole organization. */
+  @Post('closings')
+  @RequirePermission('finance:approve')
+  closeBooks(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @ZodBody(closeBooksSchema) body: CloseBooksInput) {
+    return this.closing.close(scope, user.id, body);
+  }
+
+  @Post('closings/:id/reopen')
+  @RequirePermission('finance:approve')
+  reopenBooks(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @Param('id', uuid) id: string, @ZodBody(reopenBooksSchema) body: ReopenBooksInput) {
+    return this.closing.reopen(scope, user.id, id, body);
   }
 }
 

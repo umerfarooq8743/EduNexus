@@ -2,9 +2,9 @@
 
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, FileSpreadsheet, Play, Save, Trash2, Users } from 'lucide-react';
+import { CalendarClock, Download, FileSpreadsheet, Play, Save, Trash2, Users } from 'lucide-react';
 import { toast } from 'sonner';
-import type { ReportColumn, ReportDataset, ReportFilter } from '@school/shared';
+import { REPORT_FORMATS, REPORT_FORMAT_LABELS, REPORT_FREQUENCY_LABELS, type ReportColumn, type ReportDataset, type ReportFilter, type ReportFormat } from '@school/shared';
 import { Button } from '@school/ui/button';
 import { Alert, Badge, Card, CardContent, CardHeader, CardTitle, Skeleton, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@school/ui/display';
 import { Checkbox, Input, Label, NativeSelect, Textarea } from '@school/ui/form-controls';
@@ -15,6 +15,7 @@ import { useSession } from '@/lib/session';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState, PageHeader } from '@/components/page-header';
 import { useMoney } from '@/features/fees/shared';
+import { ScheduleDialog, type ReportSchedule } from '@/features/reports/schedule';
 import { useAcademicOptions } from '@/features/students/shared';
 
 const SHOWN = 200;
@@ -147,9 +148,13 @@ export default function ReportsPage() {
   const [chosen, setChosen] = useState<Definition | null>(null);
   const [open, setOpen] = useState<SavedReport | null>(null);
   const [result, setResult] = useState<ReportResult | null>(null);
-  const [busy, setBusy] = useState<'run' | 'export' | null>(null);
+  const [busy, setBusy] = useState<'run' | ReportFormat | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<SavedReport | null>(null);
+  const [scheduling, setScheduling] = useState<SavedReport | null>(null);
+  const canSchedule = canAny('reports:export');
+  const schedules = useQuery({ queryKey: ['reports', 'schedules'], queryFn: () => api.get<{ emailReady: boolean; items: ReportSchedule[] }>('/reports/schedules'), enabled: canSchedule });
+  const scheduleOf = (id: string) => schedules.data?.items.find((s) => s.reportId === id) ?? null;
 
   if (datasets.isLoading) return <Skeleton className="h-96" />;
   if (datasets.error) return <Alert variant="destructive">{datasets.error.message}</Alert>;
@@ -185,11 +190,11 @@ export default function ReportsPage() {
       setBusy(null);
     }
   };
-  const exportCsv = async () => {
-    setBusy('export');
+  const exportAs = async (format: ReportFormat) => {
+    setBusy(format);
     try {
-      await downloadFile('/reports/export', definition, `${dataset.key}.csv`);
-      toast.success('CSV downloaded');
+      await downloadFile('/reports/export', { ...definition, format }, `${dataset.key}.${format.toLowerCase()}`);
+      toast.success(`${REPORT_FORMAT_LABELS[format]} file downloaded`);
     } catch (e) {
       toast.error(errorText(e, 'Could not export the report.'));
     } finally {
@@ -231,6 +236,11 @@ export default function ReportsPage() {
                     {r.isMine ? '' : ` · ${r.createdBy.firstName} ${r.createdBy.lastName}`}
                   </span>
                 </button>
+                {canSchedule && (
+                  <Button size="icon-sm" variant="ghost" aria-label={`Email ${r.name} on a schedule`} title={scheduleOf(r.id) ? `Emailed: ${REPORT_FREQUENCY_LABELS[scheduleOf(r.id)!.frequency].toLowerCase()}` : 'Email on a schedule'} onClick={() => setScheduling(r)}>
+                    <CalendarClock className={scheduleOf(r.id) ? 'text-primary' : 'text-muted-foreground'} />
+                  </Button>
+                )}
                 {r.isShared && <Users className="size-4 shrink-0 text-muted-foreground" aria-label="Shared" />}
                 {r.canDelete && (
                   <Button size="icon-sm" variant="ghost" aria-label={`Delete ${r.name}`} onClick={() => setDeleting(r)}>
@@ -306,11 +316,12 @@ export default function ReportsPage() {
                 <Button onClick={() => run(definition)} loading={busy === 'run'} disabled={!ready || busy !== null}>
                   <Play /> Run report
                 </Button>
-                {canAny('reports:export') && (
-                  <Button variant="outline" onClick={exportCsv} loading={busy === 'export'} disabled={!ready || busy !== null}>
-                    <Download /> Export CSV
-                  </Button>
-                )}
+                {canAny('reports:export') &&
+                  REPORT_FORMATS.map((f) => (
+                    <Button key={f} variant="outline" onClick={() => exportAs(f)} loading={busy === f} disabled={!ready || busy !== null}>
+                      <Download /> Export {REPORT_FORMAT_LABELS[f]}
+                    </Button>
+                  ))}
                 {canAny('reports:create') && (
                   <Button variant="outline" onClick={() => setSaving(true)} disabled={!ready || busy !== null}>
                     <Save /> Save
@@ -377,6 +388,7 @@ export default function ReportsPage() {
           }}
         />
       )}
+      <ScheduleDialog report={scheduling} schedule={scheduling && scheduleOf(scheduling.id)} emailReady={schedules.data?.emailReady ?? true} onClose={() => setScheduling(null)} />
       <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(o) => !o && setDeleting(null)}

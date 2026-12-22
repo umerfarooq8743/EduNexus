@@ -190,17 +190,18 @@ export class AccountingService {
   }
 
   /** Movements per account in a date range, for the financial statements. */
-  private async totals(scope: DataScope, campusId: string | undefined, entryDate: Prisma.DateTimeFilter): Promise<AccountTotals[]> {
+  private async totals(scope: DataScope, campusId: string | undefined, entryDate: Prisma.DateTimeFilter, more: Prisma.JournalEntryWhereInput = {}): Promise<AccountTotals[]> {
     const [accounts, sums] = await Promise.all([
       this.prisma.ledgerAccount.findMany({ where: { organizationId: scope.organizationId }, orderBy: { code: 'asc' }, select: { id: true, code: true, name: true, type: true } }),
-      this.prisma.journalLine.groupBy({ by: ['accountId'], where: { entry: { AND: [this.entryWhere(scope, campusId), { entryDate }] } }, _sum: { debit: true, credit: true } }),
+      this.prisma.journalLine.groupBy({ by: ['accountId'], where: { entry: { AND: [this.entryWhere(scope, campusId), { entryDate }, more] } }, _sum: { debit: true, credit: true } }),
     ]);
     const by = new Map(sums.map((s) => [s.accountId, s._sum]));
     return accounts.map((account) => ({ account, debit: by.get(account.id)?.debit?.toNumber() ?? 0, credit: by.get(account.id)?.credit?.toNumber() ?? 0 }));
   }
 
+  /** Leaves out closing journals, which would empty a closed year. */
   async incomeStatement(scope: DataScope, q: IncomeStatementQuery) {
-    return { from: q.from, to: q.to, ...incomeStatement(await this.totals(scope, q.campusId, { gte: toDateOnly(q.from), lte: toDateOnly(q.to) })) };
+    return { from: q.from, to: q.to, ...incomeStatement(await this.totals(scope, q.campusId, { gte: toDateOnly(q.from), lte: toDateOnly(q.to) }, { source: { notIn: ['YEAR_CLOSE', 'YEAR_REOPEN'] } })) };
   }
 
   async balanceSheet(scope: DataScope, q: TrialBalanceQuery) {

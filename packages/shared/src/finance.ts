@@ -67,7 +67,7 @@ export const LEDGER_ACCOUNT_TYPE_LABELS: Record<LedgerAccountType, string> = {
 /** Accounts whose balance normally sits on the debit side. */
 export const DEBIT_NORMAL: Record<LedgerAccountType, boolean> = { ASSET: true, EXPENSE: true, LIABILITY: false, EQUITY: false, INCOME: false };
 
-export const JOURNAL_SOURCES = ['FEE_VOUCHER', 'FEE_VOUCHER_CANCEL', 'LATE_FEE', 'FEE_PAYMENT', 'FEE_PAYMENT_REVERSAL', 'MANUAL', 'MANUAL_REVERSAL', 'PAYROLL', 'PAYROLL_PAYMENT', 'PAYROLL_REVERSAL', 'EXPENSE', 'EXPENSE_PAYMENT', 'EXPENSE_REVERSAL', 'FEE_REFUND', 'FEE_REFUND_PAYMENT', 'FEE_REFUND_REVERSAL', 'STAFF_LOAN', 'STAFF_LOAN_REPAYMENT', 'LIBRARY_FINE'] as const;
+export const JOURNAL_SOURCES = ['FEE_VOUCHER', 'FEE_VOUCHER_CANCEL', 'LATE_FEE', 'FEE_PAYMENT', 'FEE_PAYMENT_REVERSAL', 'MANUAL', 'MANUAL_REVERSAL', 'PAYROLL', 'PAYROLL_PAYMENT', 'PAYROLL_REVERSAL', 'EXPENSE', 'EXPENSE_PAYMENT', 'EXPENSE_REVERSAL', 'FEE_REFUND', 'FEE_REFUND_PAYMENT', 'FEE_REFUND_REVERSAL', 'STAFF_LOAN', 'STAFF_LOAN_REPAYMENT', 'LIBRARY_FINE', 'YEAR_CLOSE', 'YEAR_REOPEN'] as const;
 export type JournalSource = (typeof JOURNAL_SOURCES)[number];
 export const JOURNAL_SOURCE_LABELS: Record<JournalSource, string> = {
   FEE_VOUCHER: 'Fee voucher issued',
@@ -89,6 +89,8 @@ export const JOURNAL_SOURCE_LABELS: Record<JournalSource, string> = {
   STAFF_LOAN: 'Staff loan paid out',
   STAFF_LOAN_REPAYMENT: 'Staff loan repaid',
   LIBRARY_FINE: 'Library fine received',
+  YEAR_CLOSE: 'Books closed',
+  YEAR_REOPEN: 'Books reopened',
 };
 
 /** System accounts every organization gets; fee posting uses them. */
@@ -96,6 +98,7 @@ export const SYSTEM_ACCOUNTS = [
   { key: 'CASH', code: '1000', name: 'Cash in hand', type: 'ASSET' },
   { key: 'BANK', code: '1010', name: 'Bank', type: 'ASSET' },
   { key: 'FEE_RECEIVABLE', code: '1100', name: 'Fees receivable', type: 'ASSET' },
+  { key: 'CLOSED_SURPLUS', code: '3900', name: 'Surplus of closed years', type: 'EQUITY' },
   { key: 'FEE_INCOME', code: '4000', name: 'Fee income', type: 'INCOME' },
   { key: 'LATE_FEE_INCOME', code: '4090', name: 'Late fee income', type: 'INCOME' },
   { key: 'LIBRARY_FINES', code: '4100', name: 'Library fines', type: 'INCOME' },
@@ -289,11 +292,26 @@ export interface BalanceSheet {
   assets: StatementSection;
   liabilities: StatementSection;
   equity: StatementSection;
-  /** All income − expenses up to the date (books aren't closed at year end, so this stays separate from equity). */
+  /** Income − expenses not yet moved to equity by closing the books. */
   accumulatedSurplus: number;
   totalLiabilitiesAndEquity: number;
   balanced: boolean;
 }
+/** Lines that bring every income and expense account to zero and move the difference to equity. */
+export function closingLines(rows: readonly AccountTotals[], equityAccountId: string): { lines: { accountId: string; debit: number; credit: number }[]; net: number } {
+  let net = 0;
+  const lines: { accountId: string; debit: number; credit: number }[] = [];
+  for (const r of rows) {
+    if (r.account.type !== 'INCOME' && r.account.type !== 'EXPENSE') continue;
+    const cents = toCents(r.credit) - toCents(r.debit);
+    if (!cents) continue;
+    net += cents;
+    lines.push({ accountId: r.account.id, debit: cents > 0 ? fromCents(cents) : 0, credit: cents < 0 ? fromCents(-cents) : 0 });
+  }
+  if (net) lines.push({ accountId: equityAccountId, debit: net < 0 ? fromCents(-net) : 0, credit: net > 0 ? fromCents(net) : 0 });
+  return { lines, net: fromCents(net) };
+}
+
 /** Balance sheet from every movement up to a date. */
 export function balanceSheet(rows: readonly AccountTotals[]): BalanceSheet {
   const assets = section(rows, 'ASSET');

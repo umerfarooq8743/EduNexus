@@ -64,6 +64,8 @@ import { InventoryService } from './modules/inventory/inventory.service.js';
 import { DocumentsController } from './modules/documents/documents.controller.js';
 import { DocumentStorage } from './modules/documents/document-storage.js';
 import { DocumentsService } from './modules/documents/documents.service.js';
+import { ClosingService } from './modules/finance/closing.service.js';
+import { ReportSchedulesService } from './modules/reports/report-schedules.service.js';
 import { LoansService } from './modules/hr/loans.service.js';
 import { OvertimeService } from './modules/hr/overtime.service.js';
 import { PayrollSetupService } from './modules/hr/payroll-setup.service.js';
@@ -255,6 +257,8 @@ class CoreModule {}
     LoansService,
     OvertimeService,
     PayrollSetupService,
+    ClosingService,
+    ReportSchedulesService,
     DocumentsService,
     DocumentStorage,
     InventoryService,

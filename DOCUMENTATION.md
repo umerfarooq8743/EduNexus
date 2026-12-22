@@ -342,8 +342,15 @@ so totals never drift. Posted money records are never edited or deleted: mistake
   on the voucher (the voucher row is locked while checking), and a payment can't be reversed while its money is being
   refunded. Approval posts Dr 5110 Fee refunds, Cr 2010 Fee refunds payable. The voucher stays paid, so the family
   doesn't owe the amount again. A wrong receipt is reversed, not refunded.
-- **Statements:** profit and loss for any period, and a balance sheet as of any date, from posted journals. Books
-  aren't closed at year end, so the balance sheet shows all income minus expenses as one accumulated surplus.
+- **Statements:** profit and loss for any period, and a balance sheet as of any date, from posted journals. Income
+  minus expenses that haven't been closed yet is its own line in the balance sheet.
+- **Year end** (Accounting → Year end): closing through a date moves every campus's income and expenses to
+  3900 Surplus of closed years, one journal per campus. It needs `finance:approve` for the whole organization and a past
+  date. Nothing can then be posted on or before that date: vouchers, payments, payroll and manual journals are all
+  refused (409), because they share one posting service and lock. The latest closing can be reopened with a reason, which
+  reverses its journals. Profit and loss leaves closing journals out, so closed years still show their figures.
+- **Printing vouchers:** Fee vouchers → Print vouchers opens a month's vouchers (campus, class or section, optionally only
+  unpaid), one to a page, up to 500 at a time.
 - **Reports:** overview (collected today and this month, outstanding, overdue, collection rate, 30-day chart, by
   method), defaulters (overdue balance per student, oldest due date), collections (by day, method and cashier,
   with reversals), student fee ledger (also a **Fees** tab on the student profile), trial balance and account
@@ -413,6 +420,8 @@ so totals never drift. Posted money records are never edited or deleted: mistake
 
 - **Catalogue:** a book belongs to one campus and has numbered copies. Numbers (`LB-YYYY-NNNNN`) are generated, or an
   existing label can be typed in; they are unique in the organization. A book that has been lent can't be deleted.
+- **Import from CSV:** up to 2,000 titles at a time, with a number of copies or the numbers already on the books. All rows are
+  checked first and nothing is saved if one is wrong. A title and author already in the campus catalogue are skipped.
 - **Lending:** one copy to one active student of that campus or one active employee. A borrower can't exceed the limit or
   borrow while holding an overdue book. The database allows one open loan per copy.
 - **Rules** (days, limits, renewals, daily fine) are organization-wide and changed with `library:edit`. Defaults: 14 days
@@ -649,6 +658,14 @@ Every run checks the permission and record scope again. A shared report never sh
 - Cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return get a leading apostrophe, so spreadsheets don't run them as formulas.
 - Files are UTF-8 with a BOM.
 - Every export is audited (action "Exported").
+
+**Excel export** uses the same rules. Numbers are stored as numbers, and text is stored as text, so it never runs as a formula.
+
+**Scheduled reports.** Anyone with `reports:export` can have a saved report emailed to themselves daily, weekly or monthly.
+- It is sent only to that person at about 06:00 in the organization's time zone, with the permissions they hold at that moment.
+- Saved dates move along: yesterday, the last seven days, or last month.
+- A failed email is retried twice, ten minutes apart. A lost permission isn't retried; the schedule shows the reason.
+- It needs `MAIL_TRANSPORT=smtp`, and it is off when `NOTIFICATIONS_DISPATCH_SECONDS` is 0.
 
 **Saved reports.**
 - A saved report is private unless it is shared with colleagues.
@@ -1003,6 +1020,11 @@ stock at or above zero, receipts within the order, and the approver different fr
 `documents` holds the description, checksum and storage key; the bytes are on disk. CHECKs: about a student or an employee,
 not both; medical documents only for students.
 
+### Closing and report schedule tables (migration `closing_and_report_schedules`)
+
+`book_closings` (one open closing per organization and date; a reopened one keeps who, when and why) and `report_schedules`
+(one per person and report; the day must fit the frequency).
+
 ### Phase F tables (migrations `phase_f_timetable`, `phase_f_workflows`, `phase_f_reports`)
 
 ```mermaid
@@ -1243,6 +1265,7 @@ Dates are calendar dates (`YYYY-MM-DD`). "Today" uses the organization's time zo
 | Method | Path | Permission | Notes |
 |---|---|---|---|
 | GET | `/fee-vouchers` | `fees:view` C | Filters: status, overdue, month, class, section, student; balance and payable-today per row |
+| GET | `/fee-vouchers/print` | `fees:view` C | A month's vouchers with lines, for printing; at most 500 |
 | POST | `/fee-vouchers/generate` | `fees:create` C | `dryRun` returns counts and totals without writing |
 | GET | `/fee-vouchers/:id` | `fees:view` C | Printable voucher with lines, payments and allowed actions |
 | POST | `/fee-vouchers/:id/cancel` | `fees:delete` C | Only with no payments; posts a reversing journal |
@@ -1270,6 +1293,10 @@ Dates are calendar dates (`YYYY-MM-DD`). "Today" uses the organization's time zo
 | GET | `/finance/trial-balance` | `finance:view` C | As of a date; debit and credit totals must match |
 | GET | `/finance/income-statement` | `finance:view` C | Profit and loss for `from`–`to` |
 | GET | `/finance/balance-sheet` | `finance:view` C | As of a date |
+| GET | `/finance/closings` | `finance:view` C | Closings and the last closed date |
+| GET | `/finance/closings/preview` | `finance:approve`, organization-wide | What closing through a date would move, by campus |
+| POST | `/finance/closings` | `finance:approve`, organization-wide | Closes every campus through a past date |
+| POST | `/finance/closings/:id/reopen` | `finance:approve`, organization-wide | The latest closing only; reason required |
 
 ### Expenses and refunds — `/expenses`, `/fee-refunds`
 | Method | Path | Permission | Notes |
@@ -1327,6 +1354,7 @@ Dates are calendar dates (`YYYY-MM-DD`). "Today" uses the organization's time zo
 | POST / PATCH / DELETE | `/pay-components[/:id]` | `payroll:configure` | |
 | GET | `/payroll-runs`, `/payroll-runs/:id` | `payroll:view` C | Detail includes payslips, employees missing a salary and allowed actions |
 | POST | `/payroll-runs` | `payroll:create` C | Campus and month; not a future month |
+| GET | `/payroll-runs/:id/payslips` | `payroll:view` C | Every payslip of a finalized or paid run, for printing |
 | POST | `/payroll-runs/:id/recalculate` | `payroll:edit` C | Drafts only |
 | DELETE | `/payroll-runs/:id` | `payroll:edit` C | Drafts only |
 | POST | `/payroll-runs/:id/finalize` | `payroll:approve` C | Not by the preparer; posts the salary journal |
@@ -1347,6 +1375,7 @@ Dates are calendar dates (`YYYY-MM-DD`). "Today" uses the organization's time zo
 |---|---|---|---|
 | GET / PUT | `/library/settings` | `library:view` / `library:edit` | Lending rules |
 | GET / POST | `/library/books` | `library:view` / `library:create` C | |
+| POST | `/library/books/import` | `library:create` C | `dryRun`, or all-or-nothing; up to 2,000 rows |
 | GET / PUT / DELETE | `/library/books/:id` | `library:view` / `:edit` / `:delete` C | Delete only if never lent |
 | POST / PATCH | `/library/books/:id/copies`, `/library/copies/:id` | `library:create` / `:edit` C | |
 | GET / POST | `/library/loans` | `library:view` / `library:create` C | `view=OPEN`, `OVERDUE` or `RETURNED` |
@@ -1419,7 +1448,9 @@ Dates are calendar dates (`YYYY-MM-DD`). "Today" uses the organization's time zo
 |---|---|---|---|
 | GET | `/reports/datasets` | `reports:view` | Only the datasets you may run |
 | POST | `/reports/run` | `reports:view` + the dataset's permission | Up to 5,000 rows, within your scope |
-| POST | `/reports/export` | `reports:export` + the dataset's permission | CSV attachment; audited |
+| POST | `/reports/export` | `reports:export` + the dataset's permission | `format`: `CSV` or `XLSX`; audited |
+| GET | `/reports/schedules` | `reports:export` | Your own email schedules |
+| PUT / DELETE | `/reports/:id/schedule` | `reports:export` | Email this report to yourself, or stop |
 | GET | `/reports`, `/reports/:id` | `reports:view` | Your own reports and those shared with you |
 | POST / PATCH | `/reports[/:id]` | `reports:create` / `reports:edit` | Only the owner can edit |
 | DELETE | `/reports/:id` | `reports:delete` | The owner, or someone with this permission organization-wide |

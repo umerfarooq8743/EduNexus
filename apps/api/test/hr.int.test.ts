@@ -254,6 +254,11 @@ describe('payroll', () => {
     expect(mine.status).toBe(200);
     expect(mine.body.items).toHaveLength(1);
     ids.slipE1 = mine.body.items[0].id;
+    const all = await finance.get(`/payroll-runs/${ids.run}/payslips`);
+    expect(all.body).toHaveLength(run.payslips.length);
+    expect(all.body[0]).toMatchObject({ periodLabel: expect.any(String) as string, run: { status: 'FINALIZED' }, campus: { name: 'Campus A' } });
+    expect(all.body[0].lines.length).toBeGreaterThan(0);
+    expect((await teacher.get(`/payroll-runs/${ids.run}/payslips`)).status).toBe(403);
     const own = await teacher.get(`/payslips/${ids.slipE1}`);
     expect(own.status).toBe(200);
     expect(own.body).toMatchObject({ employeeName: 'Ayesha Teacher', run: { status: 'FINALIZED' } });

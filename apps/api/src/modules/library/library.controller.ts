@@ -1,6 +1,7 @@
 import { Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
+  importBooksSchema,
   issueBookSchema,
   libraryBookListQuerySchema,
   libraryBookSchema,
@@ -11,6 +12,7 @@ import {
   returnBookSchema,
   updateLibraryBookSchema,
   updateLibraryCopySchema,
+  type ImportBooksInput,
   type IssueBookInput,
   type LibraryBookInput,
   type LibraryBookListQuery,
@@ -62,6 +64,13 @@ export class LibraryController {
   @RequirePermission('library:create')
   createBook(@Scope() scope: DataScope, @ZodBody(libraryBookSchema) body: LibraryBookInput) {
     return this.library.createBook(scope, body);
+  }
+
+  @Post('books/import')
+  @HttpCode(200)
+  @RequirePermission('library:create')
+  importBooks(@Scope() scope: DataScope, @ZodBody(importBooksSchema) body: ImportBooksInput) {
+    return this.library.importBooks(scope, body);
   }
 
   @Put('books/:id')

@@ -3,18 +3,19 @@
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { FilePlus2 } from 'lucide-react';
+import { FilePlus2, Printer } from 'lucide-react';
 import { toast } from 'sonner';
 import { FEE_VOUCHER_STATUSES, FEE_VOUCHER_STATUS_LABELS, periodLabel } from '@school/shared';
 import { Button } from '@school/ui/button';
 import { Alert } from '@school/ui/display';
-import { Input, Label, NativeSelect } from '@school/ui/form-controls';
+import { Checkbox, Input, Label, NativeSelect } from '@school/ui/form-controls';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@school/ui/overlays';
 import { api, errorText } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import { DataTable, type AppColumnDef } from '@/components/data-table';
 import { PageHeader } from '@/components/page-header';
 import { useCampusesWith } from '@/features/admissions/dialogs';
+import { CampusField, Field, FormDialog, useDialogState } from '@/features/operations/kit';
 import { Money, VoucherStatusBadge, monthOf, studentName, todayLocal, useFeeOptions, useMoney } from '@/features/fees/shared';
 import type { GenerateResult, VoucherRow } from '@/features/fees/types';
 import { formatDate } from '@/lib/format';
@@ -150,12 +151,70 @@ function GenerateDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
   );
 }
 
+/** Choose which of a month's vouchers to print together. */
+function PrintDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+  const router = useRouter();
+  const options = useFeeOptions(open);
+  const { allowed, preferred } = useCampusesWith('fees:view');
+  const [v, set] = useDialogState(open, () => ({ campusId: preferred, classId: '', sectionId: '', period: monthOf(0), unpaid: false }));
+  const classes = (options.data?.classes ?? []).filter((c) => c.campusId === v.campusId);
+  const sections = (options.data?.sections ?? []).filter((s) => s.classId === v.classId);
+  return (
+    <FormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Print vouchers"
+      description="Opens every voucher of the month, one to a page. Cancelled vouchers are left out."
+      submitLabel="Show vouchers"
+      busy={false}
+      disabled={!v.period}
+      onSubmit={() => {
+        const params = new URLSearchParams({ period: v.period });
+        for (const key of ['campusId', 'classId', 'sectionId'] as const) if (v[key]) params.set(key, v[key]);
+        if (v.unpaid) params.set('unpaid', 'true');
+        router.push(`/fees/vouchers/print?${params}`);
+        return Promise.resolve(true);
+      }}
+    >
+      <CampusField campuses={allowed} value={v.campusId} onChange={(campusId) => set({ campusId, classId: '', sectionId: '' })} />
+      <Field id="pv-period" label="Month">
+        <Input id="pv-period" type="month" value={v.period} onChange={(e) => set({ period: e.target.value })} />
+      </Field>
+      <Field id="pv-class" label="Class">
+        <NativeSelect id="pv-class" value={v.classId} onChange={(e) => set({ classId: e.target.value, sectionId: '' })}>
+          <option value="">All classes</option>
+          {classes.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </NativeSelect>
+      </Field>
+      <Field id="pv-section" label="Section">
+        <NativeSelect id="pv-section" value={v.sectionId} disabled={!v.classId} onChange={(e) => set({ sectionId: e.target.value })}>
+          <option value="">All sections</option>
+          {sections.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </NativeSelect>
+      </Field>
+      <div className="flex items-center gap-2 sm:col-span-2">
+        <Checkbox id="pv-unpaid" checked={v.unpaid} onCheckedChange={(c) => set({ unpaid: c === true })} />
+        <Label htmlFor="pv-unpaid">Only vouchers with a balance to pay</Label>
+      </div>
+    </FormDialog>
+  );
+}
+
 export default function VouchersPage() {
   const router = useRouter();
   const { canAny } = useSession();
   const [status, setStatus] = useState('');
   const [period, setPeriod] = useState('');
   const [open, setOpen] = useState(false);
+  const [printing, setPrinting] = useState(false);
   const columns = useMemo<AppColumnDef<VoucherRow>[]>(
     () => [
       { id: 'number', header: 'Voucher', meta: { sortField: 'number' }, cell: (c) => <span className="font-mono text-xs">{c.row.original.number}</span> },
@@ -185,11 +244,16 @@ export default function VouchersPage() {
         title="Fee vouchers"
         description="Monthly vouchers per student. Payments are recorded against a voucher; nothing posted is ever deleted."
         actions={
-          canAny('fees:create') && (
-            <Button onClick={() => setOpen(true)}>
-              <FilePlus2 /> Generate vouchers
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => setPrinting(true)}>
+              <Printer /> Print vouchers
             </Button>
-          )
+            {canAny('fees:create') && (
+              <Button onClick={() => setOpen(true)}>
+                <FilePlus2 /> Generate vouchers
+              </Button>
+            )}
+          </div>
         }
       />
       <DataTable
@@ -217,6 +281,7 @@ export default function VouchersPage() {
         }
       />
       <GenerateDialog open={open} onOpenChange={setOpen} />
+      <PrintDialog open={printing} onOpenChange={setPrinting} />
     </>
   );
 }

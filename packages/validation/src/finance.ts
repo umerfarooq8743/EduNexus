@@ -104,6 +104,19 @@ export const voucherListQuerySchema = listQuerySchema.extend({
 });
 export type VoucherListQuery = z.infer<typeof voucherListQuerySchema>;
 
+/** Vouchers of one month to print together. */
+export const voucherPrintQuerySchema = z.object({
+  campusId: idSchema.optional(),
+  classId: idSchema.optional(),
+  sectionId: idSchema.optional(),
+  period: periodSchema,
+  unpaid: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
+});
+export type VoucherPrintQuery = z.infer<typeof voucherPrintQuerySchema>;
+
 // ── Payments ─────────────────────────────────────────────────────────────────
 export const receivePaymentSchema = z
   .object({
@@ -207,3 +220,9 @@ export const payoutReversalSchema = z.object({ reason: reason('Reason') });
 export type PayoutReversalInput = z.infer<typeof payoutReversalSchema>;
 export const payoutListQuerySchema = listQuerySchema.extend({ campusId: idSchema.optional(), status: z.enum(PAYOUT_STATUSES).optional() });
 export type PayoutListQuery = z.infer<typeof payoutListQuerySchema>;
+
+// ── Closing the books ────────────────────────────────────────────────────────
+export const closeBooksSchema = z.object({ throughDate: dateSchema });
+export type CloseBooksInput = z.infer<typeof closeBooksSchema>;
+export const reopenBooksSchema = z.object({ reason: reason('Reason') });
+export type ReopenBooksInput = z.infer<typeof reopenBooksSchema>;

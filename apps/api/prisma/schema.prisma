@@ -197,6 +197,8 @@ model Organization {
   purchaseOrders         PurchaseOrder[]
   assets                 Asset[]
   documents              Document[]
+  bookClosings           BookClosing[]
+  reportSchedules        ReportSchedule[]
 
   @@map("organizations")
 }
@@ -409,6 +411,9 @@ model User {
   purchasesDecided        PurchaseOrder[]          @relation("PurchaseDecider")
   documentsUploaded       Document[]
   recoveryCodes           MfaRecoveryCode[]
+  booksClosed             BookClosing[]            @relation("BooksClosedBy")
+  booksReopened           BookClosing[]            @relation("BooksReopenedBy")
+  reportSchedules         ReportSchedule[]
 
   @@index([organizationId, status])
   @@map("users")
@@ -1944,6 +1949,8 @@ enum JournalSource {
   STAFF_LOAN
   STAFF_LOAN_REPAYMENT
   LIBRARY_FINE
+  YEAR_CLOSE
+  YEAR_REOPEN
 }
 
 model FeeHead {
@@ -2944,8 +2951,9 @@ model ReportDefinition {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  createdBy    User         @relation("ReportCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy    User             @relation("ReportCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  schedules    ReportSchedule[]
 
   @@unique([organizationId, createdById, name])
   @@index([organizationId, dataset])
@@ -3520,4 +3528,64 @@ model Document {
   @@index([studentId])
   @@index([employeeId])
   @@map("documents")
+}
+
+// ── Year-end closing and scheduled reports ───────────────────────────────────
+
+/// The books are closed through a date: income and expenses up to it were moved to equity, and nothing more is posted there.
+model BookClosing {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  throughDate    DateTime  @map("through_date") @db.Date
+  /// Income minus expenses moved to equity, all campuses together.
+  netSurplus     Decimal   @map("net_surplus") @db.Decimal(14, 2)
+  closedById     String    @map("closed_by_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  reopenedAt     DateTime? @map("reopened_at") @db.Timestamptz(3)
+  reopenedById   String?   @map("reopened_by_id") @db.Uuid
+  reopenReason   String?   @map("reopen_reason") @db.VarChar(300)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  closedBy     User         @relation("BooksClosedBy", fields: [closedById], references: [id], onDelete: Restrict)
+  reopenedBy   User?        @relation("BooksReopenedBy", fields: [reopenedById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, throughDate])
+  @@map("book_closings")
+}
+
+enum ReportFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+enum ReportFormat {
+  CSV
+  XLSX
+}
+
+/// Emails a saved report to the person who scheduled it, with that person's own permissions.
+model ReportSchedule {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  reportId       String          @map("report_id") @db.Uuid
+  userId         String          @map("user_id") @db.Uuid
+  frequency      ReportFrequency
+  /// 1 (Monday) to 7 for weekly, 1 to 28 for monthly, null for daily.
+  onDay          Int?            @map("on_day")
+  format         ReportFormat    @default(XLSX)
+  nextRunAt      DateTime        @map("next_run_at") @db.Timestamptz(3)
+  attempts       Int             @default(0)
+  lastSentAt     DateTime?       @map("last_sent_at") @db.Timestamptz(3)
+  lastError      String?         @map("last_error") @db.VarChar(300)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  report       ReportDefinition @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([reportId, userId])
+  @@index([nextRunAt])
+  @@map("report_schedules")
 }

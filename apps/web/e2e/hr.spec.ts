@@ -154,6 +154,10 @@ test.describe.serial('hr: employees → leave approval → payroll with separati
     const download = finance.waitForEvent('download');
     await finance.getByRole('button', { name: 'Register' }).click();
     expect((await download).suggestedFilename()).toMatch(/^PR-\d{4}-\d{4}-register\.csv$/);
+    await finance.getByRole('link', { name: 'Print payslips' }).click();
+    await expect(finance.getByRole('button', { name: /^Print all \d+$/ })).toBeVisible({ timeout: 60_000 });
+    await expect(finance.getByText(`Payslip · ${month.label}`).first()).toBeVisible();
+    await finance.goto(runUrl);
 
     const teacher = await browser.newPage({ storageState: storageFor('teacher') });
     await teacher.goto('/hr/me');

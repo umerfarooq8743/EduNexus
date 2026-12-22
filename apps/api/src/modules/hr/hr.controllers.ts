@@ -303,6 +303,12 @@ export class PayrollRunsController {
     return this.payroll.getRun(scope, access, user, id);
   }
 
+  @Get(':id/payslips')
+  @RequirePermission('payroll:view')
+  payslips(@Scope() scope: DataScope, @Param('id', uuid) id: string) {
+    return this.payroll.payslipsForPrint(scope, id);
+  }
+
   @Post(':id/recalculate')
   @RequirePermission('payroll:edit')
   recalculate(@Scope() scope: DataScope, @Param('id', uuid) id: string) {

@@ -48,6 +48,13 @@ test.describe.serial('fees: vouchers → payment → authorized reversal → boo
     }
     await page.getByLabel('Status').selectOption('UNPAID');
     await expect(page.getByRole('cell', { name: /^FV-\d{4}-\d{5}$/ }).first()).toBeVisible();
+
+    // The section's vouchers open together, one to a page.
+    await page.getByRole('button', { name: 'Print vouchers' }).click();
+    await selectByText(dialog.getByLabel('Class'), 'Grade 5');
+    await dialog.getByRole('button', { name: 'Show vouchers' }).click();
+    await expect(page.getByRole('button', { name: /^Print all \d+$/ })).toBeVisible({ timeout: 60_000 });
+    expect(await page.getByText('Fee voucher', { exact: true }).count()).toBeGreaterThan(1);
     await page.close();
   });
 
