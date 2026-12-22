@@ -1,12 +1,4 @@
-import type {
-  ConcessionStatus,
-  ConcessionType,
-  FeeFrequency,
-  FeeVoucherStatus,
-  JournalSource,
-  LedgerAccountType,
-  PaymentMethod,
-} from '@school/shared';
+import type { BalanceSheet, ConcessionStatus, ConcessionType, FeeFrequency, FeeVoucherStatus, IncomeStatement, JournalSource, LedgerAccountType, PaymentMethod, PayoutStatus } from '@school/shared';
 
 export interface StudentBrief {
   id: string;
@@ -116,6 +108,9 @@ export interface VoucherDetail extends VoucherRow {
     reversal: { id: string; receiptNumber: string } | null;
   }[];
   organization: { name: string; currency: string; logoUrl: string | null } | null;
+  refunds: { id: string; number: string; amount: number; status: PayoutStatus; reason: string; createdAt: string }[];
+  refundable: number;
+  canRefund: boolean;
   canReceive: boolean;
   canReverse: boolean;
   canCancel: boolean;
@@ -239,3 +234,50 @@ export interface CollectionReport {
   byMethod: { method: PaymentMethod; amount: number; count: number }[];
   byCashier: { userId: string; name: string; amount: number; count: number }[];
 }
+
+type Person = { id: string; firstName: string; lastName: string };
+
+/** Fields shared by expenses and fee refunds. */
+export interface Payout {
+  id: string;
+  campusId: string;
+  number: string;
+  amount: number;
+  status: PayoutStatus;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  paidOn: string | null;
+  paymentMethod: PaymentMethod | null;
+  paymentReference: string | null;
+  reversedAt: string | null;
+  reversalReason: string | null;
+  createdAt: string;
+  campus: { id: string; name: string };
+  requestedBy: Person;
+  decidedBy: Person | null;
+  paidBy: Person | null;
+  reversedBy: Person | null;
+  canApprove: boolean;
+  canReject: boolean;
+  canWithdraw: boolean;
+  canPay: boolean;
+  canReverse: boolean;
+}
+
+export interface Expense extends Payout {
+  payee: string;
+  description: string;
+  billReference: string | null;
+  expenseDate: string;
+  account: { id: string; code: string; name: string };
+}
+
+export interface Refund extends Payout {
+  reason: string;
+  approvedOn: string | null;
+  student: StudentBrief;
+  voucher: { id: string; number: string; period: string };
+}
+
+export type IncomeStatementData = IncomeStatement & { from: string; to: string };
+export type BalanceSheetData = BalanceSheet & { asOf: string };

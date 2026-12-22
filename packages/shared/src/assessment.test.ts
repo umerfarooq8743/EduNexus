@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { competitionRanks, computeStudentResult, gradeFor, round2, type GradeBandInput } from './assessment.js';
+import { competitionRanks, computeStudentResult, computeTermResult, gradeFor, round2, weightsProblem, type GradeBandInput } from './assessment.js';
 
 const BANDS: GradeBandInput[] = [
   { grade: 'A+', minPercent: 90, maxPercent: 100, gradePoint: 4, isPassing: true },
@@ -117,5 +117,41 @@ describe('computeStudentResult', () => {
   it('does not pass a student with no papers', () => {
     const r = computeStudentResult([], new Map(), SCALE);
     expect(r).toMatchObject({ totalMax: 0, percentage: 0, isPass: false });
+  });
+});
+
+describe('term results', () => {
+  const scale = { passingPercent: 40, bands: [{ grade: 'A', minPercent: 80, maxPercent: 100, gradePoint: 4, isPassing: true }, { grade: 'C', minPercent: 40, maxPercent: 79.99, gradePoint: 2, isPassing: true }, { grade: 'F', minPercent: 0, maxPercent: 39.99, gradePoint: 0, isPassing: false }] };
+  const paper = (subjectId: string, obtained: number, maxMarks: number, passMarks: number, isAbsent = false) => ({ subjectId, subjectName: subjectId, subjectCode: subjectId, obtained, maxMarks, passMarks, isAbsent });
+  const exam = (name: string, weight: number, papers: ReturnType<typeof paper>[] | null) => ({
+    examId: name,
+    name,
+    weight,
+    result: papers && { totalObtained: papers.reduce((t, x) => t + x.obtained, 0), totalMax: papers.reduce((t, x) => t + x.maxMarks, 0), subjects: papers },
+  });
+
+  it('weights must add up to exactly 100', () => {
+    expect(weightsProblem([33.33, 33.33, 33.34])).toBeNull();
+    expect(weightsProblem([30, 60])).toMatch(/90%/);
+  });
+
+  it('combines exams and subjects by weight, whatever their maximum marks', () => {
+    const r = computeTermResult([exam('mid', 30, [paper('m', 40, 50, 20), paper('e', 80, 100, 33)]), exam('final', 70, [paper('m', 90, 100, 40), paper('e', 70, 100, 33), paper('s', 50, 100, 40)])], scale);
+    expect(r).toMatchObject({ percentage: 73, grade: 'C', gradePoint: 2, isPass: true, isComplete: true });
+    expect(r.exams.map((e) => e.percentage)).toEqual([80, 70]);
+    expect(r.subjects.map((x) => [x.subjectId, x.percentage])).toEqual([['e', 73], ['m', 87], ['s', 50]]);
+    expect(r.subjects[2]!.exams[0]).toBeNull(); // only in the final, so it counts fully
+  });
+
+  it('an absence counts as zero; a weak subject fails the student even with a good overall', () => {
+    const absent = computeTermResult([exam('mid', 30, [paper('m', 0, 50, 20, true)]), exam('final', 70, [paper('m', 60, 100, 40)])], scale);
+    expect(absent).toMatchObject({ percentage: 42, isPass: true });
+    const weak = computeTermResult([exam('mid', 30, [paper('m', 10, 50, 20), paper('e', 100, 100, 40)]), exam('final', 70, [paper('m', 30, 100, 40), paper('e', 100, 100, 40)])], scale);
+    expect(weak.percentage).toBeGreaterThan(40);
+    expect(weak.isPass).toBe(false);
+  });
+
+  it('scales the remaining weights when a student missed a whole exam, and marks the result incomplete', () => {
+    expect(computeTermResult([exam('mid', 30, null), exam('final', 70, [paper('m', 90, 100, 40)])], scale)).toMatchObject({ percentage: 90, isComplete: false, exams: [{ percentage: null }, { percentage: 90 }] });
   });
 });

@@ -6,17 +6,24 @@ import {
   concessionListQuerySchema,
   concessionSchema,
   defaulterQuerySchema,
+  expenseSchema,
   feeHeadSchema,
   feeStructureListQuerySchema,
   feeStructureSchema,
   feeSummaryQuerySchema,
   generateVouchersSchema,
+  incomeStatementQuerySchema,
   journalListQuerySchema,
   journalSchema,
   ledgerAccountSchema,
   listQuerySchema,
   paymentListQuerySchema,
+  payoutDecisionSchema,
+  payoutListQuerySchema,
+  payoutPaymentSchema,
+  payoutReversalSchema,
   receivePaymentSchema,
+  refundSchema,
   reverseJournalSchema,
   reversePaymentSchema,
   trialBalanceQuerySchema,
@@ -29,17 +36,24 @@ import {
   type ConcessionInput,
   type ConcessionListQuery,
   type DefaulterQuery,
+  type ExpenseInput,
   type FeeHeadInput,
   type FeeStructureInput,
   type FeeStructureListQuery,
   type FeeSummaryQuery,
   type GenerateVouchersInput,
+  type IncomeStatementQuery,
   type JournalInput,
   type JournalListQuery,
   type LedgerAccountInput,
   type ListQuery,
   type PaymentListQuery,
+  type PayoutDecisionInput,
+  type PayoutListQuery,
+  type PayoutPaymentInput,
+  type PayoutReversalInput,
   type ReceivePaymentInput,
+  type RefundInput,
   type ReverseJournalInput,
   type ReversePaymentInput,
   type TrialBalanceQuery,
@@ -54,9 +68,11 @@ import type { AccessContext, DataScope } from '../access/access-context.js';
 import { Access, CurrentUser, RequirePermission, Scope, type AuthenticatedUser } from '../access/access.decorators.js';
 import { AccountingService } from './accounting.service.js';
 import { ConcessionsService } from './concessions.service.js';
+import { ExpensesService } from './expenses.service.js';
 import { FeeReportsService } from './fee-reports.service.js';
 import { FeeSetupService } from './fee-setup.service.js';
 import { PaymentsService } from './payments.service.js';
+import { RefundsService } from './refunds.service.js';
 import { VouchersService } from './vouchers.service.js';
 
 const uuid = new ParseUUIDPipe();
@@ -173,6 +189,7 @@ export class FeeVouchersController {
   constructor(
     private readonly vouchers: VouchersService,
     private readonly payments: PaymentsService,
+    private readonly refunds: RefundsService,
   ) {}
 
   @Get()
@@ -203,6 +220,12 @@ export class FeeVouchersController {
   @RequirePermission('fee_collection:create')
   pay(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @Param('id', uuid) id: string, @ZodBody(receivePaymentSchema) body: ReceivePaymentInput) {
     return this.payments.receive(scope, user.id, id, body);
+  }
+
+  @Post(':id/refunds')
+  @RequirePermission('fee_refunds:create')
+  refund(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @Param('id', uuid) id: string, @ZodBody(refundSchema) body: RefundInput) {
+    return this.refunds.create(scope, user.id, id, body);
   }
 }
 
@@ -318,5 +341,103 @@ export class AccountingController {
   @RequirePermission('finance:view')
   trialBalance(@Scope() scope: DataScope, @ZodQuery(trialBalanceQuerySchema) q: TrialBalanceQuery) {
     return this.accounting.trialBalance(scope, q);
+  }
+
+  @Get('income-statement')
+  @RequirePermission('finance:view')
+  incomeStatement(@Scope() scope: DataScope, @ZodQuery(incomeStatementQuerySchema) q: IncomeStatementQuery) {
+    return this.accounting.incomeStatement(scope, q);
+  }
+
+  @Get('balance-sheet')
+  @RequirePermission('finance:view')
+  balanceSheet(@Scope() scope: DataScope, @ZodQuery(trialBalanceQuerySchema) q: TrialBalanceQuery) {
+    return this.accounting.balanceSheet(scope, q);
+  }
+}
+
+@ApiTags('Fees')
+@Controller('fee-refunds')
+export class FeeRefundsController {
+  constructor(private readonly refunds: RefundsService) {}
+
+  @Get()
+  @RequirePermission('fee_refunds:view')
+  list(@Scope() scope: DataScope, @Access() access: AccessContext, @CurrentUser() user: AuthenticatedUser, @ZodQuery(payoutListQuerySchema) q: PayoutListQuery) {
+    return this.refunds.list(scope, access, user.id, q);
+  }
+
+  /** Approving needs `fee_refunds:approve`, rejecting needs `fee_refunds:reject` (checked per campus). */
+  @Post(':id/decision')
+  @RequirePermission('fee_refunds:view')
+  decide(@Scope() scope: DataScope, @Access() access: AccessContext, @CurrentUser() user: AuthenticatedUser, @Param('id', uuid) id: string, @ZodBody(payoutDecisionSchema) body: PayoutDecisionInput) {
+    return this.refunds.decide(scope, access, user.id, id, body);
+  }
+
+  @Post(':id/withdraw')
+  @RequirePermission('fee_refunds:create')
+  withdraw(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @Param('id', uuid) id: string) {
+    return this.refunds.withdraw(scope, user.id, id);
+  }
+
+  @Post(':id/pay')
+  @RequirePermission('finance:create')
+  pay(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @Param('id', uuid) id: string, @ZodBody(payoutPaymentSchema) body: PayoutPaymentInput) {
+    return this.refunds.pay(scope, user.id, id, body);
+  }
+
+  @Post(':id/reverse')
+  @RequirePermission('finance:approve')
+  reverse(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @Param('id', uuid) id: string, @ZodBody(payoutReversalSchema) body: PayoutReversalInput) {
+    return this.refunds.reverse(scope, user.id, id, body);
+  }
+}
+
+@ApiTags('Accounting')
+@Controller('expenses')
+export class ExpensesController {
+  constructor(private readonly expenses: ExpensesService) {}
+
+  @Get('options')
+  @RequirePermission('expenses:create')
+  options(@Scope() scope: DataScope) {
+    return this.expenses.options(scope);
+  }
+
+  @Get()
+  @RequirePermission('expenses:view')
+  list(@Scope() scope: DataScope, @Access() access: AccessContext, @CurrentUser() user: AuthenticatedUser, @ZodQuery(payoutListQuerySchema) q: PayoutListQuery) {
+    return this.expenses.list(scope, access, user.id, q);
+  }
+
+  @Post()
+  @RequirePermission('expenses:create')
+  create(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @ZodBody(expenseSchema) body: ExpenseInput) {
+    return this.expenses.create(scope, user.id, body);
+  }
+
+  /** Approving needs `expenses:approve`, rejecting needs `expenses:reject` (checked per campus). */
+  @Post(':id/decision')
+  @RequirePermission('expenses:view')
+  decide(@Scope() scope: DataScope, @Access() access: AccessContext, @CurrentUser() user: AuthenticatedUser, @Param('id', uuid) id: string, @ZodBody(payoutDecisionSchema) body: PayoutDecisionInput) {
+    return this.expenses.decide(scope, access, user.id, id, body);
+  }
+
+  @Post(':id/withdraw')
+  @RequirePermission('expenses:create')
+  withdraw(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @Param('id', uuid) id: string) {
+    return this.expenses.withdraw(scope, user.id, id);
+  }
+
+  @Post(':id/pay')
+  @RequirePermission('finance:create')
+  pay(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @Param('id', uuid) id: string, @ZodBody(payoutPaymentSchema) body: PayoutPaymentInput) {
+    return this.expenses.pay(scope, user.id, id, body);
+  }
+
+  @Post(':id/reverse')
+  @RequirePermission('finance:approve')
+  reverse(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @Param('id', uuid) id: string, @ZodBody(payoutReversalSchema) body: PayoutReversalInput) {
+    return this.expenses.reverse(scope, user.id, id, body);
   }
 }

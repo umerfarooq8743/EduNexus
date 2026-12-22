@@ -41,6 +41,12 @@ import {
   Plane,
   HandCoins,
   CircleUserRound,
+  Receipt,
+  Undo2,
+  Library,
+  Bus,
+  Package,
+  FolderLock,
 } from 'lucide-react';
 import type { PermissionKey } from '@school/shared';
 
@@ -141,6 +147,13 @@ export const NAV_SECTIONS: NavSection[] = [
         keywords: ['examination', 'marks entry', 'results', 'report card', 'date sheet', 'grades'],
       },
       {
+        title: 'Term results',
+        href: '/term-results',
+        icon: Award,
+        permission: 'results:view',
+        keywords: ['annual result', 'final result', 'weighted', 'combined result', 'report card'],
+      },
+      {
         title: 'Assignments',
         href: '/assignments',
         icon: NotebookPen,
@@ -164,8 +177,10 @@ export const NAV_SECTIONS: NavSection[] = [
       { title: 'Receipts', href: '/fees/payments', icon: ReceiptText, permission: 'fee_collection:view', keywords: ['payments', 'cash', 'reversal', 'collection report'] },
       { title: 'Defaulters', href: '/fees/defaulters', icon: AlertTriangle, permission: 'fees:view', keywords: ['overdue', 'dues', 'arrears'] },
       { title: 'Concessions', href: '/fees/concessions', icon: BadgePercent, permission: 'fee_concessions:view', keywords: ['discount', 'scholarship', 'waiver'] },
+      { title: 'Refunds', href: '/fees/refunds', icon: Undo2, permission: 'fee_refunds:view', keywords: ['return fee', 'pay back', 'withdrawal'] },
       { title: 'Fee setup', href: '/fees/setup', icon: Calculator, permission: 'fees:view', keywords: ['fee heads', 'fee structure', 'late fee'] },
-      { title: 'Accounting', href: '/finance', icon: Landmark, permission: 'finance:view', keywords: ['ledger', 'journal', 'trial balance', 'chart of accounts'] },
+      { title: 'Expenses', href: '/finance/expenses', icon: Receipt, permission: 'expenses:view', keywords: ['bills', 'spending', 'petty cash', 'supplier', 'pay bill'] },
+      { title: 'Accounting', href: '/finance', icon: Landmark, permission: 'finance:view', keywords: ['ledger', 'journal', 'trial balance', 'chart of accounts', 'profit and loss', 'income statement', 'balance sheet'] },
     ],
   },
   {
@@ -176,6 +191,15 @@ export const NAV_SECTIONS: NavSection[] = [
       { title: 'Leave', href: '/hr/leave', icon: Plane, permission: 'leave:approve', keywords: ['leave requests', 'approve leave', 'holiday'] },
       { title: 'Payroll', href: '/payroll', icon: HandCoins, permission: 'payroll:view', keywords: ['salaries', 'payslips', 'pay run'] },
       { title: 'My leave & pay', href: '/hr/me', icon: CircleUserRound, permission: 'leave:view', keywords: ['my payslip', 'apply leave', 'leave balance'] },
+    ],
+  },
+  {
+    title: 'Operations',
+    items: [
+      { title: 'Library', href: '/library', icon: Library, permission: 'library:view', keywords: ['books', 'issue book', 'return book', 'overdue', 'library fine'] },
+      { title: 'Transport', href: '/transport', icon: Bus, permission: 'transport:view', keywords: ['bus', 'van', 'route', 'driver', 'stop', 'pick up'] },
+      { title: 'Inventory', href: '/inventory', icon: Package, permission: 'inventory:view', keywords: ['stock', 'store', 'purchase order', 'supplier', 'asset'] },
+      { title: 'Documents', href: '/documents', icon: FolderLock, permission: 'documents:view', keywords: ['files', 'upload', 'scan', 'policy', 'certificate'] },
     ],
   },
   {

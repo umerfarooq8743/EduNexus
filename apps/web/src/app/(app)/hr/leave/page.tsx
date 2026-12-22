@@ -18,7 +18,14 @@ import type { LeaveType } from '@/features/hr/types';
 
 function TypeDialog({ type, open, onOpenChange }: { type: LeaveType | null; open: boolean; onOpenChange: (o: boolean) => void }) {
   const queryClient = useQueryClient();
-  const init = () => ({ name: type?.name ?? '', code: type?.code ?? '', daysPerYear: String(type?.daysPerYear ?? 10), isPaid: type?.isPaid ?? true, isActive: type?.isActive ?? true });
+  const init = () => ({
+    name: type?.name ?? '',
+    code: type?.code ?? '',
+    daysPerYear: String(type?.daysPerYear ?? 10),
+    carryForwardDays: String(type?.carryForwardDays ?? 0),
+    isPaid: type?.isPaid ?? true,
+    isActive: type?.isActive ?? true,
+  });
   const [v, setV] = useState(init);
   const [key, setKey] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -29,7 +36,7 @@ function TypeDialog({ type, open, onOpenChange }: { type: LeaveType | null; open
   const save = async () => {
     setBusy(true);
     try {
-      const body = { name: v.name, code: v.code, daysPerYear: Number(v.daysPerYear), isPaid: v.isPaid };
+      const body = { name: v.name, code: v.code, daysPerYear: Number(v.daysPerYear), carryForwardDays: Number(v.carryForwardDays), isPaid: v.isPaid };
       if (type) await api.patch(`/leave-types/${type.id}`, { ...body, isActive: v.isActive });
       else await api.post('/leave-types', body);
       toast.success(type ? 'Leave type updated' : 'Leave type added');
@@ -61,7 +68,11 @@ function TypeDialog({ type, open, onOpenChange }: { type: LeaveType | null; open
             <Label htmlFor="lt-days">Days per year</Label>
             <Input id="lt-days" type="number" min="0" max="365" value={v.daysPerYear} onChange={(e) => setV({ ...v, daysPerYear: e.target.value })} />
           </div>
-          <div className="flex items-center gap-2 pt-6">
+          <div className="grid gap-1.5">
+            <Label htmlFor="lt-carry">Carried to next year (max)</Label>
+            <Input id="lt-carry" type="number" min="0" max={v.daysPerYear} value={v.carryForwardDays} onChange={(e) => setV({ ...v, carryForwardDays: e.target.value })} />
+          </div>
+          <div className="flex items-center gap-2">
             <Switch id="lt-paid" checked={v.isPaid} onCheckedChange={(c) => setV({ ...v, isPaid: c })} />
             <Label htmlFor="lt-paid">Paid leave</Label>
           </div>
@@ -94,7 +105,12 @@ function TypesTab() {
       { id: 'name', header: 'Leave type', meta: { sortField: 'name' }, cell: (c) => <span className="font-medium">{c.row.original.name}</span> },
       { id: 'code', header: 'Code', cell: (c) => c.row.original.code },
       { id: 'days', header: 'Days per year', meta: { sortField: 'daysPerYear' }, cell: (c) => c.row.original.daysPerYear || 'No limit' },
-      { id: 'paid', header: 'Pay', cell: (c) => (c.row.original.isPaid ? 'Paid' : <Badge variant="muted">Unpaid</Badge>) },
+      { id: 'carry', header: 'Carried forward', meta: { className: 'hidden md:table-cell' }, cell: (c) => (c.row.original.carryForwardDays ? `Up to ${c.row.original.carryForwardDays}` : 'None') },
+      {
+        id: 'paid',
+        header: 'Pay',
+        cell: (c) => (c.row.original.isPaid ? 'Paid' : <Badge variant="muted">Unpaid</Badge>),
+      },
       { id: 'active', header: 'Status', cell: (c) => (c.row.original.isActive ? <Badge variant="success">Active</Badge> : <Badge variant="muted">Inactive</Badge>) },
       {
         id: 'actions',

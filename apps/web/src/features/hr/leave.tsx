@@ -6,15 +6,17 @@ import { Ban, Check, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@school/ui/button';
 import { Badge, Card, CardContent } from '@school/ui/display';
-import { Input, Label, NativeSelect, Textarea } from '@school/ui/form-controls';
+import { Input, Label, NativeSelect, Switch, Textarea } from '@school/ui/form-controls';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@school/ui/overlays';
 import { api, errorText } from '@/lib/api';
 import { formatDate } from '@/lib/format';
-import { useDebounced } from '@/lib/hooks';
 import type { AppColumnDef } from '@/components/data-table';
 import { todayLocal } from '@/features/fees/shared';
+import { EmployeePicker } from '@/features/hr/employee-picker';
 import { LeaveStatusBadge, personName } from '@/features/hr/shared';
 import type { EmployeeRow, LeaveBalances, LeaveRequest, LeaveType } from '@/features/hr/types';
+
+const dayWord = (n: number) => (n <= 1 ? 'day' : 'days');
 
 function useLeaveTypes(enabled = true) {
   return useQuery({ queryKey: ['hr', 'leave-types', 'active'], queryFn: () => api.get<{ items: LeaveType[] }>('/leave-types', { isActive: true, pageSize: 100 }), enabled });
@@ -24,29 +26,26 @@ function useLeaveTypes(enabled = true) {
 export function ApplyDialog({ open, onOpenChange, forOthers }: { open: boolean; onOpenChange: (o: boolean) => void; forOthers: boolean }) {
   const queryClient = useQueryClient();
   const types = useLeaveTypes(open);
-  const init = () => ({ employee: null as EmployeeRow | null, leaveTypeId: '', startDate: todayLocal(), endDate: todayLocal(), reason: '' });
+  const init = () => ({ employee: null as EmployeeRow | null, leaveTypeId: '', startDate: todayLocal(), endDate: todayLocal(), isHalfDay: false, reason: '' });
   const [v, setV] = useState(init);
-  const [search, setSearch] = useState('');
-  const term = useDebounced(search, 300);
   const [key, setKey] = useState(false);
   const [busy, setBusy] = useState(false);
   if (open !== key) {
     setKey(open);
-    if (open) {
-      setV(init());
-      setSearch('');
-    }
+    if (open) setV(init());
   }
-  const results = useQuery({
-    queryKey: ['hr', 'employee-picker', term],
-    queryFn: () => api.get<{ items: EmployeeRow[] }>('/employees', { search: term, status: 'ACTIVE', pageSize: 8 }),
-    enabled: forOthers && open && term.trim().length >= 2 && !v.employee,
-  });
   const save = async () => {
     setBusy(true);
     try {
-      const res = await api.post<LeaveRequest>('/leave-requests', { employeeId: v.employee?.id ?? null, leaveTypeId: v.leaveTypeId, startDate: v.startDate, endDate: v.endDate, reason: v.reason });
-      toast.success(`Leave requested · ${res.days} working day${res.days === 1 ? '' : 's'}`);
+      const res = await api.post<LeaveRequest>('/leave-requests', {
+        employeeId: v.employee?.id ?? null,
+        leaveTypeId: v.leaveTypeId,
+        startDate: v.startDate,
+        endDate: v.isHalfDay ? v.startDate : v.endDate,
+        isHalfDay: v.isHalfDay,
+        reason: v.reason,
+      });
+      toast.success(`Leave requested · ${res.days} working ${dayWord(res.days)}`);
       await queryClient.invalidateQueries({ queryKey: ['hr'] });
       onOpenChange(false);
     } catch (e) {
@@ -63,36 +62,7 @@ export function ApplyDialog({ open, onOpenChange, forOthers }: { open: boolean; 
           <DialogDescription>Weekly days off and holidays aren’t counted. Someone other than the employee approves the request.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 sm:grid-cols-2">
-          {forOthers && (
-            <div className="grid gap-1.5 sm:col-span-2">
-              <Label htmlFor="lv-employee">Employee</Label>
-              {v.employee ? (
-                <div className="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
-                  <span>
-                    {personName(v.employee)} <span className="text-muted-foreground">· {v.employee.employeeNumber}</span>
-                  </span>
-                  <Button size="sm" variant="ghost" onClick={() => setV({ ...v, employee: null })}>
-                    Change
-                  </Button>
-                </div>
-              ) : (
-                <>
-                  <Input id="lv-employee" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Leave empty to apply for yourself" autoComplete="off" />
-                  {(results.data?.items ?? []).length > 0 && (
-                    <ul className="max-h-40 overflow-y-auto rounded-md border text-sm" role="listbox" aria-label="Matching employees">
-                      {results.data!.items.map((e) => (
-                        <li key={e.id}>
-                          <button type="button" role="option" aria-selected={false} className="w-full px-3 py-2 text-left hover:bg-accent" onClick={() => setV({ ...v, employee: e })}>
-                            {personName(e)} <span className="text-muted-foreground">· {e.employeeNumber}</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </>
-              )}
-            </div>
-          )}
+          {forOthers && <EmployeePicker id="lv-employee" value={v.employee} onChange={(employee) => setV({ ...v, employee })} placeholder="Leave empty to apply for yourself" />}
           <div className="grid gap-1.5 sm:col-span-2">
             <Label htmlFor="lv-type">Leave type</Label>
             <NativeSelect id="lv-type" value={v.leaveTypeId} onChange={(e) => setV({ ...v, leaveTypeId: e.target.value })}>
@@ -106,12 +76,18 @@ export function ApplyDialog({ open, onOpenChange, forOthers }: { open: boolean; 
             </NativeSelect>
           </div>
           <div className="grid gap-1.5">
-            <Label htmlFor="lv-start">First day</Label>
+            <Label htmlFor="lv-start">{v.isHalfDay ? 'Date' : 'First day'}</Label>
             <Input id="lv-start" type="date" value={v.startDate} onChange={(e) => setV({ ...v, startDate: e.target.value, endDate: e.target.value > v.endDate ? e.target.value : v.endDate })} />
           </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="lv-end">Last day</Label>
-            <Input id="lv-end" type="date" value={v.endDate} min={v.startDate} onChange={(e) => setV({ ...v, endDate: e.target.value })} />
+          {!v.isHalfDay && (
+            <div className="grid gap-1.5">
+              <Label htmlFor="lv-end">Last day</Label>
+              <Input id="lv-end" type="date" value={v.endDate} min={v.startDate} onChange={(e) => setV({ ...v, endDate: e.target.value })} />
+            </div>
+          )}
+          <div className="flex items-center gap-2 sm:col-span-2">
+            <Switch id="lv-half" checked={v.isHalfDay} onCheckedChange={(c) => setV({ ...v, isHalfDay: c })} />
+            <Label htmlFor="lv-half">Half day only</Label>
           </div>
           <div className="grid gap-1.5 sm:col-span-2">
             <Label htmlFor="lv-reason">Reason</Label>
@@ -164,7 +140,7 @@ export function LeaveActionDialog({ action, onClose }: { action: LeaveAction | n
         <DialogHeader>
           <DialogTitle>{action?.kind === 'CANCEL' ? 'Cancel this leave?' : `${verb} this leave?`}</DialogTitle>
           <DialogDescription>
-            {action ? `${personName(action.r.employee)} · ${action.r.leaveType.name} · ${formatDate(action.r.startDate)} – ${formatDate(action.r.endDate)} (${action.r.days} day${action.r.days === 1 ? '' : 's'})` : ''}
+            {action ? `${personName(action.r.employee)} · ${action.r.leaveType.name} · ${formatDate(action.r.startDate)} – ${formatDate(action.r.endDate)} (${action.r.days} ${dayWord(action.r.days)})` : ''}
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-1.5">
@@ -204,7 +180,7 @@ export function useLeaveColumns(setAction: (a: LeaveAction) => void) {
         cell: (c) => (
           <div>
             <p className="text-sm">
-              {c.row.original.leaveType.name} · {c.row.original.days} day{c.row.original.days === 1 ? '' : 's'}
+              {c.row.original.leaveType.name} · {c.row.original.days} {dayWord(c.row.original.days)}
               {!c.row.original.leaveType.isPaid && (
                 <Badge variant="muted" className="ml-1">
                   Unpaid
@@ -276,7 +252,8 @@ export function Balances() {
             <p className="text-sm text-muted-foreground">{b.leaveType.name}</p>
             <p className="text-2xl font-semibold tabular-nums">{b.remaining ?? '∞'}</p>
             <p className="text-xs text-muted-foreground">
-              {b.allowed ? `of ${b.allowed} days left` : 'no annual limit'} · {b.approved} taken{b.pending ? ` · ${b.pending} pending` : ''}
+              {b.allowed ? `of ${b.allowed} days left` : 'no annual limit'}
+              {b.carried ? ` (${b.carried} from last year)` : ''} · {b.approved} taken{b.pending ? ` · ${b.pending} pending` : ''}
             </p>
           </CardContent>
         </Card>

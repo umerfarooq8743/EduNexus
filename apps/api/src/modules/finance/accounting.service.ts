@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { DEBIT_NORMAL, fromCents, normalBalance, toCents } from '@school/shared';
-import type { JournalInput, JournalListQuery, LedgerAccountInput, ReverseJournalInput, TrialBalanceQuery, UpdateLedgerAccountInput } from '@school/validation';
+import { DEBIT_NORMAL, balanceSheet, fromCents, incomeStatement, normalBalance, toCents, type AccountTotals } from '@school/shared';
+import type { IncomeStatementQuery, JournalInput, JournalListQuery, LedgerAccountInput, ReverseJournalInput, TrialBalanceQuery, UpdateLedgerAccountInput } from '@school/validation';
 import { Prisma } from '../../generated/prisma/client.js';
 import { present, toDateOnly } from '../../common/dates.js';
 import { orderByFor, pageArgs, paginated } from '../../common/pagination.js';
@@ -139,7 +139,7 @@ export class AccountingService {
   async reverseManual(scope: DataScope, userId: string, id: string, input: ReverseJournalInput) {
     const e = await this.prisma.journalEntry.findFirst({ where: { AND: [{ id }, this.entryWhere(scope)] }, select: ENTRY_SELECT });
     if (!e) throw new NotFoundException('Journal entry not found.');
-    if (e.source !== 'MANUAL') throw new ConflictException('Fee postings are corrected by reversing the payment or cancelling the voucher.');
+    if (e.source !== 'MANUAL') throw new ConflictException('Automatic postings are corrected where they came from: reverse the payment, expense or refund, or cancel the voucher.');
     if (e.reversal) throw new ConflictException('This journal has already been reversed.');
     if (input.entryDate < e.entryDate.toISOString().slice(0, 10)) throw new BadRequestException('A reversal cannot be dated before the original journal.');
     try {
@@ -187,6 +187,24 @@ export class AccountingService {
     const totalDebit = fromCents(rows.reduce((t, r) => t + toCents(r.debit), 0));
     const totalCredit = fromCents(rows.reduce((t, r) => t + toCents(r.credit), 0));
     return { asOf: q.asOf, rows, totalDebit, totalCredit, balanced: toCents(totalDebit) === toCents(totalCredit) };
+  }
+
+  /** Movements per account in a date range, for the financial statements. */
+  private async totals(scope: DataScope, campusId: string | undefined, entryDate: Prisma.DateTimeFilter): Promise<AccountTotals[]> {
+    const [accounts, sums] = await Promise.all([
+      this.prisma.ledgerAccount.findMany({ where: { organizationId: scope.organizationId }, orderBy: { code: 'asc' }, select: { id: true, code: true, name: true, type: true } }),
+      this.prisma.journalLine.groupBy({ by: ['accountId'], where: { entry: { AND: [this.entryWhere(scope, campusId), { entryDate }] } }, _sum: { debit: true, credit: true } }),
+    ]);
+    const by = new Map(sums.map((s) => [s.accountId, s._sum]));
+    return accounts.map((account) => ({ account, debit: by.get(account.id)?.debit?.toNumber() ?? 0, credit: by.get(account.id)?.credit?.toNumber() ?? 0 }));
+  }
+
+  async incomeStatement(scope: DataScope, q: IncomeStatementQuery) {
+    return { from: q.from, to: q.to, ...incomeStatement(await this.totals(scope, q.campusId, { gte: toDateOnly(q.from), lte: toDateOnly(q.to) })) };
+  }
+
+  async balanceSheet(scope: DataScope, q: TrialBalanceQuery) {
+    return { asOf: q.asOf, ...balanceSheet(await this.totals(scope, q.campusId, { lte: toDateOnly(q.asOf) })) };
   }
 
   /** One account's movements with a running balance. */

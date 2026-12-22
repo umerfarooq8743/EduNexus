@@ -4,7 +4,7 @@ import { Suspense, use, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, CalendarCheck, CheckCircle2, FileText, ListPlus, Pencil, Plus, Send, Trash2, Undo2, Users } from 'lucide-react';
+import { ArrowLeft, CalendarCheck, CheckCircle2, FileText, ListPlus, Pencil, Plus, Printer, Send, Trash2, Undo2, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { EXAM_TYPE_LABELS, EXAM_TYPES, type ExamType } from '@school/shared';
 import { Button } from '@school/ui/button';
@@ -453,6 +453,7 @@ function Results({ exam }: { exam: ExamDetail }) {
   const canPublish = canAt(exam.campusId, 'results:approve');
   const canWithdraw = canAt(exam.campusId, 'results:reject');
   const canPrint = canAt(exam.campusId, 'report_cards:view');
+  const printSection = sectionId || (sections.length === 1 ? sections[0]![0] : '');
 
   return (
     <div className="space-y-4">
@@ -550,6 +551,7 @@ function Results({ exam }: { exam: ExamDetail }) {
         <Card>
           <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <CardTitle className="text-base">{data.published ? 'Published results' : 'Results preview'}</CardTitle>
+            <div className="flex flex-wrap items-center gap-2">
             {sections.length > 1 && (
               <NativeSelect aria-label="Section" value={sectionId} onChange={(e) => setSectionId(e.target.value)} className="w-52">
                 <option value="">All sections</option>
@@ -560,6 +562,16 @@ function Results({ exam }: { exam: ExamDetail }) {
                 ))}
               </NativeSelect>
             )}
+            {data.published && canPrint && (printSection ? (
+              <Button size="sm" variant="outline" asChild>
+                <Link href={`/report-cards/${exam.id}?sectionId=${printSection}`}>
+                  <Printer /> Section report cards
+                </Link>
+              </Button>
+            ) : (
+              <p className="text-sm text-muted-foreground">Choose a section to print all its report cards.</p>
+            ))}
+            </div>
           </CardHeader>
           <CardContent className="p-0">
             <Table>

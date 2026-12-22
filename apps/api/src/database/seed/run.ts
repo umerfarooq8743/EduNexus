@@ -18,6 +18,7 @@ import {
 import { DEMO_USERS, demoEmail, seedDemoOrganization } from './demo-organization.js';
 import { seedDemoFees } from './demo-fees.js';
 import { seedDemoHr } from './demo-hr.js';
+import { seedDemoLibrary } from './demo-library.js';
 import { seedDemoTimetable } from './demo-timetable.js';
 import { seedDemoWorkflows } from './demo-workflows.js';
 import { linkDemoStudentAccount, seedDemoStudents } from './demo-students.js';
@@ -79,6 +80,8 @@ try {
   if (fees.structures) console.info(`Seeded ${fees.heads} fee heads and ${fees.structures} fee structures.`);
   const hr = await seedDemoHr(prisma, organizationId, new Date().toISOString().slice(0, 10));
   if (hr) console.info(`Seeded ${hr.employees} employees with salaries and ${hr.attendance} staff attendance records.`);
+  const library = await seedDemoLibrary(prisma, organizationId);
+  if (library.books) console.info(`Seeded ${library.books} library books.`);
   const tt = await seedDemoTimetable(prisma, organizationId);
   if (tt.labsAdded) console.info(`Added ${tt.labsAdded} laboratory room(s) for timetabling.`);
   const wf = await seedDemoWorkflows(prisma, organizationId);

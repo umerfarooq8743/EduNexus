@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computePayslip, monthRange, overlap, UNPAID_DAYS_LINE, unpaidWeight, weekdayOf, workingDates } from './hr.js';
+import { annualTax, carriedDays, computePayslip, overtimePay, taxSlabsProblem, unpaidPart, monthRange, overlap, UNPAID_DAYS_LINE, unpaidWeight, weekdayOf, workingDates } from './hr.js';
 
 const MON_FRI = ['MON', 'TUE', 'WED', 'THU', 'FRI'] as const;
 
@@ -76,5 +76,53 @@ describe('computePayslip', () => {
     expect(unpaidWeight('HALF_DAY')).toBe(0.5);
     expect(unpaidWeight('LATE')).toBe(0);
     expect(unpaidWeight('ON_LEAVE')).toBe(0);
+  });
+});
+
+describe('payroll extras', () => {
+  const slabs = [{ from: 0, rate: 0 }, { from: 600_000, rate: 5 }, { from: 1_200_000, rate: 15 }];
+  const full = { workingDays: 20, payableDays: 20, unpaidDays: 0 };
+
+  it('taxes each slab only on the pay inside it', () => {
+    expect(annualTax(600_000, slabs)).toBe(0);
+    expect(annualTax(1_200_000, slabs)).toBe(30_000);
+    expect(annualTax(1_300_000, slabs)).toBe(45_000);
+    expect(taxSlabsProblem(slabs)).toBeNull();
+    expect(taxSlabsProblem([{ from: 100, rate: 5 }])).toMatch(/start at 0/);
+    expect(taxSlabsProblem([{ from: 0, rate: 0 }, { from: 0, rate: 5 }])).toMatch(/above/);
+  });
+
+  it('replaces the fixed tax deduction, skips non-taxable allowances and taxes overtime once', () => {
+    const items = [
+      { name: 'House rent', type: 'EARNING', amount: 10_000 },
+      { name: 'Medical', type: 'EARNING', amount: 5_000, isTaxable: false },
+      { name: 'Fixed tax', type: 'DEDUCTION', amount: 3_000, isIncomeTax: true },
+    ] as const;
+    // 100,000 taxable a month = 1,200,000 a year = 30,000 tax = 2,500 a month.
+    expect(computePayslip({ basic: 90_000, items, ...full, taxSlabs: slabs })).toMatchObject({ gross: 105_000, incomeTax: 2_500, deductions: 2_500 });
+    // Overtime: 90,000 / (20 × 8) × 1.5 × 10 h = 8,437.50, all in the 15% slab.
+    const r = computePayslip({ basic: 90_000, items, ...full, taxSlabs: slabs, overtime: { hours: 10, hoursPerDay: 8, multiplier: 1.5 } });
+    expect(r).toMatchObject({ overtimePay: 8_437.5, gross: 113_437.5, incomeTax: 3_765.63 });
+    // Without a table the fixed amount is used.
+    expect(computePayslip({ basic: 90_000, items, ...full })).toMatchObject({ incomeTax: 0, deductions: 3_000 });
+  });
+
+  it('does not cut overtime for unpaid days, and takes loans last from what is left', () => {
+    const r = computePayslip({ basic: 20_000, items: [{ name: 'PF', type: 'DEDUCTION', amount: 500 }], workingDays: 20, payableDays: 20, unpaidDays: 20, overtime: { hours: 8, hoursPerDay: 8, multiplier: 1 }, loans: [{ loanId: 'a', name: 'Loan A', amount: 400 }, { loanId: 'b', name: 'Loan B', amount: 400 }] });
+    expect(r).toMatchObject({ unpaidDeduction: 20_000, overtimePay: 1_000, net: 0, loanDeductions: [{ loanId: 'a', amount: 400 }, { loanId: 'b', amount: 100 }] });
+    expect(overtimePay({ basic: 1, workingDays: 0, hours: 5, hoursPerDay: 8, multiplier: 1 })).toBe(0);
+  });
+
+  it('carries unused days up to the limit', () => {
+    const type = { daysPerYear: 14, carryForwardDays: 5 };
+    expect([0, 11.5, 14, 17].map((used) => carriedDays(type, used))).toEqual([5, 2.5, 0, 0]);
+  });
+
+  it('half-day leave: paid covers a half-day mark, unpaid costs half a day', () => {
+    const paid = { isPaid: true, isHalfDay: true };
+    const unpaid = { isPaid: false, isHalfDay: true };
+    expect([unpaidPart('HALF_DAY', paid), unpaidPart('ABSENT', paid), unpaidPart(undefined, paid)]).toEqual([0, 0.5, 0]);
+    expect([unpaidPart('HALF_DAY', unpaid), unpaidPart('PRESENT', unpaid), unpaidPart('ABSENT', unpaid)]).toEqual([0.5, 0.5, 1]);
+    expect([unpaidPart('ON_LEAVE', { isPaid: false, isHalfDay: false }), unpaidPart('HALF_DAY', undefined)]).toEqual([1, 0.5]);
   });
 });

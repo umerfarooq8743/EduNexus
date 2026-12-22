@@ -155,7 +155,9 @@ export function reportDataset(key: string): ReportDataset | undefined {
 /** One CSV cell. Text that a spreadsheet would run as a formula is prefixed with an apostrophe. */
 export function csvCell(value: unknown): string {
   if (value === null || value === undefined) return '';
-  let s = String(value);
+  // Report cells are primitives; anything else would print as "[object Object]".
+  const cell: string | number | boolean = value as string | number | boolean;
+  let s = String(cell);
   if (typeof value === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }

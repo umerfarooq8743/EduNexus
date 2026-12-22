@@ -253,7 +253,18 @@ Campus grants decide *which campuses* a user reaches. Each role also has a `data
 - One transaction writes an `exam_publications` row plus one `exam_results` row per student, including the per-subject breakdown.
 - A database trigger rejects any `UPDATE` on `exam_results`. Corrections go through *withdraw → reopen → re-approve → publish again*, and history is kept.
 
-**Report cards** are read only from the live published snapshot. They include attendance from the start of the academic year to the end of the exam, and the grading scale. The page is print-optimized (A4 CSS); "Save as PDF" in the browser's print dialog produces the file. No server-side PDF renderer is used.
+**Term and annual results** combine 2–10 exams of one campus and academic year by weight (`computeTermResult` in `@school/shared`, unit-tested).
+
+- **Weights** must add up to exactly 100%. Exams and weights can be changed only while the result is a draft.
+- **Overall:** the exam percentages weighted, for example 30% × mid-term + 70% × final. Subjects are combined the same way over the exams that included them.
+- **Absence** in one paper counts as 0. It doesn't fail the subject by itself, unlike in a single exam.
+- **Pass:** every subject must reach its own weighted pass mark **and** the overall must reach the scale's passing percentage.
+- **Missing exam** (for example, the student joined later): the remaining weights are scaled up to 100%. The result is marked incomplete and gets no position.
+- **Publishing** needs every exam to be published. It stores a fixed snapshot (`term_result_rows`), makes report cards available and notifies families. While it is live, its exams can't be withdrawn; withdraw the term result first.
+
+**Marks from CSV:** on a mark sheet, download the template, fill it in and import it. Students are matched by admission number. If any row has a problem, nothing is filled in. The import only fills the screen; saving and approval work as usual.
+
+**Report cards** are read only from the live published snapshot. A whole section can be printed or saved as one PDF, one card per page. They include attendance from the start of the academic year to the end of the exam, and the grading scale. The page is print-optimized (A4 CSS); "Save as PDF" in the browser's print dialog produces the file. No server-side PDF renderer is used.
 
 **Assignments:** per section and subject in the current academic year.
 
@@ -317,9 +328,22 @@ so totals never drift. Posted money records are never edited or deleted: mistake
 - **Accounting:** double-entry journals are posted automatically — voucher batch (Dr Fees receivable and
   Fee concessions, Cr Fee income), late fee (Dr Receivable, Cr Late fee income), payment (Dr Cash or Bank,
   Cr Receivable), and their reversals. System accounts are created on first use (1000 Cash, 1010 Bank,
-  1100 Fees receivable, 4000 Fee income, 4090 Late fee income, 5100 Fee concessions). Finance staff can add
+  1100 Fees receivable, 4000 Fee income, 4090 Late fee income, 5100 Fee concessions, and more for payroll, expenses
+  and refunds). If the organization already uses a code, the next free one is taken. Finance staff can add
   accounts and post balanced manual journals (`finance:create`); a manual journal is corrected by a reversing
   journal (`finance:approve`). The database refuses an unbalanced journal at commit (deferred constraint trigger).
+- **Expenses:** a bill or purchase against an expense account (`expenses:create`), numbered `EXP-YYYY-0001`. Someone
+  other than the requester approves or rejects it (`expenses:approve` / `expenses:reject`). Approval posts the cost on the
+  bill date (Dr expense account, Cr 2000 Accounts payable); paying it (`finance:create`) posts Dr Accounts payable,
+  Cr Cash or Bank. The requester can withdraw a pending request. An approved or paid expense is corrected by a
+  reversal with a reason (`finance:approve`). Salary, concession and refund accounts can't be chosen.
+- **Refunds:** requested from a voucher with money paid on it (`fee_refunds:create`), numbered `RFD-YYYY-0001`, with
+  the same approval, payment and reversal steps. Requested, approved and paid refunds can never exceed what was paid
+  on the voucher (the voucher row is locked while checking), and a payment can't be reversed while its money is being
+  refunded. Approval posts Dr 5110 Fee refunds, Cr 2010 Fee refunds payable. The voucher stays paid, so the family
+  doesn't owe the amount again. A wrong receipt is reversed, not refunded.
+- **Statements:** profit and loss for any period, and a balance sheet as of any date, from posted journals. Books
+  aren't closed at year end, so the balance sheet shows all income minus expenses as one accumulated surplus.
 - **Reports:** overview (collected today and this month, outstanding, overdue, collection rate, 30-day chart, by
   method), defaulters (overdue balance per student, oldest due date), collections (by day, method and cashier,
   with reversals), student fee ledger (also a **Fees** tab on the student profile), trial balance and account
@@ -347,7 +371,22 @@ so totals never drift. Posted money records are never edited or deleted: mistake
   against the balance. Approval or rejection (`leave:approve` / `leave:reject`) is by **someone other than the
   employee or the requester**; rejection needs a note, and approval re-checks the balance. A pending request,
   or an approved one that hasn't started, can be cancelled by the employee, the requester or an approver.
-  Unpaid leave in a locked (finalized) month cannot change.
+  Unpaid and half-day leave in a locked (finalized) month cannot change.
+- **Half days and carry-forward:** half-day leave covers one date and counts 0.5. Paid half-day leave covers a "half
+  day" mark; unpaid costs half a day's pay. A leave type can carry unused days into the next year, up to its limit
+  (`carryForwardDays`). Nothing is carried from a year before the employee joined or the type was created.
+- **Overtime:** recorded per employee and day (`staff_attendance:create`), decided by someone who neither recorded nor
+  worked it, and paid with that month's payroll: basic ÷ (working days × hours in a day) × rate × hours. Hours in a day
+  (8) and the rate (1.5) are defaults an organization can change under **Payroll → Tax and rates**.
+- **Income tax:** HR enters yearly slabs for a date range; ranges can't overlap. When a table covers the month end, tax
+  = yearly tax on (basic + taxable allowances, less their share of unpaid days) × 12, divided by 12, plus the extra
+  yearly tax caused by overtime. Mid-year joining and tax already paid this year are not considered.
+  It replaces deductions marked as income tax; without a table those fixed amounts apply. **No rates ship with the
+  system**: confirm them with an accountant.
+- **Loans and advances:** requested by HR (`payroll:create`), approved and paid out by someone else (`payroll:approve`).
+  Paying out posts Dr 1200 Staff loans and advances / Cr Cash or Bank. Payroll deducts the monthly amount after all
+  other deductions, never below zero pay, from the first month chosen until it is repaid. Money can also be paid back
+  directly. Only finalized payrolls count as repaid, so reversing one restores the balance.
 - **Salaries:** append-only revisions with an effective date, basic salary, allowance/deduction components,
   payment method and bank details. A revision is never edited (database trigger); a new revision replaces it
   from its date. A revision used in a payroll cannot be deleted. Amounts and bank details are never written to
@@ -361,7 +400,7 @@ so totals never drift. Posted money records are never edited or deleted: mistake
 - **Finalize, pay, reverse** need `payroll:approve` and **someone other than the preparer**. Finalizing re-runs
   the calculation and refuses if anything changed since it was prepared (409: recalculate first); it locks the
   payslips and posts Dr 5000 Salaries and wages / Cr 2100 Salaries payable (net) and Cr 2110 Payroll deductions
-  payable (amounts withheld). Paying records the date, method and reference (required except for cash) and posts
+  payable (amounts withheld), with loan repayments credited to 1200 instead. Paying records the date, method and reference (required except for cash) and posts
   Dr 2100 / Cr Cash or Bank. A finalized, unpaid run can be reversed with a reason: a reversing journal is
   posted, the run is kept as reversed and the month can be prepared again. A paid run cannot be reversed.
 - **Payslips:** frozen copies of the employee, salary and lines at calculation time. Payroll staff see payslips in
@@ -369,6 +408,54 @@ so totals never drift. Posted money records are never edited or deleted: mistake
   Payslips are printable.
 - **Scope:** HR and payroll staff work within campuses where they have full campus scope. Teachers
   (assigned-section scope) see only their own leave and payslips.
+
+### Library rules (Phase G)
+
+- **Catalogue:** a book belongs to one campus and has numbered copies. Numbers (`LB-YYYY-NNNNN`) are generated, or an
+  existing label can be typed in; they are unique in the organization. A book that has been lent can't be deleted.
+- **Lending:** one copy to one active student of that campus or one active employee. A borrower can't exceed the limit or
+  borrow while holding an overdue book. The database allows one open loan per copy.
+- **Rules** (days, limits, renewals, daily fine) are organization-wide and changed with `library:edit`. Defaults: 14 days
+  and 3 books for students, 30 days and 5 books for staff, 1 renewal, no fine.
+- **Fines:** calendar days past the due date × the daily rate when the book comes back, plus a replacement charge if it is
+  lost. A fine is paid (Dr Cash or Bank / Cr 4100 Library fines) or waived with a reason. Unpaid fines aren't in the
+  books and don't block lending.
+
+### Transport rules (Phase G)
+
+- **Vehicles** belong to a campus and hold a number of seats. Insurance and fitness dates that have passed or end within
+  30 days are flagged. **Routes** have a vehicle and ordered stops, each with times and a monthly fare. Stops and routes
+  that students have used can't be deleted.
+- **Seats:** one per student at a time (database exclusion constraint). A new seat ends the old one the day before. A
+  route can't hold more students than its vehicle; seats starting later count too. The fare is agreed when the seat is
+  given, so changing a stop's fare affects only new seats.
+- **Billing:** once a monthly fee head is chosen, voucher generation adds the fare for every student with a seat on any day
+  of the month, replacing any class-wide amount under the same head. If the seat changed during the month, the latest is
+  billed in full. Concessions for that head, or for all fees, apply. The class still needs a fee structure.
+- **Driver's list:** a CSV of a route's students by stop with the primary guardian's phone (`transport:export`, audited).
+
+### Inventory rules (Phase G)
+
+- **Stock** is counted per campus. It changes only through movements (received, issued, returned, corrected), which are
+  append-only and never take a count below zero. Items at or under their reorder level are flagged.
+- **Purchase orders** are requested by one person (`inventory:create`) and approved by another (`inventory:approve`; also a
+  database CHECK). Deliveries can come in parts and never exceed what was ordered. An order whose rest won't come is closed.
+- **Bills:** a received or closed order can be sent once as an expense request for the value that arrived
+  (`inventory:edit` and `expenses:create`). Finance approves and pays it as usual. If it is rejected, withdrawn or reversed,
+  it can be sent again. Stock is not valued in the books: purchases are expensed when the bill is approved.
+- **Assets** are tagged one by one (`AST-YYYY-NNNN` or your own tag) with place, user, cost and warranty. A disposed
+  asset's record is closed. Depreciation is not calculated.
+
+### Document rules (Phase G)
+
+- **Files:** PDF, JPG, PNG, WEBP, DOCX or XLSX up to 10 MB; the content must match the extension. Files are kept in the
+  private folder `DOCUMENTS_DIR` under random names and checked against their SHA-256 when read. **Back this folder up together
+  with the database.** With more than one API server, it must be a shared disk.
+- **Who sees what:** campus documents are visible to everyone with `documents:view` there, teachers included. A student's
+  documents need full campus access and `students:view` (`student_medical:view` for medical ones). An employee's need full
+  campus access and `employees:edit`.
+- **Downloads** need `documents:download`, are always attachments, and are audited. Deleting removes the file for good.
+- Files are not scanned for viruses.
 
 ### Timetable rules (Phase F)
 
@@ -576,7 +663,11 @@ Every run checks the permission and record scope again. A shared report never sh
   lifetime, 2 h idle timeout, revocable per device or for all devices.
 - Lockout: 5 failures ⇒ 15 min lock; generic errors; dummy-hash verification for unknown emails (timing-safe).
 - Password reset and invitations use single-use hashed tokens (1 h / 7 days); a reset revokes every session.
-- **Not implemented yet:** MFA (TOTP). It's planned for Phase H and isn't claimed.
+- **Two-step sign-in (optional per user):** a 6-digit code from an authenticator app (TOTP, RFC 6238) after the password,
+  with 10 one-time recovery codes. Secrets are encrypted with AES-256-GCM under `MFA_ENCRYPTION_KEY`; recovery codes are
+  stored as digests. Each code works once, one step (30 s) of clock drift is allowed, and wrong codes count towards the
+  lockout. Turning it on signs other devices out. Users who lose their phone and codes can be reset by someone who may
+  manage them (`users:manage`), never by themselves. A role can't yet be forced to use it.
 
 ### Audit logging
 
@@ -769,6 +860,9 @@ erDiagram
 | Unique keys | One paper per exam × class × subject; one sheet per paper × section; one mark per paper × student; one result per publication × student; one submission per assignment × student |
 | CHECK constraints | Exam and assignment date ranges; `0 < pass ≤ max` marks; `HH:MM` start time; duration 1–600 min; a mark is *either* absent *or* a score; result percentage 0–100 and positive ranks; positive assignment maximum; non-negative submission marks |
 
+**Term results** (migration `term_results`): `term_results`, `term_result_exams` (exam and weight), `term_result_publications` (one live per
+result) and `term_result_rows` (immutable by trigger). A second trigger refuses changes to the exams of a published result.
+
 ### Phase C quiz tables (migration `phase_c_quizzes`)
 
 ```mermaid
@@ -835,6 +929,10 @@ erDiagram
 | Other CHECKs | Due day 1–28; non-negative late fee; positive item amounts; percentage concessions ≤ 100; decided concessions carry the decider; each journal line is either a debit or a credit |
 | Unique keys | One structure per class × academic year; one reversal per payment and per journal; voucher, receipt and journal numbers unique per organization |
 
+**Expenses and refunds** (migration `expenses_refunds`): tables `expenses` and `fee_refunds` with one shared status, `PayoutStatus`.
+CHECKs require a positive amount, a decider other than the requester, and complete payment and reversal details for each status.
+Trigger `payout_guard` allows only forward status changes, keeps the requested details, decision and payment fixed, and refuses deletion.
+
 ### Phase E HR & payroll tables (migrations `phase_e_hr_payroll`, `phase_e_payroll_journals`)
 
 ```mermaid
@@ -873,6 +971,37 @@ erDiagram
 | Triggers `payslips_frozen`, `payslip_lines_frozen` | Payslips and lines are written or removed only while the run is a draft, and never updated |
 | CHECKs | Leaving needs a date on or after joining; birth date before joining; check-out after check-in; leave within one year with positive days, and a decider once decided; positive salary amounts; payroll totals add up and lifecycle fields match the status; payslip amounts non-negative |
 | Unique keys | One user per employee; one attendance record per employee per day; one salary revision per employee per date; one payslip per employee per run; employee and payroll numbers unique per organization |
+
+### HR and payroll extras (migration `hr_payroll_extras`)
+
+New tables: `payroll_settings`, `income_tax_tables`, `overtime_entries`, `staff_loans`, `staff_loan_repayments`. New
+columns: `leave_types.carry_forward_days`, `leave_requests.is_half_day`, `pay_components.is_taxable` / `is_income_tax`.
+
+| Integrity rule (hand-written SQL) | Purpose |
+|---|---|
+| `overtime_entries_one_live_per_day` (partial unique) | One pending or approved overtime entry per employee and day |
+| Exclusion constraint `income_tax_tables_no_overlap` | Only one tax table applies on a date |
+| Triggers `staff_loans_guard`, `staff_loan_repayments_guard` | Loan terms are fixed once requested; repayments of finalized payrolls can't be removed |
+
+### Library tables (migration `library`)
+
+`library_settings`, `library_books`, `library_copies`, `library_loans`. Partial unique index
+`library_loans_one_open_per_copy`; CHECKs for exactly one borrower, date order, and fine status matching its amount and payment.
+
+### Transport tables (migration `transport`)
+
+`transport_settings`, `transport_vehicles`, `transport_routes`, `transport_stops`, `transport_allocations`. Exclusion constraint
+`transport_allocations_no_overlap` allows one seat per student at a time.
+
+### Inventory tables (migration `inventory`)
+
+`suppliers`, `stock_items`, `stock_movements` (append-only trigger), `purchase_orders`, `purchase_order_lines`, `assets`. CHECKs keep
+stock at or above zero, receipts within the order, and the approver different from the requester.
+
+### Documents table (migration `documents`)
+
+`documents` holds the description, checksum and storage key; the bytes are on disk. CHECKs: about a student or an employee,
+not both; medical documents only for students.
 
 ### Phase F tables (migrations `phase_f_timetable`, `phase_f_workflows`, `phase_f_reports`)
 
@@ -930,6 +1059,7 @@ Base path `/api/v1`. Live OpenAPI/Swagger UI: `http://localhost:4000/api/docs` (
 |---|---|---|---|
 | POST | `/auth/login` | public, rate-limited | Sets session + CSRF cookies; lockout after repeated failures |
 | POST | `/auth/logout` | session | Revokes current session |
+| GET / POST | `/auth/mfa`, `/auth/mfa/setup`, `/auth/mfa/enable`, `/auth/mfa/disable` | session | Two-step sign-in. `/auth/login` answers 401 with an issue on `code` when a code is needed |
 | GET / PATCH | `/auth/me` | session | Session bootstrap (permissions, campuses) / update own profile |
 | POST | `/auth/forgot-password` | public | Always 204 |
 | POST | `/auth/reset-password` | public | Single-use token; revokes all sessions |
@@ -963,7 +1093,7 @@ GET list / `:id` (`campuses:view` C) · POST (`campuses:create` O) · PATCH `:id
 | GET | `/users`, `/users/:id`, `/:id/role-history`, `/:id/login-history` | `users:view` C |
 | POST | `/users` (invite), `/:id/resend-invitation` | `users:create` C + escalation check |
 | PATCH | `/users/:id` | `users:edit` C |
-| POST | `/:id/suspend`, `/:id/reactivate`, `/:id/revoke-sessions` | `users:manage` C |
+| POST | `/:id/suspend`, `/:id/reactivate`, `/:id/revoke-sessions`, `/:id/reset-mfa` | `users:manage` C |
 | PUT | `/:id/roles` | `users:manage` C + escalation check |
 | DELETE | `/users/:id` (soft) | `users:delete` C |
 
@@ -1058,6 +1188,18 @@ Dates are calendar dates (`YYYY-MM-DD`). "Today" uses the organization's time zo
 | POST | `/results/exams/:id/withdraw` | `results:reject` at the campus | Reason required; snapshot kept in history |
 | GET | `/results/students/:id` | `results:view` C | Published results for one student (record scope applies) |
 | GET | `/report-cards/:examId/students/:studentId` | `report_cards:view` C | From the live publication only |
+| GET | `/report-cards/:examId?sectionId=` | `report_cards:view` C | Every card of one section, in roll-number order |
+
+### Term results — `/term-results`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET / POST | `/term-results` | `results:view` / `exams:create` C | Exams with weights that add up to 100% |
+| GET / PUT / DELETE | `/term-results/:id` | `results:view` / `exams:edit` / `exams:delete` C | Changes only while a draft; kept once it has been published |
+| GET | `/term-results/:id/results` | `results:view` C | Snapshot, or a preview once every exam is published |
+| POST | `/term-results/:id/publish` | `results:approve` C | Every exam must be published |
+| POST | `/term-results/:id/withdraw` | `results:reject` C | Reason required; snapshot kept in history |
+| GET | `/term-results/:id/report-cards` | `report_cards:view` C | `studentId` or `sectionId` |
+| GET | `/term-results/students/:id` | `results:view` C | Published term results of one student |
 
 ### Assignments — `/assignments`
 | Method | Path | Permission | Notes |
@@ -1126,6 +1268,20 @@ Dates are calendar dates (`YYYY-MM-DD`). "Today" uses the organization's time zo
 | POST | `/finance/journals` | `finance:create` C | Balanced manual journal |
 | POST | `/finance/journals/:id/reverse` | `finance:approve` C | Manual journals only, once |
 | GET | `/finance/trial-balance` | `finance:view` C | As of a date; debit and credit totals must match |
+| GET | `/finance/income-statement` | `finance:view` C | Profit and loss for `from`–`to` |
+| GET | `/finance/balance-sheet` | `finance:view` C | As of a date |
+
+### Expenses and refunds — `/expenses`, `/fee-refunds`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/expenses/options` | `expenses:create` | Expense accounts that can be chosen |
+| GET / POST | `/expenses` | `expenses:view` / `expenses:create` C | List with allowed actions; request an expense |
+| GET | `/fee-refunds` | `fee_refunds:view` C | List with allowed actions |
+| POST | `/fee-vouchers/:id/refunds` | `fee_refunds:create` C | At most what was paid minus active refunds |
+| POST | `/{expenses,fee-refunds}/:id/decision` | `…:approve` or `…:reject` C | Never by the requester; a rejection needs a reason |
+| POST | `/{expenses,fee-refunds}/:id/withdraw` | `…:create` C | Requester only, while pending |
+| POST | `/{expenses,fee-refunds}/:id/pay` | `finance:create` C | Once, after approval |
+| POST | `/{expenses,fee-refunds}/:id/reverse` | `finance:approve` C | Approved or paid; needs a reason |
 
 ### Employees — `/employees`
 | Method | Path | Permission | Notes |
@@ -1144,6 +1300,14 @@ Dates are calendar dates (`YYYY-MM-DD`). "Today" uses the organization's time zo
 | GET | `/staff-attendance/register` | `staff_attendance:view` C | One campus and date, with approved leave and lock status |
 | PUT | `/staff-attendance` | `staff_attendance:create` C | Past dates also need `staff_attendance:edit`; refused in a finalized month |
 | GET | `/staff-attendance/report` | `staff_attendance:view` C | Monthly totals per employee |
+
+### Overtime — `/overtime`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/overtime` | `staff_attendance:view` C | Filter by month, status, employee |
+| POST | `/overtime` | `staff_attendance:create` C | Not in the future or in a finalized month |
+| POST | `/overtime/:id/decision` | `staff_attendance:approve` / `:reject` C | Not by who recorded or worked it |
+| POST | `/overtime/:id/cancel` | `staff_attendance:view` | Recorder while pending; an approver until payroll is finalized |
 
 ### Leave — `/leave-types`, `/leave-requests`
 | Method | Path | Permission | Notes |
@@ -1168,8 +1332,55 @@ Dates are calendar dates (`YYYY-MM-DD`). "Today" uses the organization's time zo
 | POST | `/payroll-runs/:id/finalize` | `payroll:approve` C | Not by the preparer; posts the salary journal |
 | POST | `/payroll-runs/:id/pay` | `payroll:approve` C | Date, method, reference; posts the payment journal |
 | POST | `/payroll-runs/:id/reverse` | `payroll:approve` C | Finalized, unpaid runs; reason required |
+| POST | `/payroll-runs/:id/export` | `payroll:export` C | CSV: `BANK` (transfers, full account numbers) or `REGISTER` (masked); finalized or paid runs; audited |
+| GET / POST | `/staff-loans` | `payroll:view` / `payroll:create` C | |
+| POST | `/staff-loans/:id/decision` | `payroll:approve` / `:reject` C | Not by the requester or borrower |
+| POST | `/staff-loans/:id/cancel` | `payroll:create` C | The requester, while pending |
+| POST | `/staff-loans/:id/pay-out`, `/staff-loans/:id/repayments` | `payroll:approve` C | Post to the books |
+| GET / PUT | `/payroll-setup/settings` | `payroll:view` / `payroll:configure` | Overtime rate |
+| GET / POST / PUT / DELETE | `/payroll-setup/tax-tables[/:id]` | `payroll:view` / `payroll:configure` | Overlap gives 409 |
 | GET | `/payslips/mine` | signed in | Your payslips from finalized runs |
 | GET | `/payslips/:id` | signed in | Payroll staff in scope, or the employee once finalized |
+
+### Library — `/library`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET / PUT | `/library/settings` | `library:view` / `library:edit` | Lending rules |
+| GET / POST | `/library/books` | `library:view` / `library:create` C | |
+| GET / PUT / DELETE | `/library/books/:id` | `library:view` / `:edit` / `:delete` C | Delete only if never lent |
+| POST / PATCH | `/library/books/:id/copies`, `/library/copies/:id` | `library:create` / `:edit` C | |
+| GET / POST | `/library/loans` | `library:view` / `library:create` C | `view=OPEN`, `OVERDUE` or `RETURNED` |
+| POST | `/library/loans/:id/renew`, `/return`, `/fine` | `library:edit` C | |
+
+### Transport — `/transport`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET / PUT | `/transport/settings` | `transport:view` / `:edit` | Fee head for fares |
+| GET / POST / PUT / DELETE | `/transport/vehicles[/:id]` | `transport:view` / `:create` / `:edit` / `:delete` C | |
+| GET / POST / PUT / DELETE | `/transport/routes[/:id]` | `transport:view` / `:create` / `:edit` / `:delete` C | PUT sends the full list of stops |
+| POST | `/transport/routes/:id/export` | `transport:export` C | CSV |
+| GET / POST | `/transport/allocations` | `transport:view` / `:create` C | |
+| POST | `/transport/allocations/:id/end` | `transport:edit` C | |
+
+### Inventory — `/inventory`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET / POST / PUT | `/inventory/suppliers[/:id]` | `inventory:view` / `:create` / `:edit` | Shared by all campuses |
+| GET / POST / PUT / DELETE | `/inventory/items[/:id]` | `inventory:view` / `:create` / `:edit` / `:delete` C | `low=true` for low stock |
+| GET / POST | `/inventory/items/:id/movements` | `inventory:view` / `:edit` C | `ISSUE`, `RETURN` or `ADJUST` |
+| GET / POST | `/inventory/orders[/:id]` | `inventory:view` / `:create` C | |
+| POST | `/inventory/orders/:id/decision` | `inventory:approve` C | Not by the requester |
+| POST | `/inventory/orders/:id/cancel` | `inventory:view` C | Requester while pending; approver before delivery |
+| POST | `/inventory/orders/:id/receive`, `/close`, `/bill` | `inventory:edit` C | `/bill` also needs `expenses:create` |
+| GET / POST / PUT | `/inventory/assets[/:id]` | `inventory:view` / `:create` / `:edit` C | |
+
+### Documents — `/documents`
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/documents` | `documents:view` C | Filter by student, employee, category, `about` |
+| POST | `/documents` | `documents:create` C | multipart/form-data: `file`, `title`, `category`, and one of `campusId`, `studentId`, `employeeId` |
+| POST | `/documents/:id/download` | `documents:download` C | |
+| DELETE | `/documents/:id` | `documents:delete` C | |
 
 ### Timetables — `/timetables`
 | Method | Path | Permission | Notes |
@@ -1331,6 +1542,8 @@ The API validates its environment at startup and refuses to boot in production w
 | `LOGIN_MAX_ATTEMPTS` / `LOGIN_LOCKOUT_MINUTES` | `5` / `15` | Account lockout |
 | `RATE_LIMIT_PER_MINUTE` / `AUTH_RATE_LIMIT_PER_MINUTE` | `600` / `20` | Per-IP rate limits |
 | `COOKIE_SECURE` | `false` | Must be `true` behind HTTPS |
+| `MFA_ENCRYPTION_KEY` | — (off) | 32 random bytes in base64; needed for two-step sign-in. If it is lost, enrolled users need a recovery code or a reset |
+| `DOCUMENTS_DIR` | `.data/documents` | Private folder for uploaded documents; keep and back it up |
 | `MAIL_TRANSPORT` | `log` | `log` (development) or `smtp` (requires `SMTP_*`, `MAIL_FROM`) |
 | `SEED_DEMO_PASSWORD` | `Demo-Password-2026` | Password for seeded demo users (never in production) |
 | `TIMETABLE_SOLVER_PYTHON` | `services/timetable-solver/.venv` if present, else `python3` / `python` | Python interpreter that has OR-Tools installed |
@@ -1346,10 +1559,26 @@ The API validates its environment at startup and refuses to boot in production w
 
 ### Docker & CI
 
-- `docker-compose.yml` provides PostgreSQL 18 (UTF-8). Application containers arrive with Phase H.
+- `docker-compose.yml` provides PostgreSQL 18 (UTF-8) for development. `docker-compose.prod.yml` runs the whole system.
 - `.github/workflows/ci.yml` runs install → build → typecheck → lint → unit tests → integration tests against a PostgreSQL service.
-  It doesn't set up Python yet. Until a Python step is added, the solver's unit tests don't run in CI and the timetable integration tests fail there.
-- Both files are provided but have **not** been executed yet (see the audit report).
+  It also sets up Python with OR-Tools, runs the solver's unit tests, and uses the same interpreter for the timetable integration tests.
+- A second CI job builds the images, starts the whole system, creates the first administrator and signs in.
+
+### Deployment with Docker
+
+1. Copy `.env.production.example` to `.env.production` and fill it in.
+2. `docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build`
+3. `docker compose -f docker-compose.prod.yml --env-file .env.production logs migrate` shows a link, valid for 24 hours, for
+   choosing the first administrator's password.
+4. Put a reverse proxy with HTTPS (Caddy, nginx) in front of `127.0.0.1:3000`. Sign-in doesn't work over plain HTTP.
+
+Run step 2 again to update: migrations and new permissions are applied before the API starts. Without Docker, run
+`pnpm db:migrate` and `pnpm --filter @school/api db:setup` on each release.
+
+**Backups:** save the database (`pg_dump`) and the `documents` volume together, plus `MFA_ENCRYPTION_KEY`. Test a restore.
+
+**One API server only**, unless the rate limiter gets shared storage: its counters are kept in memory. Queued notifications
+are safe with several servers, because each message is claimed in the database before it is sent.
 
 ### Regenerating the RBAC matrix
 

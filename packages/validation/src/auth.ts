@@ -14,11 +14,28 @@ export const passwordSchema = z
     return classes >= 3;
   }, 'Use at least three of: lowercase, uppercase, numbers, symbols');
 
+/** Six digits from an authenticator app, or a recovery code. Spaces and dashes are ignored. */
+const mfaCode = z
+  .string()
+  .max(40)
+  .transform((v) => v.replace(/[\s-]/g, '').toUpperCase())
+  .pipe(z.string().regex(/^(\d{6}|[A-Z2-7]{16})$/, 'Enter the 6-digit code, or a recovery code'));
+
 export const loginSchema = z.object({
   email: emailSchema,
   password: z.string().min(1, 'Password is required').max(128),
+  /** Needed only when the account uses two-step sign-in. */
+  code: mfaCode.optional(),
 });
 export type LoginInput = z.infer<typeof loginSchema>;
+
+const currentPassword = z.string().min(1, 'Password is required').max(128);
+export const mfaSetupSchema = z.object({ password: currentPassword });
+export type MfaSetupInput = z.infer<typeof mfaSetupSchema>;
+export const mfaEnableSchema = z.object({ code: mfaCode });
+export type MfaEnableInput = z.infer<typeof mfaEnableSchema>;
+export const mfaDisableSchema = z.object({ password: currentPassword, code: mfaCode });
+export type MfaDisableInput = z.infer<typeof mfaDisableSchema>;
 
 export const forgotPasswordSchema = z.object({ email: emailSchema });
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;

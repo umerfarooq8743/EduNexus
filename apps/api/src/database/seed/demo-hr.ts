@@ -16,7 +16,7 @@ const PAY_COMPONENTS = [
   { code: 'CONV', name: 'Conveyance allowance', type: 'EARNING', sortOrder: 2 },
   { code: 'MED', name: 'Medical allowance', type: 'EARNING', sortOrder: 3 },
   { code: 'PF', name: 'Provident fund', type: 'DEDUCTION', sortOrder: 10 },
-  { code: 'TAX', name: 'Income tax', type: 'DEDUCTION', sortOrder: 11 },
+  { code: 'TAX', name: 'Income tax', type: 'DEDUCTION', sortOrder: 11, isIncomeTax: true },
 ] as const;
 
 /** Designation and basic salary for each demo role. */

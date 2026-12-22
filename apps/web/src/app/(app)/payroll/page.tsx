@@ -17,6 +17,7 @@ import { PageHeader } from '@/components/page-header';
 import { useCampusesWith } from '@/features/admissions/dialogs';
 import { Money, monthOf } from '@/features/fees/shared';
 import { PayrollStatusBadge, personName } from '@/features/hr/shared';
+import { LoansTab, PayrollSetupTab } from '@/features/hr/payroll-extras';
 import type { PayComponent, PayrollRun } from '@/features/hr/types';
 
 function NewRunDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
@@ -50,7 +51,7 @@ function NewRunDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>Prepare payroll</DialogTitle>
-          <DialogDescription>Payslips are calculated from each employee’s current salary, unpaid leave and absences. Someone else finalizes it.</DialogDescription>
+          <DialogDescription>Payslips are calculated from each employee’s current salary, unpaid leave and absences, approved overtime, income tax and loans. Someone else finalizes it.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
           {allowed.length > 1 && (
@@ -89,7 +90,15 @@ function NewRunDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
 
 function ComponentDialog({ component, open, onOpenChange }: { component: PayComponent | null; open: boolean; onOpenChange: (o: boolean) => void }) {
   const queryClient = useQueryClient();
-  const init = () => ({ name: component?.name ?? '', code: component?.code ?? '', type: (component?.type ?? 'EARNING'), sortOrder: String(component?.sortOrder ?? 0), isActive: component?.isActive ?? true });
+  const init = () => ({
+    name: component?.name ?? '',
+    code: component?.code ?? '',
+    type: component?.type ?? 'EARNING',
+    sortOrder: String(component?.sortOrder ?? 0),
+    isTaxable: component?.isTaxable ?? true,
+    isIncomeTax: component?.isIncomeTax ?? false,
+    isActive: component?.isActive ?? true,
+  });
   const [v, setV] = useState(init);
   const [key, setKey] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -100,7 +109,7 @@ function ComponentDialog({ component, open, onOpenChange }: { component: PayComp
   const save = async () => {
     setBusy(true);
     try {
-      const body = { name: v.name, code: v.code, type: v.type, sortOrder: Number(v.sortOrder) || 0 };
+      const body = { name: v.name, code: v.code, type: v.type, sortOrder: Number(v.sortOrder) || 0, isTaxable: v.isTaxable, isIncomeTax: v.type === 'DEDUCTION' && v.isIncomeTax };
       if (component) await api.patch(`/pay-components/${component.id}`, { ...body, isActive: v.isActive });
       else await api.post('/pay-components', body);
       toast.success(component ? 'Pay component updated' : 'Pay component added');
@@ -142,8 +151,19 @@ function ComponentDialog({ component, open, onOpenChange }: { component: PayComp
             <Label htmlFor="pc-order">Display order</Label>
             <Input id="pc-order" type="number" min="0" max="999" value={v.sortOrder} onChange={(e) => setV({ ...v, sortOrder: e.target.value })} />
           </div>
-          {component && (
+          {v.type === 'EARNING' ? (
             <div className="flex items-center gap-2 pt-6">
+              <Switch id="pc-taxable" checked={v.isTaxable} onCheckedChange={(c) => setV({ ...v, isTaxable: c })} />
+              <Label htmlFor="pc-taxable">Taxable</Label>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 pt-6">
+              <Switch id="pc-tax" checked={v.isIncomeTax} onCheckedChange={(c) => setV({ ...v, isIncomeTax: c })} />
+              <Label htmlFor="pc-tax">This is income tax</Label>
+            </div>
+          )}
+          {component && (
+            <div className="flex items-center gap-2">
               <Switch id="pc-active" checked={v.isActive} onCheckedChange={(c) => setV({ ...v, isActive: c })} />
               <Label htmlFor="pc-active">Active</Label>
             </div>
@@ -172,6 +192,12 @@ function ComponentsTab() {
       { id: 'name', header: 'Component', meta: { sortField: 'name' }, cell: (c) => <span className="font-medium">{c.row.original.name}</span> },
       { id: 'code', header: 'Code', cell: (c) => c.row.original.code },
       { id: 'type', header: 'Type', cell: (c) => (c.row.original.type === 'EARNING' ? <Badge variant="success">Allowance</Badge> : <Badge variant="warning">Deduction</Badge>) },
+      {
+        id: 'tax',
+        header: 'Tax',
+        meta: { className: 'hidden md:table-cell' },
+        cell: (c) => (c.row.original.isIncomeTax ? 'Income tax' : c.row.original.type === 'DEDUCTION' ? '—' : c.row.original.isTaxable ? 'Taxable' : 'Not taxable'),
+      },
       { id: 'active', header: 'Status', cell: (c) => (c.row.original.isActive ? 'Active' : <Badge variant="muted">Inactive</Badge>) },
       {
         id: 'actions',
@@ -263,9 +289,11 @@ export default function PayrollPage() {
         }
       />
       <Tabs defaultValue="runs">
-        <TabsList>
+        <TabsList className="h-auto flex-wrap justify-start">
           <TabsTrigger value="runs">Payroll runs</TabsTrigger>
+          <TabsTrigger value="loans">Loans</TabsTrigger>
           <TabsTrigger value="components">Pay components</TabsTrigger>
+          <TabsTrigger value="setup">Tax and rates</TabsTrigger>
         </TabsList>
         <TabsContent value="runs">
           <DataTable
@@ -291,6 +319,12 @@ export default function PayrollPage() {
         </TabsContent>
         <TabsContent value="components">
           <ComponentsTab />
+        </TabsContent>
+        <TabsContent value="loans">
+          <LoansTab />
+        </TabsContent>
+        <TabsContent value="setup">
+          <PayrollSetupTab />
         </TabsContent>
       </Tabs>
       <NewRunDialog open={open} onOpenChange={setOpen} />

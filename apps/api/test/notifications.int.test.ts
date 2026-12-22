@@ -28,6 +28,8 @@ beforeAll(async () => {
   org = await createOrganization(t.prisma);
   events = t.app.get(NotificationEvents);
   dispatcher = t.app.get(NotificationDispatcher);
+  // Test files share one database: clear messages other suites left in the queue.
+  while (await dispatcher.processDue()) { /* keep going until the queue is empty */ }
   const p = t.prisma;
   const o = org.organizationId;
   const A = org.campuses.a;

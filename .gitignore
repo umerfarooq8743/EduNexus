@@ -3,12 +3,14 @@ dist/
 .next/
 .turbo/
 coverage/
-reports/
+/reports/
+/apps/*/reports/
 .stryker-tmp/
 *.tsbuildinfo
 .env
 .env.*
 !.env.example
+!.env.production.example
 .data/
 test-results/
 playwright-report/
