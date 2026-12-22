@@ -1,5 +1,4 @@
-# Local infrastructure. Application containers arrive in Phase H (deployment).
-# NOTE: not executed on the original development machine (Docker unavailable) — verify before relying on it.
+# PostgreSQL for local development. For the whole system, see docker-compose.prod.yml.
 services:
   postgres:
     image: postgres:18

@@ -21,6 +21,7 @@ import { canManageUser, missingPermissionsForGrant } from '../access/grant-polic
 import { AuditService } from '../audit/audit.service.js';
 import { AuthService, INVITATION_TTL_MS } from '../auth/auth.service.js';
 import { MailService } from '../auth/mail.service.js';
+import { MfaService } from '../auth/mfa.service.js';
 import { SessionService } from '../auth/session.service.js';
 
 const activeAssignment = () => ({
@@ -41,6 +42,7 @@ const USER_SELECT = {
   defaultCampusId: true,
   lastLoginAt: true,
   lockedUntil: true,
+  mfaEnabledAt: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -63,6 +65,7 @@ export class UsersService {
     private readonly auth: AuthService,
     private readonly mail: MailService,
     private readonly sessions: SessionService,
+    private readonly mfa: MfaService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -456,6 +459,18 @@ export class UsersService {
       summary: `Signed ${user.firstName} out of ${count} session(s)`,
     });
     return { revoked: count };
+  }
+
+  /** For someone who lost their phone and recovery codes. They can sign in with their password alone afterwards. */
+  async resetMfa(scope: DataScope, access: AccessContext, id: string) {
+    const user = await this.get(scope, id);
+    this.assertCanManage(access, 'users:manage', user);
+    if (!user.mfaEnabledAt) throw new BadRequestException('This user does not use two-step sign-in.');
+    await this.prisma.$transaction(async (tx) => {
+      await this.mfa.clear(tx, id);
+      await this.audit.record({ action: 'MFA_DISABLED', module: 'users', entityType: 'User', entityId: id, summary: `Reset two-step sign-in for ${user.firstName} ${user.lastName}` }, tx);
+    });
+    await this.sessions.revokeAllForUser(id, 'MFA_RESET');
   }
 
   /** Soft delete: keeps history and foreign keys intact. */
