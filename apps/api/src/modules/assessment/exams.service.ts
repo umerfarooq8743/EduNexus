@@ -219,6 +219,8 @@ export class ExamsService {
     await this.prisma.$transaction(async (tx) => {
       const marks = await tx.mark.count({ where: { paper: { examId: id } } });
       if (marks) throw new ConflictException('Marks exist for this exam; it cannot be deleted.');
+      const term = await tx.termResultExam.findFirst({ where: { examId: id }, select: { termResult: { select: { name: true } } } });
+      if (term) throw new ConflictException(`This exam is part of the result “${term.termResult.name}”. Remove it from there first.`);
       await tx.markSheet.deleteMany({ where: { paper: { examId: id } } });
       await tx.examPaper.deleteMany({ where: { examId: id } });
       await tx.exam.delete({ where: { id } });

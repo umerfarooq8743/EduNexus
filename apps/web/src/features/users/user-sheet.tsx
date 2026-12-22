@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, KeyRound, LogOut, Mail, RotateCcw, Save, ShieldCheck, Trash2 } from 'lucide-react';
+import { Ban, KeyRound, LogOut, Mail, RotateCcw, Save, ShieldCheck, ShieldOff, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { USER_STATUS_LABELS } from '@school/shared';
 import { Button } from '@school/ui/button';
@@ -48,6 +48,8 @@ interface LoginRow {
 
 const LOGIN_REASONS: Record<string, string> = {
   BAD_PASSWORD: 'Wrong password',
+  BAD_CODE: 'Wrong two-step code',
+  CODE_NEEDED: 'Asked for two-step code',
   LOCKED: 'Account locked',
   LOCKED_NOW: 'Locked after failures',
   UNKNOWN_EMAIL: 'Unknown email',
@@ -68,7 +70,7 @@ export function UserSheet({
   const queryClient = useQueryClient();
   const { can, user: me } = useSession();
   const [assignments, setAssignments] = useState<AssignmentDraft[]>([]);
-  const [confirm, setConfirm] = useState<'suspend' | 'delete' | null>(null);
+  const [confirm, setConfirm] = useState<'suspend' | 'delete' | 'reset-mfa' | null>(null);
 
   const user = useQuery({
     queryKey: ['users', userId],
@@ -109,6 +111,7 @@ export function UserSheet({
           reactivate: 'User reactivated',
           'resend-invitation': 'Invitation sent again',
           'revoke-sessions': 'User signed out everywhere',
+          'reset-mfa': 'Two-step sign-in reset',
         }[path] ?? 'Done',
       );
       await refresh();
@@ -190,6 +193,11 @@ export function UserSheet({
                 >
                   <LogOut /> Sign out everywhere
                 </Button>
+                {user.data.mfaEnabledAt && (
+                  <Button size="sm" variant="outline" onClick={() => setConfirm('reset-mfa')}>
+                    <ShieldOff /> Reset two-step sign-in
+                  </Button>
+                )}
                 {can('users:delete') && (
                   <Button
                     size="sm"
@@ -309,6 +317,15 @@ export function UserSheet({
           confirmLabel="Suspend user"
           destructive
           onConfirm={() => action.mutateAsync('suspend')}
+        />
+        <ConfirmDialog
+          open={confirm === 'reset-mfa'}
+          onOpenChange={(o) => !o && setConfirm(null)}
+          title="Reset two-step sign-in?"
+          description="Do this only if you are sure who is asking. They are signed out everywhere, and their password alone is then enough to sign in."
+          confirmLabel="Reset"
+          destructive
+          onConfirm={() => action.mutateAsync('reset-mfa')}
         />
         <ConfirmDialog
           open={confirm === 'delete'}

@@ -7,6 +7,7 @@ import {
   toCents,
   voucherBalance,
   voucherStatusFor,
+  withTransportFare,
   type ConcessionInput as ConcessionCalc,
   type VoucherTotals,
 } from '@school/shared';
@@ -21,6 +22,8 @@ import { AuditService } from '../audit/audit.service.js';
 import { NotificationEvents } from '../notifications/notification-events.js';
 import { STUDENT_BRIEF, assertCampus, financeCampuses, orgToday, yearOf } from './finance.helpers.js';
 import { LedgerService } from './ledger.service.js';
+import { transportFares } from '../transport/transport.service.js';
+import { activeRefunds } from './refunds.service.js';
 
 const MAX_BATCH = 3000;
 
@@ -92,7 +95,7 @@ export class VouchersService {
     if (roster.length > MAX_BATCH) throw new BadRequestException(`Generate at most ${MAX_BATCH.toLocaleString('en')} vouchers at a time; choose a class.`);
     const studentIds = roster.map((e) => e.studentId);
 
-    const [structures, live, billed, concessions] = await Promise.all([
+    const [structures, live, billed, concessions, fares] = await Promise.all([
       this.prisma.feeStructure.findMany({
         where: { organizationId, campusId: input.campusId, academicYearId: year.id, isActive: true, classId: { in: [...new Set(roster.map((e) => e.classId))] } },
         select: {
@@ -113,6 +116,7 @@ export class VouchersService {
         select: { id: true, studentId: true, feeHeadId: true, type: true, value: true },
         orderBy: { createdAt: 'asc' },
       }),
+      transportFares(this.prisma, organizationId, studentIds, input.period),
     ]);
     const structureByClass = new Map(structures.map((s) => [s.classId, s]));
     const issued = new Set(live.map((v) => v.studentId));
@@ -151,7 +155,7 @@ export class VouchersService {
       const items = [...s.items]
         .sort((a, b) => a.feeHead.sortOrder - b.feeHead.sortOrder || a.feeHead.name.localeCompare(b.feeHead.name))
         .map((i) => ({ feeHeadId: i.feeHeadId, feeHeadName: i.feeHead.name, amount: i.amount.toNumber(), frequency: i.frequency }));
-      const totals = computeVoucherLines(items, concessionsBy.get(e.studentId) ?? [], {
+      const totals = computeVoucherLines(withTransportFare(items, fares.get(e.studentId)), concessionsBy.get(e.studentId) ?? [], {
         thisYear: billedYear.get(e.studentId) ?? new Set(),
         ever: billedEver.get(e.studentId) ?? new Set(),
       });
@@ -318,9 +322,11 @@ export class VouchersService {
           },
           orderBy: { createdAt: 'asc' },
         },
+        refunds: { select: { id: true, number: true, amount: true, status: true, reason: true, createdAt: true }, orderBy: { createdAt: 'asc' } },
       },
     });
     if (!v) throw new NotFoundException('Voucher not found.');
+    const refundable = fromCents(toCents(v.paidAmount.toNumber()) - toCents(await activeRefunds(this.prisma, v.id)));
     const [today, org] = await Promise.all([
       orgToday(this.prisma, scope.organizationId),
       this.prisma.organization.findUnique({ where: { id: scope.organizationId }, select: { name: true, currency: true, logoUrl: true } }),
@@ -328,6 +334,10 @@ export class VouchersService {
     return present({
       ...withBalance(v, today),
       organization: org,
+      // Refunds have their own permission; their existence and amount are hidden without it.
+      refunds: access.hasAtCampus('fee_refunds:view', v.campusId) ? v.refunds : [],
+      refundable,
+      canRefund: refundable > 0 && access.hasAtCampus('fee_refunds:create', v.campusId),
       canReceive: v.status !== 'CANCELLED' && access.hasAtCampus('fee_collection:create', v.campusId),
       canReverse: access.hasAtCampus('finance:approve', v.campusId),
       canCancel: v.status !== 'CANCELLED' && v.paidAmount.toNumber() === 0 && access.hasAtCampus('fees:delete', v.campusId),

@@ -4,14 +4,14 @@ import { use, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Banknote, CheckCircle2, RefreshCw, Trash2, Undo2 } from 'lucide-react';
+import { ArrowLeft, Banknote, CheckCircle2, Download, RefreshCw, Trash2, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { PAYMENT_METHOD_LABELS } from '@school/shared';
 import { Button } from '@school/ui/button';
 import { Alert, Card, CardContent, CardHeader, CardTitle, Skeleton, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@school/ui/display';
 import { Input, Label, NativeSelect, Textarea } from '@school/ui/form-controls';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@school/ui/overlays';
-import { api, errorText } from '@/lib/api';
+import { api, downloadFile, errorText } from '@/lib/api';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { PageHeader } from '@/components/page-header';
 import { Money, todayLocal, useMoney } from '@/features/fees/shared';
@@ -170,6 +170,17 @@ export default function PayrollRunPage({ params }: { params: Promise<{ id: strin
     await queryClient.invalidateQueries({ queryKey: ['hr'] });
     await queryClient.invalidateQueries({ queryKey: ['finance'] });
   };
+  const [exporting, setExporting] = useState<'BANK' | 'REGISTER' | null>(null);
+  const exportCsv = async (kind: 'BANK' | 'REGISTER') => {
+    setExporting(kind);
+    try {
+      await downloadFile(`/payroll-runs/${id}/export`, { kind }, 'payroll.csv');
+    } catch (e) {
+      toast.error(errorText(e, 'Could not export the payroll.'));
+    } finally {
+      setExporting(null);
+    }
+  };
   const recalc = async () => {
     setRecalculating(true);
     try {
@@ -226,6 +237,16 @@ export default function PayrollRunPage({ params }: { params: Promise<{ id: strin
               <Button onClick={() => setStep('finalize')}>
                 <CheckCircle2 /> Finalize
               </Button>
+            )}
+            {run.canExport && (
+              <>
+                <Button variant="outline" onClick={() => void exportCsv('BANK')} loading={exporting === 'BANK'} disabled={exporting !== null}>
+                  <Download /> Bank file
+                </Button>
+                <Button variant="outline" onClick={() => void exportCsv('REGISTER')} loading={exporting === 'REGISTER'} disabled={exporting !== null}>
+                  <Download /> Register
+                </Button>
+              </>
             )}
             {run.canPay && (
               <Button onClick={() => setPaying(true)}>

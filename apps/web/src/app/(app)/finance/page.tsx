@@ -17,6 +17,7 @@ import { DataTable, type AppColumnDef } from '@/components/data-table';
 import { PageHeader } from '@/components/page-header';
 import { useCampusesWith } from '@/features/admissions/dialogs';
 import { Money, todayLocal } from '@/features/fees/shared';
+import { BalanceSheetTab, IncomeStatementTab } from '@/features/finance/statements';
 import type { JournalEntry, LedgerAccount, TrialBalance } from '@/features/fees/types';
 
 const useAccounts = () => useQuery({ queryKey: ['finance', 'accounts'], queryFn: () => api.get<{ items: LedgerAccount[] }>('/finance/accounts') });
@@ -386,7 +387,8 @@ export default function AccountingPage() {
     <>
       <PageHeader
         title="Accounting"
-        description="Double-entry books. Fee vouchers, payments, reversals and cancellations post here automatically."
+        description="Double-entry books. Fees, refunds, expenses and payroll post here automatically."
+        className="print:hidden"
         actions={
           <div className="flex gap-2">
             {canAny('finance:configure') && (
@@ -403,10 +405,12 @@ export default function AccountingPage() {
         }
       />
       <Tabs value={tab} onValueChange={(t) => router.replace(`/finance?tab=${t}`)}>
-        <TabsList>
+        <TabsList className="h-auto flex-wrap print:hidden">
           <TabsTrigger value="journals">Journals</TabsTrigger>
           <TabsTrigger value="accounts">Chart of accounts</TabsTrigger>
           <TabsTrigger value="trial-balance">Trial balance</TabsTrigger>
+          <TabsTrigger value="profit-loss">Profit and loss</TabsTrigger>
+          <TabsTrigger value="balance-sheet">Balance sheet</TabsTrigger>
         </TabsList>
         <TabsContent value="journals" className="mt-4">
           <DataTable endpoint="/finance/journals" queryKey={['finance', 'journals']} columns={columns} searchPlaceholder="Journal number or description…" emptyTitle="No journals yet" emptyDescription="Postings appear when vouchers are issued and payments recorded." />
@@ -416,6 +420,12 @@ export default function AccountingPage() {
         </TabsContent>
         <TabsContent value="trial-balance" className="mt-4">
           <TrialBalanceTab />
+        </TabsContent>
+        <TabsContent value="profit-loss" className="mt-4">
+          <IncomeStatementTab />
+        </TabsContent>
+        <TabsContent value="balance-sheet" className="mt-4">
+          <BalanceSheetTab />
         </TabsContent>
       </Tabs>
       <AccountDialog open={accountOpen} onOpenChange={setAccountOpen} />

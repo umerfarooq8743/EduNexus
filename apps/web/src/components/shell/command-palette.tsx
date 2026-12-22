@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTheme } from 'next-themes';
 import { Building2, LogOut, Monitor, Moon, Sun, UserCircle } from 'lucide-react';
@@ -18,6 +19,7 @@ import { api } from '@/lib/api';
 import { MASTER_DATA_LINKS, NAV_SECTIONS } from '@/lib/navigation';
 import { useSession } from '@/lib/session';
 import { rankCommand } from '@/lib/command-filter';
+import { RecordSearch } from './record-search';
 
 /** Ctrl/⌘+K: jump to any page, switch campus, change theme or sign out. */
 export function CommandPalette({
@@ -31,19 +33,25 @@ export function CommandPalette({
   const { setTheme } = useTheme();
   const { canAny, campuses, setCampus } = useSession();
 
+  const [search, setSearch] = useState('');
+
+  const change = (next: boolean) => {
+    if (!next) setSearch('');
+    onOpenChange(next);
+  };
   const run = (fn: () => void) => {
-    onOpenChange(false);
+    change(false);
     fn();
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={change}>
       <DialogContent hideClose className="max-w-xl overflow-hidden p-0">
         <DialogTitle className="sr-only">Command palette</DialogTitle>
         <Command loop filter={rankCommand}>
-          <CommandInput placeholder="Type a page, campus or action…" />
+          <CommandInput placeholder="Type a page, a name or a number…" value={search} onValueChange={setSearch} />
           <CommandList>
-            <CommandEmpty>No results found.</CommandEmpty>
+            <CommandEmpty>No matching pages.</CommandEmpty>
             {NAV_SECTIONS.map((section) => {
               const items = section.items.filter((i) => (!i.permission || canAny(i.permission)) && (!i.anyOf || i.anyOf.some((k) => canAny(k))));
               if (!items.length) return null;
@@ -99,6 +107,7 @@ export function CommandPalette({
                 ))}
               </CommandGroup>
             )}
+            <RecordSearch search={search} onSelect={(href) => run(() => router.push(href))} />
             <CommandSeparator />
             <CommandGroup heading="Preferences">
               <CommandItem

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CONCESSION_STATUSES, CONCESSION_TYPES, FEE_FREQUENCIES, FEE_VOUCHER_STATUSES, LEDGER_ACCOUNT_TYPES, PAYMENT_METHODS, PERIOD_PATTERN, journalProblem } from '@school/shared';
+import { CONCESSION_STATUSES, CONCESSION_TYPES, FEE_FREQUENCIES, FEE_VOUCHER_STATUSES, LEDGER_ACCOUNT_TYPES, PAYMENT_METHODS, PAYOUT_STATUSES, PERIOD_PATTERN, journalProblem } from '@school/shared';
 import { codeSchema, dateSchema, idSchema, listQuerySchema, optionalText, requiredText } from './common.js';
 
 const twoDecimals = (v: number) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
@@ -178,3 +178,32 @@ export const journalListQuerySchema = listQuerySchema.extend({
 export type JournalListQuery = z.infer<typeof journalListQuerySchema>;
 export const trialBalanceQuerySchema = z.object({ campusId: idSchema.optional(), asOf: dateSchema });
 export type TrialBalanceQuery = z.infer<typeof trialBalanceQuerySchema>;
+/** A period for the profit and loss statement. */
+export const incomeStatementQuerySchema = feeSummaryQuerySchema;
+export type IncomeStatementQuery = z.infer<typeof incomeStatementQuerySchema>;
+
+// ── Expenses and refunds ─────────────────────────────────────────────────────
+export const expenseSchema = z.object({
+  campusId: idSchema,
+  accountId: idSchema,
+  payee: requiredText('Payee', 120),
+  description: requiredText('Description', 300),
+  billReference: optionalText(80),
+  expenseDate: dateSchema,
+  amount: positiveMoney,
+});
+export type ExpenseInput = z.infer<typeof expenseSchema>;
+export const refundSchema = z.object({ amount: positiveMoney, reason: reason('Reason') });
+export type RefundInput = z.infer<typeof refundSchema>;
+export const payoutDecisionSchema = z
+  .object({ decision: z.enum(['APPROVED', 'REJECTED']), note: optionalText(500) })
+  .refine((v) => v.decision === 'APPROVED' || (v.note ?? '').length >= 5, { message: 'Give a reason (at least 5 characters)', path: ['note'] });
+export type PayoutDecisionInput = z.infer<typeof payoutDecisionSchema>;
+export const payoutPaymentSchema = z
+  .object({ method: z.enum(PAYMENT_METHODS), reference: optionalText(80), paidOn: dateSchema })
+  .refine((v) => v.method === 'CASH' || (v.reference ?? '').length > 0, { message: 'Enter the transaction, cheque or card reference', path: ['reference'] });
+export type PayoutPaymentInput = z.infer<typeof payoutPaymentSchema>;
+export const payoutReversalSchema = z.object({ reason: reason('Reason') });
+export type PayoutReversalInput = z.infer<typeof payoutReversalSchema>;
+export const payoutListQuerySchema = listQuerySchema.extend({ campusId: idSchema.optional(), status: z.enum(PAYOUT_STATUSES).optional() });
+export type PayoutListQuery = z.infer<typeof payoutListQuerySchema>;

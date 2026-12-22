@@ -173,3 +173,98 @@ export const EXAM_TRANSITIONS: Record<ExamStatus, readonly ExamStatus[]> = {
   SCHEDULED: ['DRAFT', 'PUBLISHED'],
   PUBLISHED: ['SCHEDULED'],
 };
+
+// ── Term and annual results: several exams combined by weight ───────────────
+
+export const TERM_RESULT_STATUSES = ['DRAFT', 'PUBLISHED'] as const;
+export type TermResultStatus = (typeof TERM_RESULT_STATUSES)[number];
+export const TERM_RESULT_STATUS_LABELS: Record<TermResultStatus, string> = { DRAFT: 'Draft', PUBLISHED: 'Published' };
+
+/** Exam weights must add up to exactly 100%. */
+export function weightsProblem(weights: readonly number[]): string | null {
+  const total = weights.reduce((t, w) => t + Math.round(w * 100), 0);
+  return total === 10_000 ? null : `The weights add up to ${total / 100}%. They must add up to 100%.`;
+}
+
+export interface TermExamInput {
+  examId: string;
+  name: string;
+  weight: number;
+  /** The student's published result in this exam, or null when they have none. */
+  result: { totalObtained: number; totalMax: number; subjects: (Pick<SubjectResult, 'subjectName' | 'subjectCode' | 'maxMarks' | 'passMarks' | 'obtained' | 'isAbsent'> & { subjectId: string })[] } | null;
+}
+export interface TermExamShare {
+  examId: string;
+  name: string;
+  weight: number;
+  percentage: number | null;
+}
+export interface TermSubjectResult {
+  subjectId: string;
+  subjectName: string;
+  subjectCode: string;
+  /** Per exam, in the order of the exams; null when the subject wasn't part of that exam for this student. */
+  exams: ({ obtained: number; maxMarks: number; isAbsent: boolean; percentage: number } | null)[];
+  percentage: number;
+  passPercentage: number;
+  grade: string | null;
+  isPass: boolean;
+}
+export interface TermStudentResult {
+  percentage: number;
+  grade: string | null;
+  gradePoint: number | null;
+  isPass: boolean;
+  isComplete: boolean;
+  exams: TermExamShare[];
+  subjects: TermSubjectResult[];
+}
+
+/**
+ * One student's combined result.
+ * - Overall = the exam percentages weighted (30% of the mid-term plus 70% of the final, for example).
+ * - Each subject is combined the same way over the exams that included it. An absence counts as 0.
+ * - If an exam (or a subject in an exam) is missing, the remaining weights are scaled up to 100%.
+ * - Passing needs every subject to reach its own weighted pass mark, and the overall to reach the scale's.
+ */
+export function computeTermResult(exams: readonly TermExamInput[], scale: { passingPercent: number; bands: readonly GradeBandInput[] }): TermStudentResult {
+  const weighted = (parts: readonly { weight: number; value: number }[]) => {
+    const total = parts.reduce((t, p) => t + p.weight, 0);
+    return total > 0 ? round2(parts.reduce((t, p) => t + p.weight * p.value, 0) / total) : 0;
+  };
+  const ratio = (a: number, b: number) => (b > 0 ? (a / b) * 100 : 0);
+  const overall: { weight: number; value: number }[] = [];
+  const bySubject = new Map<string, { subjectName: string; subjectCode: string; exams: TermSubjectResult['exams']; got: { weight: number; value: number }[]; pass: { weight: number; value: number }[] }>();
+  const shares = exams.map((e, index): TermExamShare => {
+    if (!e.result) return { examId: e.examId, name: e.name, weight: e.weight, percentage: null };
+    const value = ratio(e.result.totalObtained, e.result.totalMax);
+    overall.push({ weight: e.weight, value });
+    for (const s of e.result.subjects) {
+      const cur = bySubject.get(s.subjectId) ?? { subjectName: s.subjectName, subjectCode: s.subjectCode, exams: exams.map(() => null), got: [], pass: [] };
+      const obtained = s.isAbsent ? 0 : s.obtained;
+      cur.exams[index] = { obtained, maxMarks: s.maxMarks, isAbsent: s.isAbsent, percentage: round2(ratio(obtained, s.maxMarks)) };
+      cur.got.push({ weight: e.weight, value: ratio(obtained, s.maxMarks) });
+      cur.pass.push({ weight: e.weight, value: ratio(s.passMarks, s.maxMarks) });
+      bySubject.set(s.subjectId, cur);
+    }
+    return { examId: e.examId, name: e.name, weight: e.weight, percentage: round2(value) };
+  });
+  const subjects = [...bySubject.entries()]
+    .map(([subjectId, s]): TermSubjectResult => {
+      const percentage = weighted(s.got);
+      const passPercentage = weighted(s.pass);
+      return { subjectId, subjectName: s.subjectName, subjectCode: s.subjectCode, exams: s.exams, percentage, passPercentage, grade: gradeFor(percentage, scale.bands)?.grade ?? null, isPass: percentage >= passPercentage };
+    })
+    .sort((a, b) => a.subjectName.localeCompare(b.subjectName));
+  const percentage = weighted(overall);
+  const band = gradeFor(percentage, scale.bands);
+  return {
+    percentage,
+    grade: band?.grade ?? null,
+    gradePoint: band?.gradePoint ?? null,
+    isPass: subjects.length > 0 && subjects.every((s) => s.isPass) && percentage >= scale.passingPercent,
+    isComplete: shares.every((s) => s.percentage !== null),
+    exams: shares,
+    subjects,
+  };
+}

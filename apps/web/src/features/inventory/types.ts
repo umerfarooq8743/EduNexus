@@ -1,0 +1,82 @@
+import type { AssetStatus, PayoutStatus, PurchaseOrderStatus, StockMovementType } from '@school/shared';
+
+interface Named {
+  id: string;
+  name: string;
+}
+interface Person {
+  id: string;
+  firstName: string;
+  lastName: string;
+}
+export interface Supplier {
+  id: string;
+  name: string;
+  contactPerson: string | null;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  isActive: boolean;
+}
+export interface StockItem {
+  id: string;
+  campusId: string;
+  name: string;
+  code: string;
+  category: string | null;
+  unit: string;
+  location: string | null;
+  reorderLevel: number;
+  quantity: number;
+  isActive: boolean;
+  isLow: boolean;
+  campus: Named;
+}
+export interface StockMovement {
+  id: string;
+  type: StockMovementType;
+  quantity: number;
+  balanceAfter: number;
+  note: string;
+  createdAt: string;
+  createdBy: Person;
+}
+export interface PurchaseOrder {
+  id: string;
+  campusId: string;
+  number: string;
+  status: PurchaseOrderStatus;
+  expectedOn: string | null;
+  note: string | null;
+  total: number;
+  receivedValue: number;
+  decisionNote: string | null;
+  createdAt: string;
+  campus: Named;
+  supplier: Named;
+  requestedBy: Person;
+  decidedBy: Person | null;
+  expense: { id: string; number: string; status: PayoutStatus } | null;
+  lines: { id: string; quantity: number; unitPrice: number; received: number; item: { id: string; name: string; code: string; unit: string } }[];
+  canDecide: boolean;
+  canCancel: boolean;
+  canReceive: boolean;
+  canClose: boolean;
+  canBill: boolean;
+}
+export interface Asset {
+  id: string;
+  campusId: string;
+  tag: string;
+  name: string;
+  category: string | null;
+  serialNumber: string | null;
+  status: AssetStatus;
+  location: string | null;
+  heldBy: string | null;
+  purchasedOn: string | null;
+  cost: number | null;
+  warrantyUntil: string | null;
+  note: string | null;
+  campus: Named;
+}

@@ -41,6 +41,20 @@ export const CONCESSION_STATUS_LABELS: Record<ConcessionStatus, string> = {
   REVOKED: 'Revoked',
 };
 
+/** Expenses and fee refunds share one lifecycle. */
+export const PAYOUT_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'PAID', 'REVERSED'] as const;
+export type PayoutStatus = (typeof PAYOUT_STATUSES)[number];
+export const PAYOUT_STATUS_LABELS: Record<PayoutStatus, string> = {
+  PENDING: 'Awaiting approval',
+  APPROVED: 'Approved, to pay',
+  REJECTED: 'Rejected',
+  CANCELLED: 'Withdrawn',
+  PAID: 'Paid',
+  REVERSED: 'Reversed',
+};
+/** Refunds that count against what was paid on a voucher. */
+export const ACTIVE_PAYOUT_STATUSES = ['PENDING', 'APPROVED', 'PAID'] as const satisfies readonly PayoutStatus[];
+
 export const LEDGER_ACCOUNT_TYPES = ['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE'] as const;
 export type LedgerAccountType = (typeof LEDGER_ACCOUNT_TYPES)[number];
 export const LEDGER_ACCOUNT_TYPE_LABELS: Record<LedgerAccountType, string> = {
@@ -53,7 +67,7 @@ export const LEDGER_ACCOUNT_TYPE_LABELS: Record<LedgerAccountType, string> = {
 /** Accounts whose balance normally sits on the debit side. */
 export const DEBIT_NORMAL: Record<LedgerAccountType, boolean> = { ASSET: true, EXPENSE: true, LIABILITY: false, EQUITY: false, INCOME: false };
 
-export const JOURNAL_SOURCES = ['FEE_VOUCHER', 'FEE_VOUCHER_CANCEL', 'LATE_FEE', 'FEE_PAYMENT', 'FEE_PAYMENT_REVERSAL', 'MANUAL', 'MANUAL_REVERSAL', 'PAYROLL', 'PAYROLL_PAYMENT', 'PAYROLL_REVERSAL'] as const;
+export const JOURNAL_SOURCES = ['FEE_VOUCHER', 'FEE_VOUCHER_CANCEL', 'LATE_FEE', 'FEE_PAYMENT', 'FEE_PAYMENT_REVERSAL', 'MANUAL', 'MANUAL_REVERSAL', 'PAYROLL', 'PAYROLL_PAYMENT', 'PAYROLL_REVERSAL', 'EXPENSE', 'EXPENSE_PAYMENT', 'EXPENSE_REVERSAL', 'FEE_REFUND', 'FEE_REFUND_PAYMENT', 'FEE_REFUND_REVERSAL', 'STAFF_LOAN', 'STAFF_LOAN_REPAYMENT', 'LIBRARY_FINE'] as const;
 export type JournalSource = (typeof JOURNAL_SOURCES)[number];
 export const JOURNAL_SOURCE_LABELS: Record<JournalSource, string> = {
   FEE_VOUCHER: 'Fee voucher issued',
@@ -66,6 +80,15 @@ export const JOURNAL_SOURCE_LABELS: Record<JournalSource, string> = {
   PAYROLL: 'Payroll finalized',
   PAYROLL_PAYMENT: 'Salaries paid',
   PAYROLL_REVERSAL: 'Payroll reversed',
+  EXPENSE: 'Expense approved',
+  EXPENSE_PAYMENT: 'Expense paid',
+  EXPENSE_REVERSAL: 'Expense reversed',
+  FEE_REFUND: 'Refund approved',
+  FEE_REFUND_PAYMENT: 'Refund paid',
+  FEE_REFUND_REVERSAL: 'Refund reversed',
+  STAFF_LOAN: 'Staff loan paid out',
+  STAFF_LOAN_REPAYMENT: 'Staff loan repaid',
+  LIBRARY_FINE: 'Library fine received',
 };
 
 /** System accounts every organization gets; fee posting uses them. */
@@ -75,10 +98,16 @@ export const SYSTEM_ACCOUNTS = [
   { key: 'FEE_RECEIVABLE', code: '1100', name: 'Fees receivable', type: 'ASSET' },
   { key: 'FEE_INCOME', code: '4000', name: 'Fee income', type: 'INCOME' },
   { key: 'LATE_FEE_INCOME', code: '4090', name: 'Late fee income', type: 'INCOME' },
+  { key: 'LIBRARY_FINES', code: '4100', name: 'Library fines', type: 'INCOME' },
   { key: 'FEE_CONCESSIONS', code: '5100', name: 'Fee concessions and scholarships', type: 'EXPENSE' },
   { key: 'SALARY_EXPENSE', code: '5000', name: 'Salaries and wages', type: 'EXPENSE' },
   { key: 'SALARIES_PAYABLE', code: '2100', name: 'Salaries payable', type: 'LIABILITY' },
   { key: 'PAYROLL_DEDUCTIONS', code: '2110', name: 'Payroll deductions payable', type: 'LIABILITY' },
+  { key: 'STAFF_LOANS', code: '1200', name: 'Staff loans and advances', type: 'ASSET' },
+  { key: 'ACCOUNTS_PAYABLE', code: '2000', name: 'Accounts payable', type: 'LIABILITY' },
+  { key: 'REFUNDS_PAYABLE', code: '2010', name: 'Fee refunds payable', type: 'LIABILITY' },
+  { key: 'FEE_REFUNDS', code: '5110', name: 'Fee refunds', type: 'EXPENSE' },
+  { key: 'GENERAL_EXPENSE', code: '5900', name: 'General expenses', type: 'EXPENSE' },
 ] as const satisfies readonly { key: string; code: string; name: string; type: LedgerAccountType }[];
 export type SystemAccountKey = (typeof SYSTEM_ACCOUNTS)[number]['key'];
 
@@ -220,4 +249,57 @@ export function compactLines(lines: readonly JournalLineInput[]): JournalLineInp
 export function normalBalance(type: LedgerAccountType, debit: number, credit: number): number {
   const d = toCents(debit) - toCents(credit);
   return fromCents(DEBIT_NORMAL[type] ? d : -d);
+}
+
+// ── Financial statements ─────────────────────────────────────────────────────
+
+export interface AccountTotals {
+  account: { id: string; code: string; name: string; type: LedgerAccountType };
+  debit: number;
+  credit: number;
+}
+export interface StatementLine {
+  account: AccountTotals['account'];
+  amount: number;
+}
+export interface StatementSection {
+  lines: StatementLine[];
+  total: number;
+}
+function section(rows: readonly AccountTotals[], type: LedgerAccountType): StatementSection {
+  const lines = rows
+    .filter((r) => r.account.type === type)
+    .map((r) => ({ account: r.account, amount: normalBalance(type, r.debit, r.credit) }))
+    .filter((l) => toCents(l.amount) !== 0);
+  return { lines, total: fromCents(lines.reduce((t, l) => t + toCents(l.amount), 0)) };
+}
+export interface IncomeStatement {
+  income: StatementSection;
+  expenses: StatementSection;
+  /** Income − expenses; negative means a loss. */
+  net: number;
+}
+/** Profit and loss from the movements of one period. */
+export function incomeStatement(rows: readonly AccountTotals[]): IncomeStatement {
+  const income = section(rows, 'INCOME');
+  const expenses = section(rows, 'EXPENSE');
+  return { income, expenses, net: fromCents(toCents(income.total) - toCents(expenses.total)) };
+}
+export interface BalanceSheet {
+  assets: StatementSection;
+  liabilities: StatementSection;
+  equity: StatementSection;
+  /** All income − expenses up to the date (books aren't closed at year end, so this stays separate from equity). */
+  accumulatedSurplus: number;
+  totalLiabilitiesAndEquity: number;
+  balanced: boolean;
+}
+/** Balance sheet from every movement up to a date. */
+export function balanceSheet(rows: readonly AccountTotals[]): BalanceSheet {
+  const assets = section(rows, 'ASSET');
+  const liabilities = section(rows, 'LIABILITY');
+  const equity = section(rows, 'EQUITY');
+  const accumulatedSurplus = incomeStatement(rows).net;
+  const total = toCents(liabilities.total) + toCents(equity.total) + toCents(accumulatedSurplus);
+  return { assets, liabilities, equity, accumulatedSurplus, totalLiabilitiesAndEquity: fromCents(total), balanced: toCents(assets.total) === total };
 }
