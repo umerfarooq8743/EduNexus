@@ -53,6 +53,7 @@ export default defineConfig({
             LOGIN_MAX_ATTEMPTS: '5',
             LOGIN_LOCKOUT_MINUTES: '15',
             APP_URL: 'http://localhost:3000',
+            MFA_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
           },
         },
       },
