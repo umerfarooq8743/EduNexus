@@ -191,6 +191,12 @@ model Organization {
   transportVehicles      TransportVehicle[]
   transportRoutes        TransportRoute[]
   transportAllocations   TransportAllocation[]
+  suppliers              Supplier[]
+  stockItems             StockItem[]
+  stockMovements         StockMovement[]
+  purchaseOrders         PurchaseOrder[]
+  assets                 Asset[]
+  documents              Document[]
 
   @@map("organizations")
 }
@@ -280,6 +286,11 @@ model Campus {
   transportVehicles      TransportVehicle[]
   transportRoutes        TransportRoute[]
   transportAllocations   TransportAllocation[]
+  stockItems             StockItem[]
+  stockMovements         StockMovement[]
+  purchaseOrders         PurchaseOrder[]
+  assets                 Asset[]
+  documents              Document[]
 
   @@unique([organizationId, code])
   @@index([organizationId, status])
@@ -305,6 +316,11 @@ model User {
   lockedUntil       DateTime?  @map("locked_until") @db.Timestamptz(3)
   lastLoginAt       DateTime?  @map("last_login_at") @db.Timestamptz(3)
   passwordChangedAt DateTime?  @map("password_changed_at") @db.Timestamptz(3)
+  /// Encrypted authenticator secret. It counts only once `mfaEnabledAt` is set.
+  mfaSecret         String?    @map("mfa_secret") @db.VarChar(200)
+  mfaEnabledAt      DateTime?  @map("mfa_enabled_at") @db.Timestamptz(3)
+  /// Time step of the last code used, so a code works only once.
+  mfaLastStep       Int?       @map("mfa_last_step")
   createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt         DateTime?  @map("deleted_at") @db.Timestamptz(3)
@@ -388,9 +404,28 @@ model User {
   libraryReturned         LibraryLoan[]            @relation("LibraryReturner")
   libraryFinesSettled     LibraryLoan[]            @relation("LibraryFineSettler")
   transportAllocated      TransportAllocation[]
+  stockMoved              StockMovement[]
+  purchasesRequested      PurchaseOrder[]          @relation("PurchaseRequester")
+  purchasesDecided        PurchaseOrder[]          @relation("PurchaseDecider")
+  documentsUploaded       Document[]
+  recoveryCodes           MfaRecoveryCode[]
 
   @@index([organizationId, status])
   @@map("users")
+}
+
+/// One-time codes for signing in without the authenticator app. Only digests are stored.
+model MfaRecoveryCode {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  codeHash  String    @map("code_hash") @db.Char(64)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, codeHash])
+  @@map("mfa_recovery_codes")
 }
 
 model Session {
@@ -1060,6 +1095,7 @@ model Student {
   feeRefunds            FeeRefund[]
   libraryLoans          LibraryLoan[]
   transportAllocations  TransportAllocation[]
+  documents             Document[]
 
   @@unique([organizationId, admissionNumber])
   @@index([organizationId, campusId, status])
@@ -2200,13 +2236,14 @@ model Expense {
   createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  campus       Campus        @relation(fields: [campusId], references: [id], onDelete: Restrict)
-  requestedBy  User          @relation("ExpenseRequester", fields: [requestedById], references: [id], onDelete: Restrict)
-  decidedBy    User?         @relation("ExpenseDecider", fields: [decidedById], references: [id], onDelete: Restrict)
-  paidBy       User?         @relation("ExpensePayer", fields: [paidById], references: [id], onDelete: Restrict)
-  reversedBy   User?         @relation("ExpenseReverser", fields: [reversedById], references: [id], onDelete: Restrict)
-  account      LedgerAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus        Campus         @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  requestedBy   User           @relation("ExpenseRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  decidedBy     User?          @relation("ExpenseDecider", fields: [decidedById], references: [id], onDelete: Restrict)
+  paidBy        User?          @relation("ExpensePayer", fields: [paidById], references: [id], onDelete: Restrict)
+  reversedBy    User?          @relation("ExpenseReverser", fields: [reversedById], references: [id], onDelete: Restrict)
+  account       LedgerAccount  @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  purchaseOrder PurchaseOrder?
 
   @@unique([organizationId, number])
   @@index([organizationId, campusId, status])
@@ -2342,6 +2379,7 @@ model Employee {
   salaries      EmployeeSalary[]
   payslips      Payslip[]
   libraryLoans  LibraryLoan[]
+  documents     Document[]
 
   @@unique([organizationId, employeeNumber])
   @@index([campusId, status])
@@ -3268,4 +3306,218 @@ model TransportAllocation {
   @@index([studentId, startDate])
   @@index([stopId, endDate])
   @@map("transport_allocations")
+}
+
+// ── Inventory ────────────────────────────────────────────────────────────────
+
+enum StockMovementType {
+  RECEIVE
+  ISSUE
+  RETURN
+  ADJUST
+}
+
+enum PurchaseOrderStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CLOSED
+}
+
+enum AssetStatus {
+  IN_STORE
+  IN_USE
+  UNDER_REPAIR
+  DISPOSED
+}
+
+model Supplier {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String   @db.VarChar(120)
+  contactPerson  String?  @map("contact_person") @db.VarChar(120)
+  phone          String?  @db.VarChar(30)
+  email          String?  @db.VarChar(254)
+  address        String?  @db.VarChar(300)
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  purchaseOrders PurchaseOrder[]
+
+  @@unique([organizationId, name])
+  @@map("suppliers")
+}
+
+/// Something kept in the store and counted. `quantity` always equals the sum of its movements.
+model StockItem {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  campusId       String   @map("campus_id") @db.Uuid
+  name           String   @db.VarChar(120)
+  code           String   @db.VarChar(20)
+  category       String?  @db.VarChar(80)
+  unit           String   @db.VarChar(20)
+  location       String?  @db.VarChar(80)
+  reorderLevel   Decimal  @default(0) @map("reorder_level") @db.Decimal(12, 2)
+  quantity       Decimal  @default(0) @db.Decimal(12, 2)
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus              @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  movements    StockMovement[]
+  orderLines   PurchaseOrderLine[]
+
+  @@unique([campusId, code])
+  @@map("stock_items")
+}
+
+/// Append-only stock history.
+model StockMovement {
+  id             String            @id @default(uuid(7)) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  campusId       String            @map("campus_id") @db.Uuid
+  itemId         String            @map("item_id") @db.Uuid
+  type           StockMovementType
+  /// Signed: positive adds to stock, negative takes from it.
+  quantity       Decimal           @db.Decimal(12, 2)
+  balanceAfter   Decimal           @map("balance_after") @db.Decimal(12, 2)
+  /// Who received or returned the goods, or why the count changed.
+  note           String            @db.VarChar(200)
+  orderLineId    String?           @map("order_line_id") @db.Uuid
+  createdById    String            @map("created_by_id") @db.Uuid
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus             @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  item         StockItem          @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  orderLine    PurchaseOrderLine? @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
+  createdBy    User               @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([itemId, createdAt])
+  @@index([orderLineId])
+  @@map("stock_movements")
+}
+
+model PurchaseOrder {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  organizationId String              @map("organization_id") @db.Uuid
+  campusId       String              @map("campus_id") @db.Uuid
+  number         String              @db.VarChar(30)
+  supplierId     String              @map("supplier_id") @db.Uuid
+  status         PurchaseOrderStatus @default(PENDING)
+  expectedOn     DateTime?           @map("expected_on") @db.Date
+  note           String?             @db.VarChar(300)
+  total          Decimal             @db.Decimal(12, 2)
+  requestedById  String              @map("requested_by_id") @db.Uuid
+  decidedById    String?             @map("decided_by_id") @db.Uuid
+  decidedAt      DateTime?           @map("decided_at") @db.Timestamptz(3)
+  decisionNote   String?             @map("decision_note") @db.VarChar(500)
+  /// The supplier's bill, sent through the normal expense approval.
+  expenseId      String?             @unique @map("expense_id") @db.Uuid
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus              @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  supplier     Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  requestedBy  User                @relation("PurchaseRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  decidedBy    User?               @relation("PurchaseDecider", fields: [decidedById], references: [id], onDelete: Restrict)
+  expense      Expense?            @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+  lines        PurchaseOrderLine[]
+
+  @@unique([organizationId, number])
+  @@index([campusId, status])
+  @@index([supplierId])
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderLine {
+  id        String  @id @default(uuid(7)) @db.Uuid
+  orderId   String  @map("order_id") @db.Uuid
+  itemId    String  @map("item_id") @db.Uuid
+  quantity  Decimal @db.Decimal(12, 2)
+  unitPrice Decimal @map("unit_price") @db.Decimal(12, 2)
+  received  Decimal @default(0) @db.Decimal(12, 2)
+
+  order     PurchaseOrder   @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  item      StockItem       @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  movements StockMovement[]
+
+  @@unique([orderId, itemId])
+  @@index([itemId])
+  @@map("purchase_order_lines")
+}
+
+/// One tagged thing the school owns (a computer, a generator), followed until it is disposed of.
+model Asset {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  organizationId String      @map("organization_id") @db.Uuid
+  campusId       String      @map("campus_id") @db.Uuid
+  tag            String      @db.VarChar(30)
+  name           String      @db.VarChar(120)
+  category       String?     @db.VarChar(80)
+  serialNumber   String?     @map("serial_number") @db.VarChar(80)
+  status         AssetStatus @default(IN_STORE)
+  location       String?     @db.VarChar(80)
+  heldBy         String?     @map("held_by") @db.VarChar(120)
+  purchasedOn    DateTime?   @map("purchased_on") @db.Date
+  cost           Decimal?    @db.Decimal(12, 2)
+  warrantyUntil  DateTime?   @map("warranty_until") @db.Date
+  note           String?     @db.VarChar(300)
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, tag])
+  @@index([campusId, status])
+  @@map("assets")
+}
+
+// ── Documents ────────────────────────────────────────────────────────────────
+
+enum DocumentCategory {
+  IDENTITY
+  ACADEMIC
+  MEDICAL
+  CONTRACT
+  POLICY
+  OTHER
+}
+
+/// A stored file. The bytes live in document storage under `storageKey`; `sha256` detects damage.
+model Document {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  campusId       String           @map("campus_id") @db.Uuid
+  title          String           @db.VarChar(150)
+  category       DocumentCategory
+  studentId      String?          @map("student_id") @db.Uuid
+  employeeId     String?          @map("employee_id") @db.Uuid
+  fileName       String           @map("file_name") @db.VarChar(200)
+  mimeType       String           @map("mime_type") @db.VarChar(100)
+  size           Int
+  sha256         String           @db.Char(64)
+  storageKey     String           @unique @map("storage_key") @db.VarChar(100)
+  uploadedById   String           @map("uploaded_by_id") @db.Uuid
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  student      Student?     @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  employee     Employee?    @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  uploadedBy   User         @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, campusId, createdAt])
+  @@index([studentId])
+  @@index([employeeId])
+  @@map("documents")
 }

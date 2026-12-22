@@ -43,3 +43,33 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm --filter @school/api test:integration
+
+  # Builds the images and starts the whole system the way a server would.
+  docker:
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE: docker compose -f docker-compose.prod.yml --env-file .env.production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: |
+          sed -e "s|^APP_URL=.*|APP_URL=https://erp.example.edu|" \
+              -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(openssl rand -hex 24)|" \
+              -e "s|^ADMIN_EMAIL=.*|ADMIN_EMAIL=owner@example.edu|" \
+              -e "s|^MFA_ENCRYPTION_KEY=.*|MFA_ENCRYPTION_KEY=$(openssl rand -base64 32)|" \
+              .env.production.example > .env.production
+      - name: Build and start
+        run: $COMPOSE up -d --build --wait --wait-timeout 180
+      - name: Create the first administrator and sign in through the web server
+        run: |
+          token=$($COMPOSE logs --no-log-prefix migrate | sed -n 's/.*accept-invitation?token=\([A-Za-z0-9_-]*\).*/\1/p' | tail -1)
+          test -n "$token"
+          post() { curl -sS -o /tmp/body -w '%{http_code}' -H 'content-type: application/json' -d "$2" "http://127.0.0.1:3000/api/v1$1"; }
+          test "$(post /auth/accept-invitation "{\"token\":\"$token\",\"password\":\"Smoke-Test-2026\",\"confirmPassword\":\"Smoke-Test-2026\"}")" = 204
+          test "$(post /auth/login '{"email":"owner@example.edu","password":"Smoke-Test-2026"}')" = 200
+          test "$(post /auth/login '{"email":"owner@example.edu","password":"wrong"}')" = 401
+      - name: Check the timetable solver
+        run: $COMPOSE exec -T api /opt/solver/.venv/bin/python -c "import ortools; print(ortools.__version__)"
+      - name: Logs
+        if: failure()
+        run: $COMPOSE logs --tail 100

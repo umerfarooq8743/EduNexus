@@ -23,7 +23,9 @@ import { Input, Label, NativeSelect, Textarea } from '@school/ui/form-controls';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@school/ui/overlays';
 import { api, errorText } from '@/lib/api';
 import { formatDate } from '@/lib/format';
+import { useSession } from '@/lib/session';
 import { PageHeader } from '@/components/page-header';
+import { DocumentsTable } from '@/features/documents/documents-table';
 import { monthOf, todayLocal, useMoney } from '@/features/fees/shared';
 import { EmployeeDialog } from '@/features/hr/employee-dialog';
 import { EmployeeStatusBadge, LeaveStatusBadge, personName } from '@/features/hr/shared';
@@ -366,6 +368,7 @@ function AttendanceTab({ employee }: { employee: EmployeeDetail }) {
 }
 
 export default function EmployeePage({ params }: { params: Promise<{ id: string }> }) {
+  const { canAny } = useSession();
   const { id } = use(params);
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -385,6 +388,8 @@ export default function EmployeePage({ params }: { params: Promise<{ id: string 
       toast.error(errorText(err, 'Could not delete the employee.'));
     }
   };
+  // The API shows staff documents to those who can edit employees.
+  const seesDocuments = e.canEdit && canAny('documents:view');
   const info: [string, React.ReactNode][] = [
     ['Employee number', e.employeeNumber],
     ['Campus', e.campus.name],
@@ -438,7 +443,7 @@ export default function EmployeePage({ params }: { params: Promise<{ id: string 
         }
       />
       <Tabs defaultValue="profile">
-        <TabsList>
+        <TabsList className="h-auto flex-wrap justify-start">
           <TabsTrigger value="profile">Profile</TabsTrigger>
           {e.canViewPay && <TabsTrigger value="salary">Salary</TabsTrigger>}
           {e.canViewLeave && <TabsTrigger value="leave">Leave</TabsTrigger>}
@@ -447,6 +452,7 @@ export default function EmployeePage({ params }: { params: Promise<{ id: string 
               <CalendarCheck className="size-4" /> Attendance
             </TabsTrigger>
           )}
+          {seesDocuments && <TabsTrigger value="documents">Documents</TabsTrigger>}
         </TabsList>
         <TabsContent value="profile">
           <Card>
@@ -473,6 +479,11 @@ export default function EmployeePage({ params }: { params: Promise<{ id: string 
         {e.canViewAttendance && (
           <TabsContent value="attendance">
             <AttendanceTab employee={e} />
+          </TabsContent>
+        )}
+        {seesDocuments && (
+          <TabsContent value="documents">
+            <DocumentsTable employeeId={e.id} />
           </TabsContent>
         )}
       </Tabs>
