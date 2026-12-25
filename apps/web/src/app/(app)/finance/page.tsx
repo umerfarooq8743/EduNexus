@@ -17,6 +17,7 @@ import { DataTable, type AppColumnDef } from '@/components/data-table';
 import { PageHeader } from '@/components/page-header';
 import { useCampusesWith } from '@/features/admissions/dialogs';
 import { Money, todayLocal } from '@/features/fees/shared';
+import { ClosingTab } from '@/features/finance/closing';
 import { BalanceSheetTab, IncomeStatementTab } from '@/features/finance/statements';
 import type { JournalEntry, LedgerAccount, TrialBalance } from '@/features/fees/types';
 
@@ -411,6 +412,7 @@ export default function AccountingPage() {
           <TabsTrigger value="trial-balance">Trial balance</TabsTrigger>
           <TabsTrigger value="profit-loss">Profit and loss</TabsTrigger>
           <TabsTrigger value="balance-sheet">Balance sheet</TabsTrigger>
+          <TabsTrigger value="closing">Year end</TabsTrigger>
         </TabsList>
         <TabsContent value="journals" className="mt-4">
           <DataTable endpoint="/finance/journals" queryKey={['finance', 'journals']} columns={columns} searchPlaceholder="Journal number or description…" emptyTitle="No journals yet" emptyDescription="Postings appear when vouchers are issued and payments recorded." />
@@ -426,6 +428,9 @@ export default function AccountingPage() {
         </TabsContent>
         <TabsContent value="balance-sheet" className="mt-4">
           <BalanceSheetTab />
+        </TabsContent>
+        <TabsContent value="closing" className="mt-4">
+          <ClosingTab />
         </TabsContent>
       </Tabs>
       <AccountDialog open={accountOpen} onOpenChange={setAccountOpen} />

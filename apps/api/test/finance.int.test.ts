@@ -160,6 +160,18 @@ describe('vouchers', () => {
 });
 
 describe('payments and reversals', () => {
+  it('gives a month’s vouchers for printing, within the campus scope', async () => {
+    const res = await accountant.get(`/fee-vouchers/print?period=${thisMonth}&classId=${ids.g5}`);
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBe(res.body.items.length);
+    expect(res.body.items.length).toBeGreaterThan(0);
+    expect(res.body.items[0]).toMatchObject({ period: thisMonth, campus: { name: 'Campus A' }, organization: { currency: expect.any(String) as string } });
+    expect(res.body.items[0].lines.length).toBeGreaterThan(0);
+    expect((await accountantB.get(`/fee-vouchers/print?period=${thisMonth}`)).body.items).toEqual([]);
+    expect((await accountant.get('/fee-vouchers/print')).status).toBe(400);
+    expect((await teacher.get(`/fee-vouchers/print?period=${thisMonth}`)).status).toBe(403);
+  });
+
   it('receives payments, charges the late fee once and refuses overpayment', async () => {
     const pay = (body: object) => accountant.post(`/fee-vouchers/${ids.v1}/payments`, { paidOn: today, method: 'CASH', ...body });
     expect((await teacher.post(`/fee-vouchers/${ids.v1}/payments`, { amount: 10, paidOn: today, method: 'CASH' })).status).toBe(403);

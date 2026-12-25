@@ -37,6 +37,32 @@ export type UpdateLibraryBookInput = z.infer<typeof updateLibraryBookSchema>;
 export const libraryBookListQuerySchema = listQuerySchema.extend({ campusId: idSchema.optional(), available: queryBoolean.optional() });
 export type LibraryBookListQuery = z.infer<typeof libraryBookListQuerySchema>;
 
+/** Books read from a spreadsheet. Copy numbers are for books that already carry a label. */
+export const importBooksSchema = z.object({
+  campusId: idSchema,
+  dryRun: z.boolean().default(false),
+  rows: z
+    .array(
+      bookFields.extend({
+        copies: count('Copies', 0, 200).nullish(),
+        copyNumbers: z
+          .array(
+            z
+              .string()
+              .trim()
+              .max(30)
+              .regex(/^[A-Za-z0-9][A-Za-z0-9/_-]*$/, 'Copy numbers can have letters, numbers, dashes, slashes and underscores')
+              .transform((v) => v.toUpperCase()),
+          )
+          .max(200)
+          .default([]),
+      }),
+    )
+    .min(1, 'The file has no books')
+    .max(2000, 'Import at most 2,000 books at a time'),
+});
+export type ImportBooksInput = z.infer<typeof importBooksSchema>;
+
 /** Add copies with generated numbers, or one copy with its own number (for books already labelled). */
 export const libraryCopiesSchema = z
   .object({

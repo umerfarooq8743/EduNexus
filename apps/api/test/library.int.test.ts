@@ -106,3 +106,23 @@ describe('library', () => {
     await expect(t.prisma.libraryLoan.update({ where: { id: open.id }, data: { studentId: ids.s1 } })).rejects.toThrow(/one_borrower/);
   });
 });
+
+describe('importing books', () => {
+  it('checks every row, saves all or nothing, and skips titles already there', async () => {
+    const row = (title: string, over: object = {}) => ({ title, author: 'Import Author', ...over });
+    const send = (rows: object[], over: object = {}) => librarian.post('/library/books/import', { campusId: org.campuses.a, rows, ...over });
+    expect((await teacher.post('/library/books/import', { campusId: org.campuses.a, rows: [row('X')] })).status).toBe(403);
+    expect((await send([row('X')], { campusId: org.campuses.b })).status).toBe(404);
+    const bad = await send([row('Import One'), row('Import Two', { copyNumbers: ['old-17'] }), row('Import Three', { copyNumbers: ['N-1', 'n-1'] })]);
+    expect(bad.status).toBe(400);
+    expect(bad.body.issues.map((i: { path: string }) => i.path)).toEqual(['rows.1.copyNumbers', 'rows.2.copyNumbers']);
+    expect(await t.prisma.libraryBook.count({ where: { organizationId: org.organizationId, title: { startsWith: 'Import' } } })).toBe(0);
+
+    const rows = [row('Import One', { copies: 2, price: 450 }), row('Import Two', { copyNumbers: ['shelf-1', 'shelf-2'] }), row(' import  ONE '), row('Import Three', { copies: 0 }), row('Import Four')];
+    expect((await send(rows, { dryRun: true })).body).toEqual({ books: 4, copies: 5, skipped: [2], saved: false });
+    expect((await send(rows)).body).toMatchObject({ books: 4, copies: 5, saved: true });
+    expect((await send(rows)).body).toMatchObject({ books: 0, skipped: [0, 1, 2, 3, 4], saved: false });
+    expect((await librarian.get('/library/books?search=SHELF-2')).body.items[0]).toMatchObject({ title: 'Import Two', copyCount: 2 });
+  });
+});
+

@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PAYMENT_METHOD_LABELS, accountForMethod, employeeName, fromCents, lateFine, toCents } from '@school/shared';
 import type {
+  ImportBooksInput,
   IssueBookInput,
   LibraryBookInput,
   LibraryBookListQuery,
@@ -118,6 +119,55 @@ export class LibraryService {
       await this.audit.record({ action: 'CREATE', module: 'library', entityType: 'LibraryBook', entityId: b.id, campusId: b.campusId, summary: `Added book ${b.title} (${copies} ${copies === 1 ? 'copy' : 'copies'})` }, tx);
       return present(b);
     });
+  }
+
+  /**
+   * Books from a spreadsheet. A title and author already in the campus catalogue are skipped, so a file can be sent
+   * again. Nothing is saved unless every row can be.
+   */
+  async importBooks(scope: DataScope, input: ImportBooksInput) {
+    assertCampus(scope, input.campusId);
+    const { organizationId } = scope;
+    const key = (b: { title: string; author: string }) => `${b.title}\n${b.author}`.toLowerCase().replace(/\s+/g, ' ');
+    const numbers = input.rows.flatMap((r) => r.copyNumbers);
+    const [existing, taken, today] = await Promise.all([
+      this.prisma.libraryBook.findMany({ where: { organizationId, campusId: input.campusId }, select: { title: true, author: true } }),
+      this.prisma.libraryCopy.findMany({ where: { organizationId, accessionNumber: { in: numbers } }, select: { accessionNumber: true } }),
+      orgToday(this.prisma, organizationId),
+    ]);
+    const known = new Set(existing.map(key));
+    const used = new Set(taken.map((c) => c.accessionNumber));
+    const issues: { path: string; message: string }[] = [];
+    const skipped: number[] = [];
+    const books = input.rows.flatMap((r, i) => {
+      if (known.has(key(r))) {
+        skipped.push(i);
+        return [];
+      }
+      known.add(key(r));
+      for (const n of r.copyNumbers) {
+        if (used.has(n)) issues.push({ path: `rows.${i}.copyNumbers`, message: `Another copy already has the number ${n}` });
+        used.add(n);
+      }
+      return [r];
+    });
+    if (issues.length) throw new BadRequestException({ statusCode: 400, error: 'Bad Request', message: 'Some copy numbers are already in use.', issues: issues.slice(0, 50) });
+    const copiesOf = (r: (typeof books)[number]) => (r.copyNumbers.length ? 0 : (r.copies ?? 1));
+    const result = { books: books.length, copies: books.reduce((n, r) => n + r.copyNumbers.length + copiesOf(r), 0), skipped };
+    if (input.dryRun || !books.length) return { ...result, saved: false };
+    await this.prisma.$transaction(
+      async (tx) => {
+        for (const r of books) {
+          const { copies: _copies, copyNumbers, ...data } = r;
+          const b = await tx.libraryBook.create({ data: { organizationId, campusId: input.campusId, ...data }, select: { id: true } });
+          if (copyNumbers.length) await tx.libraryCopy.createMany({ data: copyNumbers.map((accessionNumber) => ({ organizationId, bookId: b.id, accessionNumber })) });
+          else await this.numberCopies(tx, organizationId, b.id, copiesOf(r), today);
+        }
+        await this.audit.record({ action: 'IMPORT', module: 'library', entityType: 'LibraryBook', campusId: input.campusId, summary: `Imported ${result.books} books (${result.copies} copies)` }, tx);
+      },
+      { timeout: 180_000 },
+    );
+    return { ...result, saved: true };
   }
 
   async updateBook(scope: DataScope, id: string, input: UpdateLibraryBookInput) {

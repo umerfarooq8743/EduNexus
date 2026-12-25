@@ -132,7 +132,7 @@ export function BalanceSheetTab() {
                 <SectionRows title="Assets" section={q.data.assets} total="Total assets" />
                 <SectionRows title="Liabilities" section={q.data.liabilities} total="Total liabilities" />
                 <SectionRows title="Equity" section={q.data.equity} total="Total equity" />
-                <TotalRow label={q.data.accumulatedSurplus < 0 ? 'Accumulated loss' : 'Accumulated surplus'} value={q.data.accumulatedSurplus} />
+                <TotalRow label={q.data.accumulatedSurplus < 0 ? 'Loss not yet closed' : 'Surplus not yet closed'} value={q.data.accumulatedSurplus} />
                 <TotalRow label="Total liabilities, equity and surplus" value={q.data.totalLiabilitiesAndEquity} strong />
               </TableBody>
             </Table>

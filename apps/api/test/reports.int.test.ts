@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { addDays, todayIso } from '../src/common/dates.js';
+import { ReportSchedulesService } from '../src/modules/reports/report-schedules.service.js';
 import { createOrganization, createTestApp, createUser, loginAs, type Client, type OrgFixture, type TestApp } from './helpers.js';
 
 let t: TestApp;
@@ -8,6 +9,7 @@ let adminA: Client; // campus admin A: reports:*, every dataset
 let adminB: Client; // campus admin B
 let accountant: Client; // campus A: students + fees only
 let teacher: Client; // no reports permission
+let adminUser: { id: string; email: string };
 const today = todayIso();
 const d = (offset: number) => new Date(`${addDays(today, offset)}T00:00:00Z`);
 const ids = {} as Record<'year' | 'secA' | 'secB' | 'secC' | 'sara' | 'shared' | 'private', string>;
@@ -19,7 +21,7 @@ beforeAll(async () => {
   const A = org.campuses.a;
   const B = org.campuses.b;
   const p = t.prisma;
-  const adminUser = await createUser(p, org, [{ role: 'campus_administrator', campusId: A }]);
+  adminUser = await createUser(p, org, [{ role: 'campus_administrator', campusId: A }]);
   adminA = await loginAs(t.app, adminUser.email);
   adminB = await loginAs(t.app, (await createUser(p, org, [{ role: 'campus_administrator', campusId: B }])).email);
   accountant = await loginAs(t.app, (await createUser(p, org, [{ role: 'accountant', campusId: A }])).email);
@@ -118,8 +120,15 @@ describe('report datasets', () => {
     const lines = res.text.replace(/^\uFEFF/, '').trim().split('\r\n');
     expect(lines[0]).toBe('Admission no.,Name,Section');
     expect(lines[3]).toBe("R-3,'=SUM(A1) Test,Grade 5 – A");
+    const excel = await adminA.post('/reports/export', { dataset: 'students', columns: ['name'], format: 'XLSX' }).buffer(true).parse((r, done) => {
+      const parts: Buffer[] = [];
+      r.on('data', (c: Buffer) => parts.push(c)).on('end', () => done(null, Buffer.concat(parts)));
+    });
+    expect(excel.status).toBe(200);
+    expect(excel.headers['content-disposition']).toMatch(/\.xlsx"/);
+    expect((excel.body as Buffer).subarray(0, 4).toString('latin1')).toBe('PK\x03\x04');
     expect((await teacher.post('/reports/export', { dataset: 'students', columns: ['name'] })).status).toBe(403);
-    const audit = await t.prisma.auditLog.findFirst({ where: { organizationId: org.organizationId, action: 'EXPORT', module: 'reports' } });
+    const audit = await t.prisma.auditLog.findFirst({ where: { organizationId: org.organizationId, action: 'EXPORT', module: 'reports' }, orderBy: { createdAt: 'asc' } });
     expect(audit?.summary).toMatch(/Exported the Students report as CSV \(3 rows\)/);
   });
 });
@@ -155,5 +164,53 @@ describe('saved reports', () => {
     expect((await adminB.delete(`/reports/${ids.shared}`)).status).toBe(403);
     expect((await adminA.delete(`/reports/${ids.shared}`)).status).toBe(204);
     expect((await adminA.get(`/reports/${ids.shared}`)).status).toBe(404);
+  });
+});
+
+describe('scheduled reports', () => {
+  it('emails the owner of the schedule what they may see, once per run', async () => {
+    const schedules = t.app.get(ReportSchedulesService);
+    const p = t.prisma;
+    const report = (await adminA.post('/reports', { name: 'Weekly students', dataset: 'students', columns: ['name'], filters: {}, isShared: true })).body;
+    const path = `/reports/${report.id}/schedule`;
+    expect((await adminA.put(path, { frequency: 'WEEKLY', onDay: 9 })).status).toBe(400);
+    expect((await teacher.put(path, { frequency: 'DAILY' })).status).toBe(403);
+    expect((await adminA.put(path, { frequency: 'WEEKLY', onDay: 1, format: 'CSV' })).status).toBe(200);
+    expect((await adminB.put(path, { frequency: 'DAILY', format: 'CSV' })).status).toBe(200);
+    expect((await adminA.get('/reports/schedules')).body.items).toMatchObject([{ reportId: report.id, frequency: 'WEEKLY', onDay: 1 }]);
+    expect(await schedules.sendDue()).toBe(0);
+
+    const due = () => p.reportSchedule.updateMany({ where: { reportId: report.id }, data: { nextRunAt: new Date(Date.now() - 1000) } });
+    await due();
+    t.mail.outbox.length = 0;
+    // Two servers at the same moment.
+    const sent = await Promise.all([schedules.sendDue(), schedules.sendDue()]);
+    expect(sent[0] + sent[1]).toBe(2);
+    expect(t.mail.outbox).toHaveLength(2);
+    const text = (to: string) => t.mail.outbox.find((m) => m.to === to)!.attachments![0]!.content.toString();
+    expect(text(adminUser.email)).toContain('Sara Test');
+    expect(text(adminUser.email)).not.toContain('Zoya');
+    const other = t.mail.outbox.find((m) => m.to !== adminUser.email)!;
+    expect(other.attachments![0]!.content.toString()).toContain('Zoya Test');
+    expect(other.attachments![0]!.content.toString()).not.toContain('Sara');
+
+    // Without the permission nothing is sent, and the schedule says why.
+    await p.userRole.deleteMany({ where: { userId: adminUser.id } });
+    await due();
+    t.mail.outbox.length = 0;
+    expect(await schedules.sendDue()).toBe(1);
+    expect(t.mail.outbox.some((m) => m.to === adminUser.email)).toBe(false);
+    expect(await p.reportSchedule.findFirst({ where: { userId: adminUser.id } })).toMatchObject({ lastError: expect.stringContaining('permission') as string, attempts: 0 });
+    // A mail failure is tried again soon.
+    await due();
+    const send = t.mail.send.bind(t.mail);
+    t.mail.send = () => Promise.reject(new Error('smtp down'));
+    expect(await schedules.sendDue()).toBe(0);
+    t.mail.send = send;
+    const retry = await p.reportSchedule.findFirstOrThrow({ where: { reportId: report.id, userId: { not: adminUser.id } } });
+    expect(retry).toMatchObject({ attempts: 1, lastError: 'The email could not be sent.' });
+    expect(retry.nextRunAt.getTime() - Date.now()).toBeLessThan(11 * 60_000);
+    expect((await adminB.delete(path)).status).toBe(204);
+    expect((await adminB.delete(path)).status).toBe(404);
   });
 });

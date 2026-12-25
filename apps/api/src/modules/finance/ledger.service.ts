@@ -1,8 +1,11 @@
-import { BadRequestException, Injectable, InternalServerErrorException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, InternalServerErrorException } from '@nestjs/common';
 import { SYSTEM_ACCOUNTS, compactLines, journalProblem, type JournalSource, type SystemAccountKey } from '@school/shared';
-import { toDateOnly } from '../../common/dates.js';
+import { fromDateOnly, toDateOnly } from '../../common/dates.js';
 import { nextSequenceNumber } from '../../common/sequence.js';
 import type { Tx } from '../../database/prisma.service.js';
+
+/** First key of the advisory lock that keeps postings and closing apart. */
+export const LEDGER_LOCK = 7301;
 
 export interface PostLine {
   accountId: string;
@@ -53,10 +56,22 @@ export class LedgerService {
     return Object.fromEntries(rows.map((r) => [r.systemKey!, r.id])) as Record<SystemAccountKey, string>;
   }
 
+  /** The last date of the closed books, or null. */
+  async closedThrough(tx: Tx, organizationId: string): Promise<string | null> {
+    const last = await tx.bookClosing.findFirst({ where: { organizationId, reopenedAt: null }, orderBy: { throughDate: 'desc' }, select: { throughDate: true } });
+    return last && fromDateOnly(last.throughDate);
+  }
+
   async post(tx: Tx, j: PostJournal) {
     const lines = j.compact === false ? j.lines.filter((l) => l.debit > 0 || l.credit > 0) : compactLines(j.lines);
     const problem = journalProblem(lines);
     if (problem) throw new BadRequestException(problem);
+    // Shared with every other posting; closing the books waits for all of them and then holds it alone.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(${LEDGER_LOCK}::int, hashtext(${j.organizationId}))`;
+    if (j.source !== 'YEAR_CLOSE') {
+      const closed = await this.closedThrough(tx, j.organizationId);
+      if (closed && j.entryDate <= closed) throw new ConflictException(`The books are closed through ${closed}, so nothing can be posted on ${j.entryDate}. Use a later date.`);
+    }
     const number = await nextSequenceNumber(tx, j.organizationId, 'JV', Number(j.entryDate.slice(0, 4)));
     return tx.journalEntry.create({
       data: {

@@ -2,10 +2,10 @@
 
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { Download, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import { LIBRARY_COPY_STATUS_LABELS, type LibraryCopyStatus } from '@school/shared';
 import { Button } from '@school/ui/button';
-import { Badge, Skeleton } from '@school/ui/display';
+import { Alert, Badge, Skeleton } from '@school/ui/display';
 import { Input, Label, NativeSelect, Switch } from '@school/ui/form-controls';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@school/ui/overlays';
 import { ConfirmDialog } from '@/components/confirm-dialog';
@@ -13,7 +13,8 @@ import { DataTable, type AppColumnDef } from '@/components/data-table';
 import { useCampusesWith } from '@/features/admissions/dialogs';
 import { useMoney } from '@/features/fees/shared';
 import { CampusField, Field, FormDialog, numOrNull, orNull, useDialogState, useSave } from '@/features/operations/kit';
-import { api } from '@/lib/api';
+import { ApiError, api, errorText } from '@/lib/api';
+import { booksTemplate, readBooksCsv, type BooksImportResult } from '@/lib/books-import';
 import { formatDate } from '@/lib/format';
 import { useSession } from '@/lib/session';
 import type { LibraryBook, LibraryBookDetail, LibraryBookRow } from './types';
@@ -195,11 +196,88 @@ function BookPanel({ id, onClose, onEdit }: { id: string | null; onClose: () => 
   );
 }
 
+interface ImportCheck {
+  books: number;
+  copies: number;
+  skipped: number[];
+}
+
+/** Reads a CSV file, has the server check every row, and saves only when all of them are fine. */
+function ImportBooksDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+  const { allowed, preferred } = useCampusesWith('library:create');
+  const { busy, save } = useSave('library');
+  const [v, set] = useDialogState(open, () => ({ campusId: preferred, file: null as BooksImportResult | null, check: null as ImportCheck | null, errors: [] as string[], checking: false }));
+  const inspect = async (campusId: string, file: BooksImportResult | null) => {
+    set({ campusId, file, check: null, errors: file?.errors ?? [], checking: false });
+    if (!file || file.errors.length) return;
+    set({ checking: true });
+    try {
+      set({ check: await api.post<ImportCheck>('/library/books/import', { campusId, rows: file.books, dryRun: true }) });
+    } catch (e) {
+      const issues = e instanceof ApiError ? e.issues : [];
+      set({ errors: issues.length ? issues.map((i) => `Row ${file.lines[Number(i.path.split('.')[1])] ?? '?'}: ${i.message}`) : [errorText(e, 'The file could not be checked.')] });
+    } finally {
+      set({ checking: false });
+    }
+  };
+  const template = () => {
+    const url = URL.createObjectURL(new Blob(['\ufeff', booksTemplate()], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'library-books-template.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  return (
+    <FormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Import books from CSV"
+      description="One row per title. Give the number of copies to have them numbered, or the numbers already written on the books. Titles already in the catalogue are skipped."
+      submitLabel={v.check?.books ? `Import ${v.check.books} ${v.check.books === 1 ? 'book' : 'books'}` : 'Import'}
+      busy={busy}
+      disabled={!v.check?.books || v.checking}
+      onSubmit={() => save(() => api.post('/library/books/import', { campusId: v.campusId, rows: v.file!.books }), 'Books imported', 'Could not import the books.')}
+    >
+      <CampusField campuses={allowed} value={v.campusId} onChange={(campusId) => void inspect(campusId, v.file)} />
+      <Field id="ib-file" label="CSV file" wide>
+        <Input id="ib-file" type="file" accept=".csv,text/csv" onChange={async (e) => void inspect(v.campusId, e.target.files?.[0] ? readBooksCsv(await e.target.files[0].text()) : null)} />
+      </Field>
+      <div className="space-y-3 sm:col-span-2">
+        <Button type="button" variant="link" className="h-auto p-0" onClick={template}>
+          <Download /> Download the template
+        </Button>
+        {v.checking && <Skeleton className="h-12" />}
+        {v.errors.length > 0 && (
+          <Alert variant="destructive">
+            <div className="space-y-1">
+              <p className="font-medium">{v.errors.length === 1 ? '1 problem' : `${v.errors.length} problems`}. Fix the file and choose it again; nothing was imported.</p>
+              <ul className="max-h-48 list-disc space-y-0.5 overflow-y-auto pl-4 text-sm">
+                {v.errors.slice(0, 50).map((e) => (
+                  <li key={e}>{e}</li>
+                ))}
+              </ul>
+            </div>
+          </Alert>
+        )}
+        {v.check && (
+          <Alert variant="info">
+            <span>
+              {v.check.books} new {v.check.books === 1 ? 'book' : 'books'} with {v.check.copies} {v.check.copies === 1 ? 'copy' : 'copies'}.{v.check.skipped.length > 0 && ` ${v.check.skipped.length} already in the catalogue will be skipped.`}
+            </span>
+          </Alert>
+        )}
+      </div>
+    </FormDialog>
+  );
+}
+
 export function BooksTab() {
   const { canAny } = useSession();
   const [available, setAvailable] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<LibraryBook | null>(null);
+  const [importing, setImporting] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
   const columns = useMemo<AppColumnDef<LibraryBookRow>[]>(
     () => [
@@ -233,7 +311,10 @@ export function BooksTab() {
   return (
     <div className="space-y-3">
       {canAny('library:create') && (
-        <div className="flex justify-end">
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" onClick={() => setImporting(true)}>
+            <Upload /> Import books
+          </Button>
           <Button
             variant="outline"
             onClick={() => {
@@ -269,6 +350,7 @@ export function BooksTab() {
         }}
       />
       <BookDialog book={editing} open={open} onOpenChange={setOpen} />
+      <ImportBooksDialog open={importing} onOpenChange={setImporting} />
     </div>
   );
 }

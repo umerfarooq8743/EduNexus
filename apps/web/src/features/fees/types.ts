@@ -116,6 +116,8 @@ export interface VoucherDetail extends VoucherRow {
   canCancel: boolean;
 }
 
+export type VoucherPrint = VoucherRow & Pick<VoucherDetail, 'campus' | 'lines' | 'organization'>;
+
 export interface GenerateResult {
   period: string;
   periodLabel: string;
@@ -281,3 +283,24 @@ export interface Refund extends Payout {
 
 export type IncomeStatementData = IncomeStatement & { from: string; to: string };
 export type BalanceSheetData = BalanceSheet & { asOf: string };
+
+export interface BookClosings {
+  closedThrough: string | null;
+  canClose: boolean;
+  items: {
+    id: string;
+    throughDate: string;
+    netSurplus: number;
+    createdAt: string;
+    closedBy: { firstName: string; lastName: string };
+    reopenedAt: string | null;
+    reopenedBy: { firstName: string; lastName: string } | null;
+    reopenReason: string | null;
+    isLatest: boolean;
+  }[];
+}
+export interface ClosingPreview {
+  throughDate: string;
+  campuses: { campus: string | null; net: number }[];
+  net: number;
+}

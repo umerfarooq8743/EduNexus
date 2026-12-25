@@ -22,7 +22,7 @@ test.describe.serial('reports: build → run → export → share', () => {
 
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export CSV' }).click()]);
     expect(download.suggestedFilename()).toMatch(/^students-\d{4}-\d{2}-\d{2}\.csv$/);
-    await expect(toast(page, 'CSV downloaded')).toBeVisible();
+    await expect(toast(page, 'CSV file downloaded')).toBeVisible();
 
     await page.getByRole('button', { name: 'Save' }).click();
     const dialog = page.getByRole('dialog');

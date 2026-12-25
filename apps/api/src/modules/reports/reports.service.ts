@@ -5,6 +5,7 @@ import {
   FEE_VOUCHER_STATUS_LABELS,
   GENDER_LABELS,
   REPORT_DATASETS,
+  REPORT_FORMAT_LABELS,
   REPORT_ROW_LIMIT,
   STUDENT_STATUS_LABELS,
   csvCell,
@@ -16,10 +17,11 @@ import {
   type ReportDataset,
   type ReportDatasetKey,
 } from '@school/shared';
-import { dateSchema, idSchema, periodSchema, type ReportListQuery, type RunReportInput, type SaveReportInput, type UpdateReportInput } from '@school/validation';
+import { dateSchema, idSchema, periodSchema, type ExportReportInput, type ReportListQuery, type RunReportInput, type SaveReportInput, type UpdateReportInput } from '@school/validation';
 import { Prisma } from '../../generated/prisma/client.js';
 import { fromDateOnly, toDateOnly } from '../../common/dates.js';
 import { orderByFor, pageArgs, paginated } from '../../common/pagination.js';
+import { XLSX_TYPE, xlsx } from '../../common/xlsx.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import type { AccessContext } from '../access/access-context.js';
 import { RecordScopeService, type RecordScope, type Viewer } from '../access/record-scope.js';
@@ -76,21 +78,30 @@ export class ReportsService {
     return { dataset: dataset.key, columns, rows: rows.map((r) => pick(r, input.columns)), total: rows.length, truncated };
   }
 
-  /** UTF-8 with a BOM (so Excel reads it correctly) and CRLF line ends. */
-  async exportCsv(viewer: Viewer, access: AccessContext, input: RunReportInput): Promise<{ filename: string; csv: string }> {
-    const { dataset, columns, rows, truncated } = await this.run(viewer, access, input).then((r) => ({ ...r, dataset: reportDataset(r.dataset)! }));
-    const lines = [columns.map((c) => csvCell(c.label)), ...rows.map((r) => columns.map((c) => csvCell(r[c.key])))].map((l) => l.join(','));
+  /** The report as a file. CSV is UTF-8 with a BOM (so Excel reads it correctly) and CRLF line ends. */
+  async file(viewer: Viewer, access: AccessContext, input: ExportReportInput, name?: string): Promise<{ filename: string; type: string; data: Buffer; rows: number }> {
+    const { dataset: key, columns, rows, total } = await this.run(viewer, access, input);
+    const today = await orgToday(this.prisma, viewer.scope.organizationId);
+    const filename = `${key}-${today}.${input.format.toLowerCase()}`;
+    const cells = rows.map((r) => columns.map((c) => r[c.key] ?? null));
+    if (input.format === 'XLSX') return { filename, type: XLSX_TYPE, data: xlsx(name ?? reportDataset(key)!.label, columns, cells), rows: total };
+    const lines = [columns.map((c) => csvCell(c.label)), ...cells.map((r) => r.map(csvCell))].map((l) => l.join(','));
+    return { filename, type: 'text/csv; charset=utf-8', data: Buffer.from(`\uFEFF${lines.join('\r\n')}\r\n`), rows: total };
+  }
+
+  async export(viewer: Viewer, access: AccessContext, input: ExportReportInput) {
+    const file = await this.file(viewer, access, input);
+    const label = reportDataset(input.dataset)!.label;
     await this.audit.record({
       action: 'EXPORT',
       module: 'reports',
       entityType: 'Report',
-      entityId: dataset.key,
+      entityId: input.dataset,
       campusId: viewer.scope.campusIds.length === 1 ? viewer.scope.campusIds[0]! : null,
-      summary: `Exported the ${dataset.label} report as CSV (${rows.length} rows${truncated ? ', cut at the limit' : ''})`,
+      summary: `Exported the ${label} report as ${REPORT_FORMAT_LABELS[input.format]} (${file.rows} rows${file.rows === REPORT_ROW_LIMIT ? ', the most allowed' : ''})`,
       after: { columns: input.columns, filters: input.filters },
     });
-    const today = await orgToday(this.prisma, viewer.scope.organizationId);
-    return { filename: `${dataset.key}-${today}.csv`, csv: `\uFEFF${lines.join('\r\n')}\r\n` };
+    return file;
   }
 
   // ── Building rows ──────────────────────────────────────────────────────────

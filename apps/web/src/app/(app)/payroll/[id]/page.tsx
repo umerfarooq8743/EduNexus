@@ -4,7 +4,7 @@ import { use, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Banknote, CheckCircle2, Download, RefreshCw, Trash2, Undo2 } from 'lucide-react';
+import { ArrowLeft, Banknote, CheckCircle2, Download, Printer, RefreshCw, Trash2, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { PAYMENT_METHOD_LABELS } from '@school/shared';
 import { Button } from '@school/ui/button';
@@ -247,6 +247,13 @@ export default function PayrollRunPage({ params }: { params: Promise<{ id: strin
                   <Download /> Register
                 </Button>
               </>
+            )}
+            {(run.status === 'FINALIZED' || run.status === 'PAID') && (
+              <Button variant="outline" asChild>
+                <Link href={`/payroll/${run.id}/payslips`}>
+                  <Printer /> Print payslips
+                </Link>
+              </Button>
             )}
             {run.canPay && (
               <Button onClick={() => setPaying(true)}>

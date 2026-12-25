@@ -80,6 +80,14 @@ const PAYSLIP_SELECT = {
   lines: { select: { position: true, name: true, type: true, amount: true }, orderBy: { position: 'asc' } },
 } as const satisfies Prisma.PayslipSelect;
 
+const PAYSLIP_PRINT_SELECT = {
+  ...PAYSLIP_SELECT,
+  createdAt: true,
+  run: { select: { id: true, number: true, period: true, status: true, paidOn: true, finalizedAt: true } },
+  campus: { select: { name: true, address: true, phone: true } },
+  employee: { select: { id: true, employeeNumber: true, userId: true, joinDate: true } },
+} as const satisfies Prisma.PayslipSelect;
+
 interface ComputedPayslip {
   employeeId: string;
   salaryId: string;
@@ -647,17 +655,22 @@ export class PayrollService {
           { employee: { userId: user.id }, run: { status: { in: ['FINALIZED', 'PAID'] } } },
         ],
       },
-      select: {
-        ...PAYSLIP_SELECT,
-        createdAt: true,
-        run: { select: { id: true, number: true, period: true, status: true, paidOn: true, finalizedAt: true } },
-        campus: { select: { name: true, address: true, phone: true } },
-        employee: { select: { id: true, employeeNumber: true, userId: true, joinDate: true } },
-      },
+      select: PAYSLIP_PRINT_SELECT,
     });
     if (!p) throw new NotFoundException('Payslip not found.');
     const org = await this.prisma.organization.findUnique({ where: { id: organizationId }, select: { name: true, currency: true } });
     return present({ ...p, accountNumber: maskAccount(p.accountNumber), periodLabel: periodLabel(p.run.period), organization: org });
+  }
+
+  /** Every payslip of a finalized payroll, for printing together. */
+  async payslipsForPrint(scope: DataScope, runId: string) {
+    const run = await this.findRun(scope, runId);
+    if (run.status !== 'FINALIZED' && run.status !== 'PAID') throw new ConflictException('Payslips can be printed once the payroll is finalized.');
+    const [items, organization] = await Promise.all([
+      this.prisma.payslip.findMany({ where: { runId }, select: PAYSLIP_PRINT_SELECT, orderBy: [{ employeeName: 'asc' }, { id: 'asc' }] }),
+      this.prisma.organization.findUnique({ where: { id: scope.organizationId }, select: { name: true, currency: true } }),
+    ]);
+    return present(items.map((p) => ({ ...p, accountNumber: maskAccount(p.accountNumber), periodLabel: periodLabel(p.run.period), organization })));
   }
 
   /** The signed-in employee's payslips from finalized payrolls. */

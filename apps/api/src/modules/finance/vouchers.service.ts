@@ -11,7 +11,7 @@ import {
   type ConcessionInput as ConcessionCalc,
   type VoucherTotals,
 } from '@school/shared';
-import type { CancelVoucherInput, GenerateVouchersInput, VoucherListQuery } from '@school/validation';
+import type { CancelVoucherInput, GenerateVouchersInput, VoucherListQuery, VoucherPrintQuery } from '@school/validation';
 import { Prisma } from '../../generated/prisma/client.js';
 import { fromDateOnly, present, toDateOnly } from '../../common/dates.js';
 import { orderByFor, pageArgs, paginated } from '../../common/pagination.js';
@@ -49,6 +49,9 @@ export const VOUCHER_SELECT = {
   section: { select: { id: true, name: true } },
   schoolClass: { select: { id: true, name: true } },
 } as const satisfies Prisma.FeeVoucherSelect;
+
+/** Vouchers printed in one go; a larger campus prints class by class. */
+const PRINT_LIMIT = 500;
 
 type Skip = 'ALREADY_ISSUED' | 'NO_FEE_STRUCTURE' | 'NOTHING_TO_BILL';
 
@@ -294,6 +297,30 @@ export class VouchersService {
       this.prisma.feeVoucher.count({ where }),
     ]);
     return paginated(present(items.map((v) => withBalance(v, now))), total, q);
+  }
+
+  /** Everything needed to print a month's vouchers, in class and name order. Cancelled ones are left out. */
+  async forPrint(scope: DataScope, q: VoucherPrintQuery) {
+    const where: Prisma.FeeVoucherWhereInput = {
+      organizationId: scope.organizationId,
+      campusId: { in: financeCampuses(scope, q.campusId) },
+      period: q.period,
+      ...(q.classId ? { classId: q.classId } : {}),
+      ...(q.sectionId ? { sectionId: q.sectionId } : {}),
+      status: q.unpaid ? { in: ['UNPAID', 'PARTIALLY_PAID'] } : { not: 'CANCELLED' },
+    };
+    const [today, organization, items, total] = await Promise.all([
+      orgToday(this.prisma, scope.organizationId),
+      this.prisma.organization.findUnique({ where: { id: scope.organizationId }, select: { name: true, currency: true, logoUrl: true } }),
+      this.prisma.feeVoucher.findMany({
+        where,
+        select: { ...VOUCHER_SELECT, campus: { select: { id: true, name: true, address: true, phone: true, email: true } }, lines: { select: { id: true, position: true, description: true, amount: true, concession: true, net: true }, orderBy: { position: 'asc' } } },
+        orderBy: [{ schoolClass: { gradeLevel: 'asc' } }, { schoolClass: { name: 'asc' } }, { section: { name: 'asc' } }, { student: { firstName: 'asc' } }, { number: 'asc' }],
+        take: PRINT_LIMIT,
+      }),
+      this.prisma.feeVoucher.count({ where }),
+    ]);
+    return present({ total, limit: PRINT_LIMIT, items: items.map((v) => ({ ...withBalance(v, today), organization })) });
   }
 
   async get(scope: DataScope, access: AccessContext, id: string) {
