@@ -1,6 +1,6 @@
 # EduNexus — Audit Report
 
-_Last updated: 2026-12-22 (repository re-check and Phase G notifications; other results date from 2026-12-17) · Scope: Phase A (Foundation), Phase B (Students & Academics), Phase C (Assessment), Phase D (Finance), Phase E (HR & Payroll) and Phase F (Intelligence & Automation) · Companion to [DOCUMENTATION.md](DOCUMENTATION.md)._
+_Last updated: 2026-12-27 (notification management screens and two defect fixes; 2026-12-22 repository re-check; other results date from 2026-12-17) · Scope: Phase A (Foundation), Phase B (Students & Academics), Phase C (Assessment), Phase D (Finance), Phase E (HR & Payroll) and Phase F (Intelligence & Automation) · Companion to [DOCUMENTATION.md](DOCUMENTATION.md)._
 
 Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not implemented · ⛔ blocked.
 "Verified" means the stated tests or commands actually ran and passed on this codebase. Nothing is claimed without evidence.
@@ -88,7 +88,7 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 | D — Finance | Fees, vouchers, payments, concessions, accounting | ✅ fee setup, concessions, vouchers, payments, reversals, journals, trial balance, fee reports, expenses, refunds, profit and loss, balance sheet, year-end closing, bulk voucher printing · payment gateway, per-head income accounts ⬜ |
 | E — HR & payroll | Employees, staff attendance, leave, salary, payroll | ✅ employees, staff attendance, leave, salary revisions, payroll, payslips, self-service, half-day leave, carry-forward, overtime, loans, tax slabs, bank file and register export · biometric devices ⬜ |
 | F — Intelligence & automation | AI analytics, CP-SAT timetable, workflow engine, report designer | ✅ CP-SAT timetable, explainable analytics with optional AI summary, workflow engine and approvals, report designer with CSV and Excel export and scheduled emails · module approvals not yet routed through workflows, timetable preferences ⬜ |
-| G — Additional modules | Notifications, library, transport, inventory, search, documents | 🟡 notifications (inbox, broadcasts, event messages; email, SMS and WhatsApp adapters, not tested with real providers), library (catalogue, lending, fines), transport (vehicles, routes, seats, fares on fee vouchers), inventory (stock, purchase orders, assets), documents (private files with checked types), record search · smaller gaps in §9 ⬜ |
+| G — Additional modules | Notifications, library, transport, inventory, search, documents | 🟡 notifications (inbox, preferences, announcements, delivery log and settings screens, event messages; email, SMS and WhatsApp adapters, not tested with real providers), library (catalogue, lending, fines), transport (vehicles, routes, seats, fares on fee vouchers), inventory (stock, purchase orders, assets), documents (private files with checked types), record search · smaller gaps in §9 ⬜ |
 | H — Quality & production | Mutation testing, MFA, performance, accessibility audit, deployment | 🟡 two-step sign-in, first-administrator setup, Docker images checked in CI · mutation testing, load tests, accessibility audit ⬜ |
 
 ## 3. Feature verification matrix
@@ -301,6 +301,13 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
     - The section chart was too tall to read.
 
     Fixed: reasons wrap, the chart and table sit side by side with tighter cells, and the chart is more compact.
+20. **Notification management had no screens** (found in the 2026-12-27 re-check). The inbox linked to
+    `/notifications/manage`, which didn't exist (404), so settings, announcements and the delivery log could only be used
+    through the API. Added the page with three tabs (announcements, delivery log, settings) and menu entries. A new E2E
+    spec (`notifications.spec.ts`, 2 tests) passed on 2026-12-27; the full E2E suite hasn't been re-run since.
+21. **The announcement role list failed** (found by a new integration test). `GET /notification-broadcasts/options` filtered
+    on a `key` column that roles don't have; the typecheck at the time didn't flag it (cause not confirmed). Fixed to list the
+    organization's roles; the test also checks that the platform Super Admin role isn't offered.
 
 ## 7. Performance notes
 

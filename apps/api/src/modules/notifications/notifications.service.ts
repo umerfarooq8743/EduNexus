@@ -360,7 +360,7 @@ export class NotificationsService {
   /** Roles an announcement can be addressed to. */
   async broadcastOptions(organizationId: string) {
     const roles = await this.prisma.role.findMany({
-      where: { OR: [{ organizationId }, { organizationId: null }], key: { not: 'super_admin' } },
+      where: { organizationId },
       orderBy: { name: 'asc' },
       select: { id: true, name: true },
     });

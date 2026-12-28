@@ -47,6 +47,8 @@ import {
   Bus,
   Package,
   FolderLock,
+  Bell,
+  Megaphone,
 } from 'lucide-react';
 import type { PermissionKey } from '@school/shared';
 
@@ -200,6 +202,8 @@ export const NAV_SECTIONS: NavSection[] = [
       { title: 'Transport', href: '/transport', icon: Bus, permission: 'transport:view', keywords: ['bus', 'van', 'route', 'driver', 'stop', 'pick up'] },
       { title: 'Inventory', href: '/inventory', icon: Package, permission: 'inventory:view', keywords: ['stock', 'store', 'purchase order', 'supplier', 'asset'] },
       { title: 'Documents', href: '/documents', icon: FolderLock, permission: 'documents:view', keywords: ['files', 'upload', 'scan', 'policy', 'certificate'] },
+      { title: 'Notifications', href: '/notifications', icon: Bell, keywords: ['inbox', 'messages', 'alerts', 'notification preferences'] },
+      { title: 'Manage notifications', href: '/notifications/manage', icon: Megaphone, permission: 'notifications:view', keywords: ['announcement', 'broadcast', 'sms', 'whatsapp', 'email', 'delivery log', 'templates'] },
     ],
   },
   {
