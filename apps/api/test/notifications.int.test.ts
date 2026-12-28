@@ -181,6 +181,11 @@ describe('notifications', () => {
 
   it('sends announcements to roles and guardians now or later, within the sender’s campus', async () => {
     const A = org.campuses.a;
+    const opts = await campusAdmin.get('/notification-broadcasts/options');
+    expect(opts.status).toBe(200);
+    expect(opts.body.roles).toContainEqual({ id: org.roles.teacher, name: 'Teacher' });
+    expect(opts.body.roles.some((r: { name: string }) => r.name === 'Super Admin')).toBe(false); // platform role
+    expect((await teacher.get('/notification-broadcasts/options')).status).toBe(403);
     const now = await campusAdmin.post('/notification-broadcasts', { campusId: A, title: 'Sports day', body: 'Sports day is on Friday.', roleIds: [org.roles.teacher], toGuardians: true, channels: ['IN_APP', 'EMAIL'] });
     expect(now.status).toBe(201);
     expect(now.body.status).toBe('SENT');

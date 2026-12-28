@@ -416,6 +416,28 @@ so totals never drift. Posted money records are never edited or deleted: mistake
 - **Scope:** HR and payroll staff work within campuses where they have full campus scope. Teachers
   (assigned-section scope) see only their own leave and payslips.
 
+### Notification rules (Phase G)
+
+- **Events:** student absent, fee voucher issued, payment received, exam scheduled, results published, leave decided,
+  admission approved, payroll finalized, approval requested, plus announcements. They are raised only after the business
+  change is saved, and a notification problem never undoes it.
+- **Who hears:** guardians who receive communication (absence, fees, payments, exams, results), the guardian on an approved
+  application, the employee (leave, payslips), holders of the role for the current approval step (never the requester),
+  and students who have a sign-in (exams, results). Guardians have no inbox: they are reached by email, SMS or WhatsApp.
+  There is no parent portal or app.
+- **Settings** (`notifications:configure`, organization-wide): each event's channels can be switched on or off and the
+  wording changed with the listed `{{placeholders}}`; unknown placeholders are refused. Changes are audited.
+- **Preferences:** signed-in users can turn email, SMS or WhatsApp off per event. The inbox copy always arrives.
+- **Announcements** (`notifications:create` at the campus, or organization-wide for the whole organization) go to chosen
+  roles and, for one campus, to guardians of its active students. They are sent at once or at a set time and can be
+  cancelled while scheduled.
+- **Delivery:** messages are queued and sent by the API every `NOTIFICATIONS_DISPATCH_SECONDS`, one per address. Failures
+  are retried after 1, 2 and 4 minutes, then marked failed. A channel that isn't set up is marked "Not sent" with the
+  reason. Queued and sent messages can't be edited or deleted (database trigger). The delivery log (`notifications:view`)
+  hides most of each address.
+- **Providers:** email uses the mail settings; SMS and WhatsApp use Twilio when `SMS_PROVIDER` / `WHATSAPP_PROVIDER` is
+  `twilio`. No real provider has been tested (see the audit report).
+
 ### Library rules (Phase G)
 
 - **Catalogue:** a book belongs to one campus and has numbered copies. Numbers (`LB-YYYY-NNNNN`) are generated, or an
@@ -1370,6 +1392,20 @@ Dates are calendar dates (`YYYY-MM-DD`). "Today" uses the organization's time zo
 | GET | `/payslips/mine` | signed in | Your payslips from finalized runs |
 | GET | `/payslips/:id` | signed in | Payroll staff in scope, or the employee once finalized |
 
+### Notifications
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/notifications` | signed in | Own inbox; `unread=true` |
+| GET | `/notifications/unread-count` | signed in | |
+| POST | `/notifications/:id/read`, `/notifications/read-all` | signed in | Own notifications only |
+| GET / PUT | `/notifications/preferences` | signed in | Email, SMS and WhatsApp per event |
+| GET | `/notification-settings` | `notifications:configure` (organization) | Channel status and events |
+| PUT | `/notification-settings/:event/:channel` | `notifications:configure` (organization) | On/off and wording |
+| GET | `/notification-deliveries` | `notifications:view` C | Addresses masked; totals by status |
+| GET / POST | `/notification-broadcasts` | `notifications:view` / `:create` C | `scheduledFor` empty = send now |
+| GET | `/notification-broadcasts/options` | `notifications:create` | Roles that can be addressed |
+| POST | `/notification-broadcasts/:id/cancel` | `notifications:create` C | Scheduled ones only |
+
 ### Library — `/library`
 | Method | Path | Permission | Notes |
 |---|---|---|---|
@@ -1576,6 +1612,10 @@ The API validates its environment at startup and refuses to boot in production w
 | `MFA_ENCRYPTION_KEY` | — (off) | 32 random bytes in base64; needed for two-step sign-in. If it is lost, enrolled users need a recovery code or a reset |
 | `DOCUMENTS_DIR` | `.data/documents` | Private folder for uploaded documents; keep and back it up |
 | `MAIL_TRANSPORT` | `log` | `log` (development) or `smtp` (requires `SMTP_*`, `MAIL_FROM`) |
+| `SMS_PROVIDER` / `WHATSAPP_PROVIDER` | `none` | `none` (off), `log` (development) or `twilio` |
+| `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` | — | Twilio credentials for SMS and WhatsApp |
+| `SMS_FROM` / `WHATSAPP_FROM` | — | Sender numbers (WhatsApp needs an approved Twilio sender) |
+| `NOTIFICATIONS_DISPATCH_SECONDS` | `15` | How often queued messages and due announcements are sent; `0` turns the sender off |
 | `SEED_DEMO_PASSWORD` | `Demo-Password-2026` | Password for seeded demo users (never in production) |
 | `TIMETABLE_SOLVER_PYTHON` | `services/timetable-solver/.venv` if present, else `python3` / `python` | Python interpreter that has OR-Tools installed |
 | `TIMETABLE_SOLVER_SCRIPT` | `services/timetable-solver/solver.py` | Location of the CP-SAT solver script |

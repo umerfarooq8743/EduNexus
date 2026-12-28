@@ -153,7 +153,8 @@ describe('leave', () => {
     expect(mine.body.items.every((r: { employee: { id: string } }) => r.employee.id === ids.e1)).toBe(true);
     expect(mine.body.items[0]).toMatchObject({ canApprove: false, canCancel: true });
 
-    const bal = await teacher.get('/leave-requests/balances');
+    // The balance for the leave's own year: near year-end the requested days fall in January.
+    const bal = await teacher.get(`/leave-requests/balances?year=${f1.slice(0, 4)}`);
     expect(bal.body.items.find((b: { leaveType: { code: string } }) => b.leaveType.code === 'CL')).toMatchObject({ allowed: 10, approved: 0, pending: 2, remaining: 8 });
 
     // HR applies for their own leave and can't approve it; a colleague can.
