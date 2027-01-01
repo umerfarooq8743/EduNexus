@@ -149,7 +149,7 @@ export interface VoucherDetail extends VoucherRow {
     reversal: { id: string; receiptNumber: string } | null;
   }[];
   organization: { name: string; currency: string; logoUrl: string | null } | null;
-  refunds: { id: string; number: string; amount: number; status: PayoutStatus; reason: string; createdAt: string }[];
+  refunds: { id: string; number: string; amount: number; status: PayoutStatus; reason: string; createdAt: string; workflow?: WorkflowLink | null }[];
   refundable: number;
   canRefund: boolean;
   canReceive: boolean;

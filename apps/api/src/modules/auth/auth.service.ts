@@ -149,6 +149,8 @@ export class AuthService {
       data: { failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() },
     });
     await recordAttempt(true, null);
+    // A role requires two-step sign-in that isn't on yet: this session only reaches the enrolment steps.
+    const requiredBy = user.mfaEnabledAt ? [] : await this.mfa.requiredBy(user.id);
     await this.audit.record({
       action: 'LOGIN',
       module: 'auth',
@@ -157,9 +159,11 @@ export class AuthService {
       organizationId: user.organizationId,
       actorUserId: user.id,
       actorName: `${user.firstName} ${user.lastName}`,
-      summary: 'Signed in',
+      summary: requiredBy.length
+        ? `Signed in; must turn on two-step sign-in first (required for ${requiredBy.join(', ')})`
+        : 'Signed in',
     });
-    return session;
+    return { ...session, twoStepSetupRequired: requiredBy.length > 0 };
   }
 
   async logout(user: AuthenticatedUser): Promise<void> {
@@ -174,6 +178,7 @@ export class AuthService {
   }
 
   async me(user: AuthenticatedUser, access: AccessContext) {
+    if (user.twoStepSetupRequired) return this.meBeforeTwoStep(user);
     const [profile, campuses] = await Promise.all([
       this.prisma.user.findUniqueOrThrow({
         where: { id: user.id },
@@ -247,7 +252,23 @@ export class AuthService {
       campuses,
       permissions: access.effectivePermissions(),
       permissionsByCampus: access.permissionsByCampus(),
+      twoStepSetupRequired: false,
     };
+  }
+
+  /** Until required two-step sign-in is on, the session learns only who it is: no roles, campuses or permissions. */
+  private async meBeforeTwoStep(user: AuthenticatedUser) {
+    const profile = await this.prisma.user.findUniqueOrThrow({
+      where: { id: user.id },
+      select: { id: true, email: true, firstName: true, lastName: true, phone: true, avatarUrl: true, defaultCampusId: true, lastLoginAt: true, isPlatformAdmin: true },
+    });
+    const organization = user.organizationId
+      ? await this.prisma.organization.findUnique({
+          where: { id: user.organizationId },
+          select: { id: true, name: true, slug: true, logoUrl: true, timezone: true, currency: true, locale: true },
+        })
+      : null;
+    return { user: profile, roles: [], organization, campuses: [], permissions: [], permissionsByCampus: {}, twoStepSetupRequired: true };
   }
 
   async updateProfile(user: AuthenticatedUser, input: UpdateProfileInput) {

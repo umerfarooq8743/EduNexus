@@ -207,6 +207,7 @@ model Organization {
   stockMovements         StockMovement[]
   purchaseOrders         PurchaseOrder[]
   assets                 Asset[]
+  depreciationRuns       AssetDepreciationRun[]
   documents              Document[]
   bookClosings           BookClosing[]
   reportSchedules        ReportSchedule[]
@@ -313,6 +314,7 @@ model Campus {
   stockMovements         StockMovement[]
   purchaseOrders         PurchaseOrder[]
   assets                 Asset[]
+  depreciationRuns       AssetDepreciationRun[]
   documents              Document[]
   teacherAvailability    TeacherAvailability[]
   analyticsSnapshots     AnalyticsSnapshot[]
@@ -449,6 +451,8 @@ model User {
   recoveryCodes           MfaRecoveryCode[]
   booksClosed             BookClosing[]            @relation("BooksClosedBy")
   booksReopened           BookClosing[]            @relation("BooksReopenedBy")
+  depreciationPosted      AssetDepreciationRun[]   @relation("DepreciationPostedBy")
+  depreciationReversed    AssetDepreciationRun[]   @relation("DepreciationReversedBy")
   reportSchedules         ReportSchedule[]
   availability            TeacherAvailability[]    @relation("TeacherAvailabilityTeacher")
   availabilityUpdated     TeacherAvailability[]    @relation("TeacherAvailabilityUpdatedBy")
@@ -524,6 +528,21 @@ model LoginAttempt {
   @@map("login_attempts")
 }
 
+/// Request counters shared by every API server when RATE_LIMIT_STORE=postgres.
+/// UNLOGGED (see the migration): counters don't need crash safety or replication.
+model RateLimitCounter {
+  /// Throttler key: a SHA-256 of route, limit name and client address. No raw IP is stored.
+  key          String    @id @db.VarChar(128)
+  hits         Int
+  /// End of the current window.
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(3)
+  /// Set while the client is over the limit.
+  blockedUntil DateTime? @map("blocked_until") @db.Timestamptz(3)
+
+  @@index([expiresAt])
+  @@map("rate_limit_counters")
+}
+
 /// Mirror of the permission catalog in @school/shared, synced on seed/boot (FK integrity).
 model Permission {
   key         String @id @db.VarChar(80)
@@ -548,6 +567,8 @@ model Role {
   defaultScope   RoleScope     @default(CAMPUS) @map("default_scope")
   /// Record-level restriction applied on top of campus scope.
   dataScope      RoleDataScope @default(CAMPUS) @map("data_scope")
+  /// Holders must use two-step sign-in. Set by an organization administrator (organization:configure).
+  requireTwoStep Boolean       @default(false) @map("require_two_step")
   createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt      DateTime?     @map("deleted_at") @db.Timestamptz(3)
@@ -2078,6 +2099,8 @@ enum JournalSource {
   LIBRARY_FINE
   YEAR_CLOSE
   YEAR_REOPEN
+  ASSET_DEPRECIATION
+  ASSET_DEPRECIATION_REVERSAL
 }
 
 model FeeHead {
@@ -2381,12 +2404,14 @@ model JournalEntry {
   reversalOfId   String?       @unique @map("reversal_of_id") @db.Uuid
   createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  campus       Campus?       @relation(fields: [campusId], references: [id], onDelete: Restrict)
-  createdBy    User          @relation("JournalCreator", fields: [createdById], references: [id], onDelete: Restrict)
-  reversalOf   JournalEntry? @relation("JournalReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
-  reversal     JournalEntry? @relation("JournalReversal")
-  lines        JournalLine[]
+  organization            Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus                  Campus?               @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  createdBy               User                  @relation("JournalCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  reversalOf              JournalEntry?         @relation("JournalReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
+  reversal                JournalEntry?         @relation("JournalReversal")
+  lines                   JournalLine[]
+  depreciationRun         AssetDepreciationRun? @relation("DepreciationJournal")
+  depreciationRunReversed AssetDepreciationRun? @relation("DepreciationReversalJournal")
 
   @@unique([organizationId, number])
   @@index([organizationId, entryDate])
@@ -3267,6 +3292,9 @@ enum WorkflowModule {
   EXPENSE
   FEE_CONCESSION
   LEAVE_REQUEST
+  FEE_REFUND
+  ATTENDANCE_CORRECTION
+  MARK_SHEET
 }
 
 /// A request type with an ordered approval chain. Editing the chain creates a new version;
@@ -3346,7 +3374,8 @@ model ApprovalRequest {
   actions      ApprovalAction[]
 
   @@unique([organizationId, number])
-  @@unique([moduleKey, recordId])
+  // One request in progress per record: partial unique index in the migration (a returned mark sheet is resubmitted).
+  @@index([moduleKey, recordId])
   @@index([campusId, status])
   @@index([requestedById])
   @@map("approval_requests")
@@ -3973,12 +4002,57 @@ model Asset {
   createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  organization      Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus            Campus                  @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  depreciationLines AssetDepreciationLine[]
 
   @@unique([organizationId, tag])
   @@index([campusId, status])
   @@map("assets")
+}
+
+/// One month of depreciation posted to the books for one campus, with its journal. Corrected only by reversal, after which
+/// the month can be posted again; a campus has at most one live (not reversed) run per month.
+model AssetDepreciationRun {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  organizationId    String    @map("organization_id") @db.Uuid
+  campusId          String    @map("campus_id") @db.Uuid
+  /// `YYYY-MM`
+  month             String    @db.Char(7)
+  total             Decimal   @db.Decimal(14, 2)
+  journalId         String    @unique @map("journal_id") @db.Uuid
+  postedById        String    @map("posted_by_id") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  reversedAt        DateTime? @map("reversed_at") @db.Timestamptz(3)
+  reversedById      String?   @map("reversed_by_id") @db.Uuid
+  reversalJournalId String?   @unique @map("reversal_journal_id") @db.Uuid
+  reverseReason     String?   @map("reverse_reason") @db.VarChar(300)
+
+  organization    Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus          Campus                  @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  journal         JournalEntry            @relation("DepreciationJournal", fields: [journalId], references: [id], onDelete: Restrict)
+  reversalJournal JournalEntry?           @relation("DepreciationReversalJournal", fields: [reversalJournalId], references: [id], onDelete: Restrict)
+  postedBy        User                    @relation("DepreciationPostedBy", fields: [postedById], references: [id], onDelete: Restrict)
+  reversedBy      User?                   @relation("DepreciationReversedBy", fields: [reversedById], references: [id], onDelete: Restrict)
+  lines           AssetDepreciationLine[]
+
+  @@index([organizationId, campusId, month])
+  @@map("asset_depreciation_runs")
+}
+
+/// What one run charged one asset. Append-only.
+model AssetDepreciationLine {
+  id      String  @id @default(uuid(7)) @db.Uuid
+  runId   String  @map("run_id") @db.Uuid
+  assetId String  @map("asset_id") @db.Uuid
+  amount  Decimal @db.Decimal(14, 2)
+
+  run   AssetDepreciationRun @relation(fields: [runId], references: [id], onDelete: Restrict)
+  asset Asset                @relation(fields: [assetId], references: [id], onDelete: Restrict)
+
+  @@unique([runId, assetId])
+  @@index([assetId])
+  @@map("asset_depreciation_lines")
 }
 
 // ── Documents ────────────────────────────────────────────────────────────────

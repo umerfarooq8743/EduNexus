@@ -1,4 +1,5 @@
-import type { AssignmentStatus, AttendanceCounts, ExamStatus, ExamType, MarkSheetStatus, SubjectResult, SubmissionStatus, TermResultStatus, TermStudentResult } from '@school/shared';
+import type { AssignmentStatus, AttendanceCounts, CoScholasticGradeOption, ExamStatus, ExamType, MarkSheetStatus, SubjectResult, SubmissionStatus, TermResultStatus, TermStudentResult } from '@school/shared';
+import type { WorkflowLink } from '@/features/workflows/types';
 
 type Person = { id: string; firstName: string; lastName: string };
 
@@ -56,6 +57,8 @@ export interface SheetItem {
   reviewedBy: Person | null;
   reviewNote: string | null;
   canReview: boolean;
+  /** The approval workflow deciding this sheet's latest submission, when one is attached to mark sheets. */
+  workflow?: WorkflowLink | null;
 }
 
 export interface SheetsResponse {
@@ -90,6 +93,7 @@ export interface MarkSheetDetail {
   canSubmit: boolean;
   canReview: boolean;
   canReopen: boolean;
+  workflow?: WorkflowLink | null;
   students: {
     id: string;
     firstName: string;
@@ -255,10 +259,7 @@ export interface CoScholasticEntry {
   remarks: string | null;
 }
 
-export interface CoScholasticGradeOption {
-  grade: string;
-  descriptor: string;
-}
+export type { CoScholasticGradeOption };
 
 export interface CoScholasticArea {
   id: string;
@@ -277,7 +278,7 @@ export interface CoScholasticSheetList {
     sectionId: string;
     className: string;
     sectionName: string;
-    status: 'DRAFT' | 'SUBMITTED' | 'APPROVED' | null;
+    status: MarkSheetStatus | null;
     students: number;
     graded: number;
     expected: number;
@@ -294,7 +295,7 @@ export interface CoScholasticSheet {
   areas: CoScholasticArea[];
   sheet: {
     id: string | null;
-    status: 'DRAFT' | 'SUBMITTED' | 'APPROVED' | null;
+    status: MarkSheetStatus | null;
     submittedAt: string | null;
     reviewedAt: string | null;
     reviewNote: string | null;

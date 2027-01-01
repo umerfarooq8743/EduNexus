@@ -37,7 +37,7 @@ function SidebarNav({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?
         return (
           <div key={section.title} className="space-y-1">
             {!collapsed && (
-              <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-sidebar-muted/80">
+              <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-sidebar-muted">
                 {section.title}
               </p>
             )}
@@ -196,11 +196,10 @@ export function AppShell({ children }: { children: ReactNode }) {
             type="button"
             onClick={() => setPaletteOpen(true)}
             className="ml-auto flex h-9 w-full max-w-xs items-center gap-2 rounded-lg border bg-card px-3 text-sm text-muted-foreground shadow-xs transition hover:border-ring/40 hover:text-foreground md:ml-4 md:mr-auto"
-            aria-label="Search and run commands"
           >
-            <Search className="size-4" />
-            <span className="hidden sm:inline">Search or jump to…</span>
-            <Kbd className="ml-auto hidden sm:inline-flex">Ctrl K</Kbd>
+            <Search className="size-4" aria-hidden />
+            <span className="sr-only sm:not-sr-only">Search or jump to…</span>
+            <Kbd className="ml-auto hidden sm:inline-flex" aria-hidden>Ctrl K</Kbd>
           </button>
           <div className="flex items-center gap-1">
             <NotificationBell />

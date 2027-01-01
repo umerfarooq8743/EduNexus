@@ -6,6 +6,7 @@ import { fromDateOnly, present } from '../../common/dates.js';
 import type { AccessContext } from '../access/access-context.js';
 import type { RecordScope, Viewer } from '../access/record-scope.js';
 import { AuditService } from '../audit/audit.service.js';
+import { ModuleApprovalsService, type ModuleDecision } from '../workflows/module-approvals.service.js';
 import { AssessmentAccess, rosterWhere, type ExamSummary } from './assessment.helpers.js';
 
 const PAPER_DETAIL_SELECT = {
@@ -34,6 +35,16 @@ const SHEET_SELECT = {
 
 type Paper = Prisma.ExamPaperGetPayload<{ select: typeof PAPER_DETAIL_SELECT }>;
 
+/** What a review needs to know about a sheet, whichever way it is reviewed. */
+interface ReviewTarget {
+  id: string;
+  campusId: string;
+  /** e.g. "Mid-term: Mathematics marks for Grade 5 A". */
+  label: string;
+}
+
+const sheetLabel = (examName: string, subjectName: string, className: string, sectionName: string) => `${examName}: ${subjectName} marks for ${className} ${sectionName}`;
+
 interface SheetContext {
   exam: ExamSummary;
   paper: Paper;
@@ -48,7 +59,16 @@ export class MarksService {
     private readonly prisma: PrismaService,
     private readonly access: AssessmentAccess,
     private readonly audit: AuditService,
-  ) {}
+    private readonly approvals: ModuleApprovalsService,
+  ) {
+    // When the organization attaches a workflow to mark sheets, its last step approves the sheet here and a rejection
+    // returns it for changes. A submitted sheet can't be withdrawn, so its approval request can't be cancelled either.
+    approvals.register('MARK_SHEET', {
+      noun: 'mark sheet',
+      approve: async (tx, d) => void (await this.applyReview(tx, await this.submittedSheet(tx, d), d.userId, { decision: 'APPROVE', note: d.note }, ` through ${d.request.number}`)),
+      reject: async (tx, d) => void (await this.applyReview(tx, await this.submittedSheet(tx, d), d.userId, { decision: 'RETURN', note: d.note }, ` through ${d.request.number}`)),
+    });
+  }
 
   /** Load paper, exam and section and check the viewer can see this sheet. */
   private async context(viewer: Viewer, paperId: string, sectionId: string): Promise<SheetContext> {
@@ -126,12 +146,14 @@ export class MarksService {
     const enrolledBy = new Map(enrolled.map((e) => [e.sectionId, e._count._all]));
     const markedBy = new Map(marked.map((m) => [m.markSheetId, m._count._all]));
     const canApprove = access.hasAtCampus('marks:approve', exam.campusId);
+    const links = await this.approvals.links(this.prisma, 'MARK_SHEET', sheets.map((s) => s.id));
 
     const items = papers.flatMap((paper) =>
       sections
         .filter((s) => s.classId === paper.classId && canTeach(s.id, paper.subjectId))
         .map((section) => {
           const sheet = sheets.find((x) => x.paperId === paper.id && x.sectionId === section.id);
+          const workflow = (sheet && links.get(sheet.id)) ?? null;
           return {
             paperId: paper.id,
             sectionId: section.id,
@@ -146,7 +168,9 @@ export class MarksService {
             submittedBy: sheet?.submittedBy ?? null,
             reviewedBy: sheet?.reviewedBy ?? null,
             reviewNote: sheet?.reviewNote ?? null,
-            canReview: canApprove && sheet?.status === 'SUBMITTED' && sheet.submittedById !== viewer.userId,
+            // While a workflow decides the sheet, it is approved there, not here.
+            canReview: canApprove && sheet?.status === 'SUBMITTED' && sheet.submittedById !== viewer.userId && workflow?.status !== 'PENDING',
+            workflow,
           };
         }),
     );
@@ -159,6 +183,7 @@ export class MarksService {
       this.prisma.markSheet.findUnique({ where: { paperId_sectionId: { paperId, sectionId } }, select: SHEET_SELECT }),
       this.roster(ctx),
     ]);
+    const workflow = sheet ? await this.approvals.link(this.prisma, 'MARK_SHEET', sheet.id) : null;
     const marks = await this.prisma.mark.findMany({
       where: { paperId, studentId: { in: roster.map((r) => r.student.id) } },
       select: { studentId: true, marksObtained: true, isAbsent: true, remarks: true, updatedAt: true },
@@ -174,8 +199,9 @@ export class MarksService {
       lockedReason: locked,
       canEdit: locked === null,
       canSubmit: locked === null && roster.length > 0,
-      canReview: canApprove && sheet?.status === 'SUBMITTED' && sheet.submittedById !== viewer.userId && ctx.exam.status === 'SCHEDULED',
+      canReview: canApprove && sheet?.status === 'SUBMITTED' && sheet.submittedById !== viewer.userId && ctx.exam.status === 'SCHEDULED' && workflow?.status !== 'PENDING',
       canReopen: canApprove && sheet?.status === 'APPROVED' && ctx.exam.status === 'SCHEDULED',
+      workflow,
       students: roster.map((r) => ({ ...r.student, rollNumber: r.rollNumber, mark: byStudent.get(r.student.id) ?? null })),
     });
   }
@@ -249,7 +275,7 @@ export class MarksService {
     const marked = await this.prisma.mark.count({ where: { paperId, studentId: { in: roster.map((r) => r.student.id) } } });
     const missing = roster.length - marked;
     if (missing > 0) throw new BadRequestException(`${missing} student(s) have no marks yet. Enter marks or mark them absent.`);
-    return this.prisma.$transaction(async (tx) => {
+    const done = await this.prisma.$transaction(async (tx) => {
       const { count } = await tx.markSheet.updateMany({
         where: { id: sheet.id, status: 'DRAFT' },
         data: { status: 'SUBMITTED', submittedById: viewer.userId, submittedAt: new Date(), reviewedById: null, reviewedAt: null, reviewNote: null },
@@ -266,8 +292,20 @@ export class MarksService {
         },
         tx,
       );
-      return { status: 'SUBMITTED' as const };
+      // Each submission is approved on its own: a sheet returned for changes opens a new request when submitted again.
+      const requestId = await this.approvals.start(tx, {
+        module: 'MARK_SHEET',
+        organizationId: ctx.rs.organizationId,
+        campusId: ctx.paper.campusId,
+        recordId: sheet.id,
+        requestedById: viewer.userId,
+        title: sheetLabel(ctx.exam.name, ctx.paper.subject.name, ctx.paper.schoolClass.name, ctx.section.name),
+        details: `${roster.length} student(s)`,
+      });
+      return requestId;
     });
+    this.approvals.announce(done);
+    return { status: 'SUBMITTED' as const };
   }
 
   private assertApprover(access: AccessContext, ctx: SheetContext) {
@@ -281,26 +319,52 @@ export class MarksService {
     const sheet = await this.prisma.markSheet.findUnique({ where: { paperId_sectionId: { paperId, sectionId } }, select: { id: true, status: true, submittedById: true } });
     if (!sheet || sheet.status !== 'SUBMITTED') throw new ConflictException('Only submitted mark sheets can be reviewed.');
     if (sheet.submittedById === viewer.userId) throw new ForbiddenException('You cannot review marks you submitted yourself.');
+    await this.approvals.assertNotRouted(this.prisma, 'MARK_SHEET', sheet.id);
+    const target = { id: sheet.id, campusId: ctx.paper.campusId, label: sheetLabel(ctx.exam.name, ctx.paper.subject.name, ctx.paper.schoolClass.name, ctx.section.name) };
+    return this.prisma.$transaction((tx) => this.applyReview(tx, target, viewer.userId, input));
+  }
+
+  private async applyReview(tx: Prisma.TransactionClient, sheet: ReviewTarget, userId: string, input: ReviewMarkSheetInput, via = '') {
     const status = input.decision === 'APPROVE' ? ('APPROVED' as const) : ('DRAFT' as const);
-    return this.prisma.$transaction(async (tx) => {
-      const { count } = await tx.markSheet.updateMany({
-        where: { id: sheet.id, status: 'SUBMITTED' },
-        data: { status, reviewedById: viewer.userId, reviewedAt: new Date(), reviewNote: input.note },
-      });
-      if (!count) throw new ConflictException('This mark sheet was already reviewed.');
-      await this.audit.record(
-        {
-          action: input.decision === 'APPROVE' ? 'APPROVE' : 'RETURN',
-          module: 'marks',
-          entityType: 'MarkSheet',
-          entityId: sheet.id,
-          campusId: ctx.paper.campusId,
-          summary: `${ctx.exam.name}: ${ctx.paper.subject.name} marks for ${ctx.paper.schoolClass.name} ${ctx.section.name} ${input.decision === 'APPROVE' ? 'approved' : 'returned for changes'}${input.note ? ` — ${input.note}` : ''}`,
-        },
-        tx,
-      );
-      return { status };
+    const { count } = await tx.markSheet.updateMany({
+      where: { id: sheet.id, status: 'SUBMITTED' },
+      data: { status, reviewedById: userId, reviewedAt: new Date(), reviewNote: input.note },
     });
+    if (!count) throw new ConflictException('This mark sheet was already reviewed.');
+    await this.audit.record(
+      {
+        action: input.decision === 'APPROVE' ? 'APPROVE' : 'RETURN',
+        module: 'marks',
+        entityType: 'MarkSheet',
+        entityId: sheet.id,
+        campusId: sheet.campusId,
+        summary: `${sheet.label} ${input.decision === 'APPROVE' ? 'approved' : 'returned for changes'}${via}${input.note ? ` — ${input.note}` : ''}`,
+      },
+      tx,
+    );
+    return { status };
+  }
+
+  /**
+   * The sheet a workflow is finishing (its row is already locked), with the module's own review rules: still submitted,
+   * its exam still scheduled, and never reviewed by the person who submitted it.
+   */
+  private async submittedSheet(tx: Prisma.TransactionClient, d: ModuleDecision): Promise<ReviewTarget> {
+    const s = await tx.markSheet.findUniqueOrThrow({
+      where: { id: d.recordId },
+      select: {
+        id: true,
+        status: true,
+        campusId: true,
+        submittedById: true,
+        section: { select: { name: true } },
+        paper: { select: { subject: { select: { name: true } }, schoolClass: { select: { name: true } }, exam: { select: { name: true, status: true } } } },
+      },
+    });
+    if (s.paper.exam.status !== 'SCHEDULED') throw new ConflictException('Mark sheets can only be reviewed while the exam is scheduled.');
+    if (s.status !== 'SUBMITTED') throw new ConflictException('Only submitted mark sheets can be reviewed.');
+    if (s.submittedById === d.userId) throw new ForbiddenException('You cannot review marks you submitted yourself.');
+    return { id: s.id, campusId: s.campusId, label: sheetLabel(s.paper.exam.name, s.paper.subject.name, s.paper.schoolClass.name, s.section.name) };
   }
 
   async reopen(viewer: Viewer, access: AccessContext, paperId: string, sectionId: string, input: ReopenMarkSheetInput) {

@@ -33,6 +33,8 @@ export interface SessionData {
   campuses: { id: string; name: string; code: string; logoUrl: string | null }[];
   permissions: PermissionKey[];
   permissionsByCampus: Record<string, PermissionKey[]>;
+  /** A role requires two-step sign-in that isn't on yet; the app sends the user to set it up. */
+  twoStepSetupRequired?: boolean;
 }
 
 export interface UserRow {

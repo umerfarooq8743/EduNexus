@@ -25,8 +25,9 @@ test.describe.serial('hr: encashment, bonuses and attendance devices', () => {
     await waitForTable(page);
     await page.getByRole('button', { name: 'Add bonus' }).click();
     const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('Employee').fill('a');
-    await page.getByRole('option').first().click();
+    // The picker searches from two characters; every demo employee number starts with the seeded CEN-E prefix.
+    await dialog.getByLabel('Employee').fill('CEN-E');
+    await dialog.getByRole('listbox', { name: 'Matching employees' }).getByRole('option').first().click();
     await dialog.getByLabel('Amount').fill('1500');
     await dialog.getByLabel('Reason (shown on the payslip)').fill(reason);
     await dialog.getByRole('button', { name: 'Add bonus' }).click();
@@ -51,10 +52,11 @@ test.describe.serial('hr: encashment, bonuses and attendance devices', () => {
     const token = page.getByRole('dialog').getByLabel('Device token');
     await expect(token).toHaveValue(/^dvc_/);
     await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click();
-    const row = page.locator('div.rounded-md.border', { hasText: name });
+    // The device list is itself a bordered box, so take the innermost match: the device's own row.
+    const row = page.locator('div.rounded-md.border', { hasText: name }).last();
     await row.getByRole('button', { name: 'Revoke' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Revoke device' }).click();
-    await expect(row.getByText('Revoked')).toBeVisible();
+    await expect(row.getByText('Revoked', { exact: true })).toBeVisible();
     await page.close();
   });
 });

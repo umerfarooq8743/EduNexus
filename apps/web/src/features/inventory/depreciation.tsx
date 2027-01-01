@@ -30,6 +30,7 @@ import { Field } from '@/features/operations/kit';
 import { api, downloadFile, errorText } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { useSession } from '@/lib/session';
+import { DepreciationRuns } from './depreciation-posting';
 import type { AssetDetail, DepreciationReport } from './types';
 
 export const lifeLabel = (months: number) =>
@@ -129,8 +130,8 @@ export function AssetPanel({
                 </Table>
                 <p className="text-xs text-muted-foreground">
                   Straight line, one month’s charge for each whole month since the purchase date,
-                  never below the salvage value and stopping at disposal. This is a register figure;
-                  nothing is posted to the accounts.
+                  never below the salvage value and stopping at disposal. Months reach the accounts
+                  when they are posted from the Depreciation tab.
                 </p>
               </>
             ) : (
@@ -194,8 +195,8 @@ export function DepreciationTab() {
         )}
       </div>
       <p className="text-sm text-muted-foreground">
-        Straight-line depreciation from each asset’s cost, salvage value and useful life. It is not
-        posted to the accounts; record a journal if your books need it.
+        Straight-line depreciation from each asset’s cost, salvage value and useful life. This
+        report does not change the accounts; months reach the books when they are posted below.
       </p>
       {!valid && <Alert variant="warning">Choose a start date on or before the end date.</Alert>}
       {q.isLoading && <Skeleton className="h-48" />}
@@ -286,6 +287,7 @@ export function DepreciationTab() {
           </Table>
         </>
       )}
+      {canAny('finance:view') && <DepreciationRuns />}
       <AssetPanel id={viewing} onClose={() => setViewing(null)} />
     </div>
   );

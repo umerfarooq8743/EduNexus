@@ -400,7 +400,7 @@ export class InventoryService {
 
   /**
    * Straight-line depreciation by asset for a period: accumulated before it, charged in it, and the book value at its
-   * end. A register calculation only; nothing is posted to the books.
+   * end. A register calculation; `DepreciationPostingService` posts months to the books.
    */
   async depreciationReport(scope: DataScope, q: DepreciationReportInput) {
     const assets = await this.prisma.asset.findMany({
@@ -483,7 +483,7 @@ function assetDates(a: { status: string; purchasedOn?: string | null; warrantyUn
 }
 
 /** The asset's depreciation inputs, or null when it has no useful life (or cost or purchase date). */
-function depreciable(a: { cost: Prisma.Decimal | null; salvageValue: Prisma.Decimal | null; usefulLifeMonths: number | null; purchasedOn: Date | null; disposedOn: Date | null }): DepreciableAsset | null {
+export function depreciable(a: { cost: Prisma.Decimal | null; salvageValue: Prisma.Decimal | null; usefulLifeMonths: number | null; purchasedOn: Date | null; disposedOn: Date | null }): DepreciableAsset | null {
   if (a.usefulLifeMonths == null || a.cost == null || !a.purchasedOn) return null;
   return { cost: Number(a.cost), salvageValue: Number(a.salvageValue ?? 0), usefulLifeMonths: a.usefulLifeMonths, startDate: fromDateOnly(a.purchasedOn), disposedOn: a.disposedOn ? fromDateOnly(a.disposedOn) : null };
 }

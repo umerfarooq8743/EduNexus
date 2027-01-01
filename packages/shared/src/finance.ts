@@ -67,7 +67,7 @@ export const LEDGER_ACCOUNT_TYPE_LABELS: Record<LedgerAccountType, string> = {
 /** Accounts whose balance normally sits on the debit side. */
 export const DEBIT_NORMAL: Record<LedgerAccountType, boolean> = { ASSET: true, EXPENSE: true, LIABILITY: false, EQUITY: false, INCOME: false };
 
-export const JOURNAL_SOURCES = ['FEE_VOUCHER', 'FEE_VOUCHER_CANCEL', 'LATE_FEE', 'FEE_PAYMENT', 'FEE_PAYMENT_REVERSAL', 'MANUAL', 'MANUAL_REVERSAL', 'PAYROLL', 'PAYROLL_PAYMENT', 'PAYROLL_REVERSAL', 'EXPENSE', 'EXPENSE_PAYMENT', 'EXPENSE_REVERSAL', 'FEE_REFUND', 'FEE_REFUND_PAYMENT', 'FEE_REFUND_REVERSAL', 'STAFF_LOAN', 'STAFF_LOAN_REPAYMENT', 'LIBRARY_FINE', 'YEAR_CLOSE', 'YEAR_REOPEN'] as const;
+export const JOURNAL_SOURCES = ['FEE_VOUCHER', 'FEE_VOUCHER_CANCEL', 'LATE_FEE', 'FEE_PAYMENT', 'FEE_PAYMENT_REVERSAL', 'MANUAL', 'MANUAL_REVERSAL', 'PAYROLL', 'PAYROLL_PAYMENT', 'PAYROLL_REVERSAL', 'EXPENSE', 'EXPENSE_PAYMENT', 'EXPENSE_REVERSAL', 'FEE_REFUND', 'FEE_REFUND_PAYMENT', 'FEE_REFUND_REVERSAL', 'STAFF_LOAN', 'STAFF_LOAN_REPAYMENT', 'LIBRARY_FINE', 'YEAR_CLOSE', 'YEAR_REOPEN', 'ASSET_DEPRECIATION', 'ASSET_DEPRECIATION_REVERSAL'] as const;
 export type JournalSource = (typeof JOURNAL_SOURCES)[number];
 export const JOURNAL_SOURCE_LABELS: Record<JournalSource, string> = {
   FEE_VOUCHER: 'Fee voucher issued',
@@ -91,6 +91,8 @@ export const JOURNAL_SOURCE_LABELS: Record<JournalSource, string> = {
   LIBRARY_FINE: 'Library fine received',
   YEAR_CLOSE: 'Books closed',
   YEAR_REOPEN: 'Books reopened',
+  ASSET_DEPRECIATION: 'Depreciation posted',
+  ASSET_DEPRECIATION_REVERSAL: 'Depreciation reversed',
 };
 
 /** System accounts every organization gets; fee posting uses them. */
@@ -107,9 +109,12 @@ export const SYSTEM_ACCOUNTS = [
   { key: 'SALARIES_PAYABLE', code: '2100', name: 'Salaries payable', type: 'LIABILITY' },
   { key: 'PAYROLL_DEDUCTIONS', code: '2110', name: 'Payroll deductions payable', type: 'LIABILITY' },
   { key: 'STAFF_LOANS', code: '1200', name: 'Staff loans and advances', type: 'ASSET' },
+  /** Contra-asset: an asset account that carries a credit balance. */
+  { key: 'ACCUMULATED_DEPRECIATION', code: '1590', name: 'Accumulated depreciation', type: 'ASSET' },
   { key: 'ACCOUNTS_PAYABLE', code: '2000', name: 'Accounts payable', type: 'LIABILITY' },
   { key: 'REFUNDS_PAYABLE', code: '2010', name: 'Fee refunds payable', type: 'LIABILITY' },
   { key: 'FEE_REFUNDS', code: '5110', name: 'Fee refunds', type: 'EXPENSE' },
+  { key: 'DEPRECIATION_EXPENSE', code: '5200', name: 'Depreciation', type: 'EXPENSE' },
   { key: 'GENERAL_EXPENSE', code: '5900', name: 'General expenses', type: 'EXPENSE' },
 ] as const satisfies readonly { key: string; code: string; name: string; type: LedgerAccountType }[];
 export type SystemAccountKey = (typeof SYSTEM_ACCOUNTS)[number]['key'];

@@ -13,6 +13,7 @@ import {
 import { ENV, type Env } from '../../config/env.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { fromDateOnly, present, toDateOnly } from '../../common/dates.js';
+import { PerMinuteLimiter, bearerToken } from '../../common/device-push.js';
 import { orderByFor, pageArgs, paginated } from '../../common/pagination.js';
 import { ZodValidationPipe, formatZodIssues } from '../../common/zod.js';
 import { PrismaService } from '../../database/prisma.service.js';
@@ -94,7 +95,7 @@ const PUNCH_SELECT = {
 @Injectable()
 export class StaffPunchesService {
   /** Requests per device in the current minute (in memory, like the other rate limits). */
-  private readonly windows = new Map<string, { start: number; count: number }>();
+  private readonly limiter = new PerMinuteLimiter();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -191,7 +192,7 @@ export class StaffPunchesService {
     return this.prisma.$transaction(async (tx) => {
       const { count } = await tx.attendanceDevice.updateMany({ where: { id, revokedAt: null }, data: { revokedAt: new Date(), revokedById: user.id } });
       if (!count) throw new ConflictException('This device is already revoked.');
-      this.windows.delete(id);
+      this.limiter.forget(id);
       await this.audit.record({ action: 'REVOKE', module: 'staff_attendance', entityType: 'AttendanceDevice', entityId: id, campusId: d.campusId, summary: `Revoked attendance device ${d.name}` }, tx);
       return present(this.deviceView(access, await tx.attendanceDevice.findUniqueOrThrow({ where: { id }, select: DEVICE_SELECT })));
     });
@@ -417,14 +418,7 @@ export class StaffPunchesService {
 
   /** At most `DEVICE_RATE_LIMIT_PER_MINUTE` pushes per device each minute. */
   private throttle(deviceId: string) {
-    const now = Date.now();
-    const w = this.windows.get(deviceId);
-    if (!w || now - w.start >= 60_000) {
-      this.windows.set(deviceId, { start: now, count: 1 });
-      return;
-    }
-    w.count += 1;
-    if (w.count > this.env.DEVICE_RATE_LIMIT_PER_MINUTE) throw new HttpException('Too many requests from this device. Wait a minute and send the punches again.', HttpStatus.TOO_MANY_REQUESTS);
+    if (!this.limiter.hit(deviceId, this.env.DEVICE_RATE_LIMIT_PER_MINUTE)) throw new HttpException('Too many requests from this device. Wait a minute and send the punches again.', HttpStatus.TOO_MANY_REQUESTS);
   }
 
   /**
@@ -433,7 +427,7 @@ export class StaffPunchesService {
    * safely send the same punches again.
    */
   async pushFromDevice(authorization: string | undefined, body: unknown) {
-    const token = /^Bearer\s+(\S+)\s*$/i.exec(authorization ?? '')?.[1];
+    const token = bearerToken(authorization);
     if (!token) throw new UnauthorizedException('Send the device token as "Authorization: Bearer <token>".');
     const device = await this.prisma.attendanceDevice.findUnique({ where: { tokenHash: hashToken(token) }, select: { id: true, organizationId: true, campusId: true, revokedAt: true } });
     if (!device || device.revokedAt) throw new UnauthorizedException('Unknown or revoked device token.');

@@ -29,6 +29,7 @@ import { api } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import { applyServerErrors, Field, FormError, useUnsavedChangesWarning } from '@/components/form';
 import { PageHeader } from '@/components/page-header';
+import { TwoStepPolicyCard } from '@/features/account/two-step-policy';
 
 interface Organization {
   name: string;
@@ -323,6 +324,7 @@ export default function OrganizationSettingsPage() {
           ) : (
             <Skeleton className="h-[520px] rounded-xl" />
           ))}
+        {mounted && canAny('organization:configure') && <TwoStepPolicyCard />}
       </div>
     </>
   );

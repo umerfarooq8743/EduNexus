@@ -5,6 +5,8 @@ dist/
 coverage/
 /reports/
 /apps/*/reports/
+/packages/*/reports/
+/load/results/
 .stryker-tmp/
 *.tsbuildinfo
 .env

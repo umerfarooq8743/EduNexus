@@ -144,6 +144,20 @@ cd services/timetable-solver && .venv/bin/python -m unittest -v   # CP-SAT model
 pnpm typecheck && pnpm lint
 ```
 
+### Mutation, load and accessibility testing (Phase H)
+- **Mutation testing:** `pnpm mutation` runs Stryker (vitest runner) on `packages/shared` and `packages/validation`.
+  - Reports go to `packages/*/reports/mutation/`.
+  - Break thresholds: shared 65, validation 35. Validation ignores static mutants.
+  - It runs weekly and on demand in `.github/workflows/mutation.yml`, not in default CI. It takes about 23 min for shared and 10 min for validation.
+- **Load testing:**
+  - `pnpm load:seed -- --db school_erp_load --students 5000` creates a separate database (its name must end in `_load`). Each step is capped at 50,000 rows.
+  - `pnpm load:test -- --base http://localhost:4100 --concurrency 10 --duration 30` prints p50/p95/p99 and the error rate per endpoint, and writes JSON to `load/results/`.
+  - Start the API for it with a high `RATE_LIMIT_PER_MINUTE`. Never point it at production.
+- **Accessibility:** `apps/web/e2e/accessibility.spec.ts` runs axe (WCAG 2.1 A/AA) on 12 main pages for 6 roles, in light and dark theme. It fails on any serious or critical violation.
+- **Measured read performance:** 5,480 students, 59,200 attendance rows and 10,000 vouchers, at concurrency 10 for 30 s on a shared development machine.
+  - Overall: p50 525 ms, p95 3.5 s, p99 4.8 s, 0% errors.
+  - The slowest endpoint is analytics overview (p50 3.4 s). Its SQL takes under 100 ms; the time goes into application-side aggregation.
+
 ## 3. Architecture
 
 ### Overview
@@ -820,10 +834,10 @@ Every run checks the permission and record scope again. A shared report never sh
 - There is one start time per campus: no shift rosters and no overnight shifts.
 
 ### Module approvals through workflows (Phase F)
-- A workflow can be attached to one module approval point with **Applies to**: purchase orders, expense requests, fee concessions or leave requests.
+- A workflow can be attached to one module approval point with **Applies to**: purchase orders, expense requests, fee concessions, leave requests, fee refunds, attendance corrections or mark sheets.
   - At most one active workflow per module per organization (409, also a partial unique index).
   - Module workflows can't be submitted from the Approvals page. The module's own create permission decides who submits.
-  - Amount-based steps are available for purchase orders (order total) and expenses (amount).
+  - Amount-based steps are available for purchase orders (order total), expenses and fee refunds (amount).
 - While a workflow applies, submitting the record opens a linked approval request in the same transaction, and the first step's approvers are notified.
   - If no step applies at the record's amount, the module approves as usual.
 - While the request waits:
@@ -839,10 +853,16 @@ Every run checks the permission and record scope again. A shared report never sh
   - the leave balance and payroll lock are re-checked.
 - If a module rule refuses, nothing changes and the request stays at its step.
 - A rejection rejects the record with the reason.
-- Cancelling on either side cancels both. Fee concessions can't be withdrawn, so their requests can't be cancelled (409).
+- More side effects of the last approval:
+  - an approved refund becomes payable (journal Dr fee refunds, Cr refunds payable);
+  - an approved attendance correction changes the attendance mark;
+  - an approved mark sheet is locked as approved. A rejection returns it for changes with the reason, and submitting it again opens a new approval request.
+- Cancelling on either side cancels both (purchase orders, expenses, leave, fee refunds). Fee concessions, attendance corrections and mark sheets can't be withdrawn, so their requests can't be cancelled (409).
+- A record has at most one approval request in progress (partial unique index). Earlier decided requests are kept, and the record shows the latest.
 - Deactivating a module workflow sends new records back to the module's own approval; requests in progress still finish. Records pending before a workflow was attached keep the module's approval.
 - The record a request belongs to is fixed once submitted (guard trigger).
-- Payroll, fee refunds, attendance corrections and marks still use their own approval rules.
+- Payroll is not a workflow module, by design. Finalization is a maker-checker sign-off of a draft that can still be recalculated or deleted, and it has no rejection outcome, so it keeps its own rule (someone other than the preparer finalizes). Requesting `appliesTo: PAYROLL_RUN` gives 400.
+- Workflow approvers are chosen by the step's role; the module's own approve permission isn't re-checked for them.
 
 ### Timetable: teacher availability and double periods (Phase F)
 - Each teacher can have rules at a campus:
@@ -880,7 +900,14 @@ Every run checks the permission and record scope again. A shared report never sh
   - Each month is charged (cost − salvage) ÷ life, in cents.
   - Book value never drops below salvage, and depreciation stops on the disposal date.
   - **Inventory → Depreciation** gives a per-period report with CSV export (`inventory:export`, audited).
-  - **No journal entries are posted automatically**; the figures are for reporting only.
+  - **Posting to the books** (migration `20270101110000`) is a deliberate action. Each month becomes one journal per campus, dated the month's last day: **Dr 5200 Depreciation** / **Cr 1590 Accumulated depreciation** (a contra-asset). Both are system accounts created on first use. Finance staff post, preview and reverse months from **Accounting → Asset depreciation** with finance permissions only (`finance:view` / `finance:create` / `finance:approve`); they don't need `inventory:view`, which still guards the asset register.
+    - The charge per asset uses the same calculation as the register. Assets with nothing to charge are left out.
+    - A month can be posted only after it has ended (else 400), and never into closed books (409).
+    - A campus has one live run per month (409 on a second post, also enforced by a partial unique index). Posting without a campus covers every campus in scope and skips those already posted.
+    - Corrections are by reversal only: the opposite journal, dated on or after the original. After a reversal the month can be posted again.
+    - Permissions: preview and post need `finance:create`, reverse needs `finance:approve`, and the runs list needs `finance:view`. All are campus-scoped. Post and reverse are audited.
+    - Runs and their per-asset lines are append-only (database triggers).
+    - The buttons sit on the Inventory page, so a user needs `inventory:view` as well as the finance permission. Changing an asset after a month is posted doesn't re-post it: reverse, then post again.
 
 ### Virus scanning and document storage (Phase G)
 - **ClamAV** is off unless `CLAMAV_HOST` is set. Each upload is streamed to clamd (INSTREAM over TCP) after the type and size checks and before it is stored.
@@ -900,6 +927,25 @@ Every run checks the permission and record scope again. A shared report never sh
 - Points are append-only and deleted after `VEHICLE_LOCATION_RETENTION_DAYS` by an hourly cleanup.
 - Vehicle lists show the last position, its age, and an OpenStreetMap link.
 - **Tested only with simulated pushes, not a real GPS device.** The per-device rate limit is kept in memory (per API instance).
+
+### Mandatory two-step sign-in (Phase H)
+- An organization admin (`organization:configure`) chooses roles in **Settings → Organization → Two-step sign-in rule**.
+- Holders of a chosen role without two-step sign-in can reach only the enrolment endpoints after signing in: `GET /auth/me`, `GET /auth/mfa`, `POST /auth/mfa/setup`, `POST /auth/mfa/enable`, `POST /auth/logout`.
+  - Every other route answers 403 with `code: "TWO_STEP_SETUP_REQUIRED"`, and the web app sends them to `/two-step-setup`.
+  - The rule applies at once to existing sessions, and again after an admin resets someone's two-step sign-in.
+- While a rule applies to them, users can't turn two-step sign-in off. Only active role assignments count.
+- An admin can't require it for a role they hold until they have turned it on themselves (409).
+- API: `GET/PUT /organization/two-step` with `{ "roleIds": [...] }`. Changes are audited as `TWO_STEP_POLICY_CHANGED`.
+- Needs `MFA_ENCRYPTION_KEY`. Without it, the rule can't be switched on (503) and isn't enforced.
+
+### Rate limiting (Phase H)
+- `RATE_LIMIT_STORE=memory` (the default) keeps counters per process.
+- `RATE_LIMIT_STORE=postgres` shares them across API instances through the UNLOGGED table `rate_limit_counters`:
+  - one atomic upsert per request, with a fixed window;
+  - expired rows are removed every 60 s;
+  - keys are SHA-256 hashes, so no IP addresses are stored.
+- If the database is unavailable, the Postgres store fails open (allows the request) and logs an error.
+- Staff attendance devices and vehicle trackers share one per-device limiter (`common/device-push.ts`, a rolling one-minute window). It is in memory, per instance.
 
 ### Authentication
 
@@ -1332,7 +1378,7 @@ erDiagram
   - `vehicle_locations`: append-only (UPDATE is blocked), with DELETE allowed for retention.
 - **Workflow module approvals**
   - `workflow_definitions.applies_to`, with a partial unique index so only one workflow per module is active.
-  - `approval_requests.module_key` and `record_id`: unique together, both set or neither, and fixed by the guard trigger.
+  - `approval_requests.module_key` and `record_id`: both set or neither, fixed by the guard trigger; at most one PENDING request per record (partial unique index `approval_requests_one_pending_per_record`, migration `20270101100000`).
 
 ## 5. API reference
 
@@ -1778,6 +1824,14 @@ Dates are calendar dates (`YYYY-MM-DD`). "Today" uses the organization's time zo
 | GET / POST | `/transport/vehicles/:id/trackers`, POST `/transport/trackers/:id/revoke` | transport:view / transport:edit | Tracking devices |
 | POST | `/transport/locations` | device Bearer token | Push 1–100 points; 202 |
 
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET / PUT | `/organization/two-step` | organization:configure | Roles that must use two-step sign-in |
+| POST | `/fee-refunds/:id/decision`, `/attendance/corrections/:id/decision`, `/marks/sheets/:paperId/:sectionId/review` | as before | 409 while an attached workflow decides the record; lists include `workflow` |
+| GET | `/inventory/assets/depreciation/runs` | finance:view | Posted depreciation runs |
+| POST | `/inventory/assets/depreciation/runs/preview`, `/inventory/assets/depreciation/runs` | finance:create | Preview, or post one month `{ month, campusId? }` |
+| POST | `/inventory/assets/depreciation/runs/:id/reverse` | finance:approve | `{ entryDate, reason }` |
+
 ## 6. RBAC permission matrix
 
 <!-- RBAC:START -->
@@ -1912,6 +1966,7 @@ The API validates its environment at startup and refuses to boot in production w
 | `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | — | Stripe secret key and webhook signing secret (endpoint `https://<API host>/api/v1/payment-gateway/webhooks/stripe`). Required with `stripe`; test mode first |
 | `PAYMENT_SUCCESS_URL` / `PAYMENT_CANCEL_URL` | `APP_URL/payment-complete?status=…` | Where the payer lands afterwards |
 | `DEVICE_RATE_LIMIT_PER_MINUTE` | `60` | Punch pushes per staff attendance device per minute (in memory, per instance) |
+| `RATE_LIMIT_STORE` | `memory` | `memory` (per process) or `postgres` (shared across API instances; use it with more than one API server) |
 | `DOCUMENTS_STORAGE` | `local` | `local` or `s3` |
 | `S3_ENDPOINT` / `S3_REGION` / `S3_BUCKET` | — / `us-east-1` / — | S3-compatible store (empty endpoint = AWS); bucket required with `s3` |
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | — | Required with `s3`; never logged |

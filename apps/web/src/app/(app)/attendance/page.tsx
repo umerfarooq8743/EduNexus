@@ -69,6 +69,7 @@ import {
 import { CorrectionRequestDialog } from '@/features/students/correction-dialog';
 import { PeriodAttendance } from '@/features/students/period-attendance';
 import type { AttendanceOverview, AttendanceRegister, CorrectionRow, DefaulterRow, RegisterStudent } from '@/features/students/types';
+import { WorkflowNotice } from '@/features/workflows/shared';
 
 type Draft = Record<string, { status: AttendanceStatus; remarks: string | null }>;
 
@@ -506,9 +507,11 @@ function Corrections() {
                     {c.reviewNote ? ` — ${c.reviewNote}` : ''}
                   </p>
                 )}
+                <WorkflowNotice workflow={c.workflow} className="text-xs text-muted-foreground" />
               </div>
               {c.status === 'PENDING' ? (
-                canDecide && c.requestedById !== user.id ? (
+                // While a workflow decides the correction, it is approved there, not here.
+                canDecide && c.requestedById !== user.id && c.workflow?.status !== 'PENDING' ? (
                   <div className="flex gap-2">
                     <Button variant="outline" size="sm" onClick={() => decide.mutate({ id: c.id, approve: false })} disabled={decide.isPending}>
                       Reject

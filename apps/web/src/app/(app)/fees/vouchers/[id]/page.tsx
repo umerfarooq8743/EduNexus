@@ -16,6 +16,7 @@ import { PageHeader } from '@/components/page-header';
 import { Money, studentName, todayLocal, useMoney } from '@/features/fees/shared';
 import { VoucherCard } from '@/features/fees/voucher-card';
 import { PayoutStatusBadge } from '@/features/finance/payouts';
+import { WorkflowNotice } from '@/features/workflows/shared';
 import type { PaymentLink, VoucherDetail } from '@/features/fees/types';
 
 function ReceiveDialog({ voucher, open, onOpenChange, onDone }: { voucher: VoucherDetail; open: boolean; onOpenChange: (o: boolean) => void; onDone: () => Promise<void> }) {
@@ -388,6 +389,7 @@ export default function VoucherPage({ params }: { params: Promise<{ id: string }
                     <div className="space-y-1 text-right">
                       <Money value={r.amount} className="block font-medium" />
                       <PayoutStatusBadge status={r.status} />
+                      <WorkflowNotice workflow={r.workflow} className="text-xs text-muted-foreground" />
                     </div>
                   </div>
                 ))}

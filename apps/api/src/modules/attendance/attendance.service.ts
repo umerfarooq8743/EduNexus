@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import {
   ATTENDANCE_STATUSES,
+  ATTENDANCE_STATUS_LABELS,
   periodDay,
   summarizeAttendance,
   type AttendanceCounts,
@@ -28,6 +29,7 @@ import type { AccessContext } from '../access/access-context.js';
 import { NotificationEvents } from '../notifications/notification-events.js';
 import { RecordScopeService, type RecordScope, type Viewer } from '../access/record-scope.js';
 import { AuditService } from '../audit/audit.service.js';
+import { ModuleApprovalsService, type ModuleDecision } from '../workflows/module-approvals.service.js';
 
 const SECTION_SELECT = {
   id: true,
@@ -41,6 +43,9 @@ const SECTION_SELECT = {
   shift: { select: { name: true, workingDays: true } },
 } as const satisfies Prisma.SectionSelect;
 type Section = Prisma.SectionGetPayload<{ select: typeof SECTION_SELECT }>;
+
+const CORRECTION_SELECT = { id: true, status: true, campusId: true, attendanceId: true, requestedById: true, requestedStatus: true, currentStatus: true } as const satisfies Prisma.AttendanceCorrectionSelect;
+type CorrectionRow = Prisma.AttendanceCorrectionGetPayload<{ select: typeof CORRECTION_SELECT }>;
 
 const PERIOD_SELECT = { id: true, name: true, startTime: true, endTime: true, sortOrder: true } as const satisfies Prisma.PeriodDefinitionSelect;
 
@@ -81,7 +86,16 @@ export class AttendanceService {
     private readonly audit: AuditService,
     private readonly records: RecordScopeService,
     private readonly events: NotificationEvents,
-  ) {}
+    private readonly approvals: ModuleApprovalsService,
+  ) {
+    // When the organization attaches a workflow to attendance corrections, its last step decides the correction here.
+    // Corrections have no withdrawal, so their approval requests can't be cancelled either.
+    approvals.register('ATTENDANCE_CORRECTION', {
+      noun: 'attendance correction',
+      approve: async (tx, d) => void (await this.applyCorrection(tx, await this.pendingCorrection(tx, d), d.userId, { approve: true, note: d.note }, ` through ${d.request.number}`)),
+      reject: async (tx, d) => void (await this.applyCorrection(tx, await this.pendingCorrection(tx, d), d.userId, { approve: false, note: d.note }, ` through ${d.request.number}`)),
+    });
+  }
 
   private async orgToday(organizationId: string): Promise<string> {
     const org = await this.prisma.organization.findUnique({ where: { id: organizationId }, select: { timezone: true } });
@@ -715,7 +729,7 @@ export class AttendanceService {
     });
     if (!record) throw new NotFoundException('Attendance record not found.');
     if (record.status === input.requestedStatus) throw new BadRequestException('The requested status is the same as the current one.');
-    return this.prisma.$transaction(async (tx) => {
+    const done = await this.prisma.$transaction(async (tx) => {
       const correction = await tx.attendanceCorrection.create({
         data: {
           organizationId: rs.organizationId,
@@ -739,8 +753,19 @@ export class AttendanceService {
         },
         tx,
       );
-      return correction;
+      const requestId = await this.approvals.start(tx, {
+        module: 'ATTENDANCE_CORRECTION',
+        organizationId: rs.organizationId,
+        campusId: record.campusId,
+        recordId: correction.id,
+        requestedById: viewer.userId,
+        title: `Attendance correction: ${record.student.firstName} ${record.student.lastName}, ${fromDateOnly(record.date)}${record.period ? ` (${record.period.name})` : ''}`,
+        details: `${ATTENDANCE_STATUS_LABELS[record.status]} → ${ATTENDANCE_STATUS_LABELS[input.requestedStatus]}\n${input.reason}`,
+      });
+      return { requestId, correction: { ...correction, workflow: await this.approvals.link(tx, 'ATTENDANCE_CORRECTION', correction.id) } };
     });
+    this.approvals.announce(done.requestId);
+    return done.correction;
   }
 
   async listCorrections(viewer: Viewer, q: CorrectionListQuery) {
@@ -779,8 +804,9 @@ export class AttendanceService {
       }),
       this.prisma.attendanceCorrection.count({ where }),
     ]);
+    const links = await this.approvals.links(this.prisma, 'ATTENDANCE_CORRECTION', items.map((c) => c.id));
     return paginated(
-      items.map((c) => ({ ...c, attendance: { ...c.attendance, date: fromDateOnly(c.attendance.date) } })),
+      items.map((c) => ({ ...c, attendance: { ...c.attendance, date: fromDateOnly(c.attendance.date) }, workflow: links.get(c.id) ?? null })),
       total,
       q,
     );
@@ -790,7 +816,7 @@ export class AttendanceService {
     const rs = await this.records.resolve(viewer);
     const correction = await this.prisma.attendanceCorrection.findFirst({
       where: { id, organizationId: rs.organizationId, attendance: RecordScopeService.attendanceWhere(rs) },
-      select: { id: true, status: true, campusId: true, attendanceId: true, requestedById: true, requestedStatus: true, currentStatus: true },
+      select: CORRECTION_SELECT,
     });
     if (!correction) throw new NotFoundException('Correction request not found.');
     const required = input.approve ? 'student_attendance:approve' : 'student_attendance:reject';
@@ -800,38 +826,50 @@ export class AttendanceService {
     if (correction.requestedById === viewer.userId) {
       throw new ForbiddenException('You cannot review your own correction request.');
     }
-    return this.prisma.$transaction(async (tx) => {
-      // Conditional update: only one reviewer can move a pending request (idempotent under races).
-      const res = await tx.attendanceCorrection.updateMany({
-        where: { id, status: 'PENDING' },
-        data: {
-          status: input.approve ? 'APPROVED' : 'REJECTED',
-          reviewedById: viewer.userId,
-          reviewedAt: new Date(),
-          reviewNote: input.note,
-        },
-      });
-      if (res.count === 0) throw new ConflictException('This request has already been reviewed.');
-      if (input.approve) {
-        await tx.studentAttendance.update({
-          where: { id: correction.attendanceId },
-          data: { status: correction.requestedStatus, markedById: viewer.userId },
-        });
-      }
-      await this.audit.record(
-        {
-          action: 'STATUS_CHANGED',
-          module: 'student_attendance',
-          entityType: 'AttendanceCorrection',
-          entityId: id,
-          campusId: correction.campusId,
-          summary: `Attendance correction ${input.approve ? 'approved' : 'rejected'} (${correction.currentStatus.toLowerCase()} → ${correction.requestedStatus.toLowerCase()})`,
-          before: { status: 'PENDING' },
-          after: { status: input.approve ? 'APPROVED' : 'REJECTED', note: input.note },
-        },
-        tx,
-      );
-      return { id, status: input.approve ? 'APPROVED' : 'REJECTED' };
+    await this.approvals.assertNotRouted(this.prisma, 'ATTENDANCE_CORRECTION', id);
+    return this.prisma.$transaction((tx) => this.applyCorrection(tx, correction, viewer.userId, input));
+  }
+
+  private async applyCorrection(tx: Tx, correction: CorrectionRow, userId: string, input: CorrectionDecisionInput, via = '') {
+    const id = correction.id;
+    // Conditional update: only one reviewer can move a pending request (idempotent under races).
+    const res = await tx.attendanceCorrection.updateMany({
+      where: { id, status: 'PENDING' },
+      data: {
+        status: input.approve ? 'APPROVED' : 'REJECTED',
+        reviewedById: userId,
+        reviewedAt: new Date(),
+        reviewNote: input.note,
+      },
     });
+    if (res.count === 0) throw new ConflictException('This request has already been reviewed.');
+    if (input.approve) {
+      await tx.studentAttendance.update({
+        where: { id: correction.attendanceId },
+        data: { status: correction.requestedStatus, markedById: userId },
+      });
+    }
+    await this.audit.record(
+      {
+        action: 'STATUS_CHANGED',
+        module: 'student_attendance',
+        entityType: 'AttendanceCorrection',
+        entityId: id,
+        campusId: correction.campusId,
+        summary: `Attendance correction ${input.approve ? 'approved' : 'rejected'} (${correction.currentStatus.toLowerCase()} → ${correction.requestedStatus.toLowerCase()})${via}`,
+        before: { status: 'PENDING' },
+        after: { status: input.approve ? 'APPROVED' : 'REJECTED', note: input.note },
+      },
+      tx,
+    );
+    return { id, status: input.approve ? 'APPROVED' : 'REJECTED' };
+  }
+
+  /** The correction a workflow is finishing (its row is already locked): still pending, and never decided by its requester. */
+  private async pendingCorrection(tx: Tx, d: ModuleDecision): Promise<CorrectionRow> {
+    const c = await tx.attendanceCorrection.findUniqueOrThrow({ where: { id: d.recordId }, select: CORRECTION_SELECT });
+    if (c.status !== 'PENDING') throw new ConflictException('This request has already been reviewed.');
+    if (c.requestedById === d.userId) throw new ForbiddenException('You cannot review your own correction request.');
+    return c;
   }
 }

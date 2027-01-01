@@ -242,10 +242,15 @@ export class OnlinePaymentsService {
     });
   }
 
-  /** Writes the event row (unique per provider event id) and the change in one transaction. */
+  /**
+   * Writes the event row (unique per provider event id) and the change in one transaction. The link is locked first:
+   * the event row's foreign key takes a share lock on it that settling the link would otherwise wait on, so two
+   * events for one link at once deadlocked (one got a 500) instead of running one after the other.
+   */
   private async settle(adapter: PaymentGatewayAdapter, event: GatewayEvent, linkId: string | null, outcome: Outcome, detail: string | null, work: (tx: Prisma.TransactionClient) => Promise<void>) {
     try {
       await this.prisma.$transaction(async (tx) => {
+        if (linkId) await tx.$executeRaw`SELECT 1 FROM payment_links WHERE id = ${linkId}::uuid FOR UPDATE`;
         await tx.paymentWebhookEvent.create({ data: { provider: adapter.provider, eventId: event.eventId, eventType: event.eventType.slice(0, 100), paymentLinkId: linkId, outcome, detail: detail?.slice(0, 500) ?? null } });
         await work(tx);
       });

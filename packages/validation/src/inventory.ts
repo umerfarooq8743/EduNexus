@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ASSET_STATUSES, PURCHASE_ORDER_STATUSES, USEFUL_LIFE_MAX_MONTHS } from '@school/shared';
 import { codeSchema, dateSchema, idListQuery, idSchema, listQuerySchema, optionalEmailSchema, optionalText, phoneSchema, queryBoolean, requiredText } from './common.js';
+import { periodSchema } from './finance.js';
 
 const twoDecimals = (label: string) => z.coerce.number({ message: `${label} is required` }).max(9_999_999, 'Too large').multipleOf(0.01, 'Use at most two decimals');
 const amount = (label: string) => twoDecimals(label).min(0, 'Use 0 or more');
@@ -106,3 +107,9 @@ export const depreciationReportSchema = z
   .refine((v) => v.from <= v.to, { path: ['to'], message: 'The end date must be on or after the start date' })
   .refine((v) => Number(v.to.slice(0, 4)) - Number(v.from.slice(0, 4)) <= 50, { path: ['from'], message: 'Choose at most 50 years' });
 export type DepreciationReportInput = z.infer<typeof depreciationReportSchema>;
+
+/** One month of depreciation posted to the books, for a campus or, when none is given, every campus in scope. */
+export const depreciationPostSchema = z.object({ campusId: idSchema.optional(), month: periodSchema });
+export type DepreciationPostInput = z.infer<typeof depreciationPostSchema>;
+export const depreciationRunListQuerySchema = listQuerySchema.extend({ campusId: idSchema.optional() });
+export type DepreciationRunListQuery = z.infer<typeof depreciationRunListQuerySchema>;

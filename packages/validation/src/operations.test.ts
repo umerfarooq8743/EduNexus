@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assetSchema, depreciationReportSchema, libraryLabelsQuerySchema, vehicleLocationPushSchema } from './index.js';
+import { assetSchema, depreciationPostSchema, depreciationReportSchema, libraryLabelsQuerySchema, vehicleLocationPushSchema } from './index.js';
 
 const id = '0193e5a0-0000-7000-8000-000000000001';
 
@@ -17,6 +17,13 @@ describe('operations extras validation', () => {
     expect(libraryLabelsQuerySchema.parse({ copyIds: `${id}, ${id}` })).toEqual({ bookIds: [], copyIds: [id] });
     expect(libraryLabelsQuerySchema.safeParse({}).success).toBe(false);
     expect(libraryLabelsQuerySchema.safeParse({ bookIds: 'x' }).success).toBe(false);
+  });
+
+  it('checks the month to post depreciation for', () => {
+    expect(depreciationPostSchema.safeParse({ month: '2026-13' }).success).toBe(false);
+    expect(depreciationPostSchema.safeParse({ month: '2026-1' }).success).toBe(false);
+    expect(depreciationPostSchema.safeParse({ month: '2026-12', campusId: 'nope' }).success).toBe(false);
+    expect(depreciationPostSchema.safeParse({ month: '2026-12' }).success).toBe(true);
   });
 
   it('checks the depreciation period', () => {

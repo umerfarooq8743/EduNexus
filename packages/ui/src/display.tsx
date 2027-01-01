@@ -183,7 +183,8 @@ export function Alert({
 // ── Table primitives ─────────────────────────────────────────────────────────
 export function Table({ className, ...props }: React.ComponentProps<'table'>) {
   return (
-    <div className="relative w-full overflow-x-auto">
+    // Focusable so keyboard users can scroll wide tables sideways (WCAG 2.1.1).
+    <div tabIndex={0} className="relative w-full overflow-x-auto rounded-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <table className={cn('w-full caption-bottom text-sm', className)} {...props} />
     </div>
   );

@@ -1,4 +1,4 @@
-import { ALL_CAMPUSES, CAMPUS_HEADER, CSRF_COOKIE, CSRF_HEADER } from '@school/shared';
+import { ALL_CAMPUSES, CAMPUS_HEADER, CSRF_COOKIE, CSRF_HEADER, TWO_STEP_SETUP_REQUIRED } from '@school/shared';
 
 export interface ValidationIssue {
   path: string;
@@ -27,6 +27,8 @@ export interface Paginated<T> {
 }
 
 export const CAMPUS_COOKIE = 'erp_campus';
+/** Where users go when a role requires two-step sign-in that they haven't turned on. */
+export const TWO_STEP_SETUP_PATH = '/two-step-setup';
 
 function readCookie(name: string): string | undefined {
   if (typeof document === 'undefined') return undefined;
@@ -85,8 +87,13 @@ async function request<T>(method: string, path: string, body?: unknown, query?: 
       message?: string;
       issues?: ValidationIssue[];
       requestId?: string;
+      code?: string;
     };
     if (res.status === 401 && !path.startsWith('/auth/login')) onUnauthorized?.();
+    // The organization requires two-step sign-in and it isn't on yet: only the set-up page works.
+    if (res.status === 403 && err.code === TWO_STEP_SETUP_REQUIRED && typeof window !== 'undefined' && window.location.pathname !== TWO_STEP_SETUP_PATH) {
+      window.location.assign(TWO_STEP_SETUP_PATH);
+    }
     throw new ApiError(
       res.status,
       err.message ?? `Request failed (${res.status})`,

@@ -15,7 +15,8 @@
     "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint src",
-    "test": "vitest run --dir src"
+    "test": "vitest run --dir src",
+    "mutation": "stryker run"
   },
   "dependencies": {
     "@school/shared": "workspace:*",

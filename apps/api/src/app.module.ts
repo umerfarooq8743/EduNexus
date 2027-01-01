@@ -3,6 +3,7 @@ import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { ENV, loadEnv, type Env } from './config/env.js';
 import { AllExceptionsFilter } from './common/http-exception.filter.js';
+import { PostgresThrottlerStorage } from './common/postgres-throttler-storage.js';
 import { PrismaService } from './database/prisma.service.js';
 import { AcademicsController } from './modules/academics/academics.controller.js';
 import { AcademicsService } from './modules/academics/academics.service.js';
@@ -70,6 +71,7 @@ import { LibraryService } from './modules/library/library.service.js';
 import { TransportController } from './modules/transport/transport.controller.js';
 import { TransportService } from './modules/transport/transport.service.js';
 import { InventoryController } from './modules/inventory/inventory.controller.js';
+import { DepreciationPostingService } from './modules/inventory/depreciation-posting.service.js';
 import { InventoryService } from './modules/inventory/inventory.service.js';
 import { DocumentsController } from './modules/documents/documents.controller.js';
 import { DocumentStorage } from './modules/documents/document-storage.js';
@@ -130,6 +132,8 @@ import { AuthService } from './modules/auth/auth.service.js';
 import { MailService } from './modules/auth/mail.service.js';
 import { MfaService } from './modules/auth/mfa.service.js';
 import { SessionService } from './modules/auth/session.service.js';
+import { TwoStepPolicyController } from './modules/auth/two-step-policy.controller.js';
+import { TwoStepPolicyService } from './modules/auth/two-step-policy.service.js';
 import { CampusesController } from './modules/campuses/campuses.controller.js';
 import { CampusesService } from './modules/campuses/campuses.service.js';
 import { DashboardController } from './modules/dashboard/dashboard.controller.js';
@@ -162,8 +166,9 @@ import { UsersService } from './modules/users/users.service.js';
     PrismaService,
     AuditService,
     MailService,
+    PostgresThrottlerStorage,
   ],
-  exports: [ENV, PrismaService, AuditService, MailService],
+  exports: [ENV, PrismaService, AuditService, MailService, PostgresThrottlerStorage],
 })
 class CoreModule {}
 
@@ -171,10 +176,12 @@ class CoreModule {}
   imports: [
     CoreModule,
     ThrottlerModule.forRootAsync({
-      inject: [ENV],
-      useFactory: (env: Env) => [
-        { name: 'default', ttl: 60_000, limit: env.RATE_LIMIT_PER_MINUTE },
-      ],
+      inject: [ENV, PostgresThrottlerStorage],
+      useFactory: (env: Env, postgres: PostgresThrottlerStorage) => ({
+        throttlers: [{ name: 'default', ttl: 60_000, limit: env.RATE_LIMIT_PER_MINUTE }],
+        // Without `storage` the throttler keeps its counters in this process's memory.
+        storage: env.RATE_LIMIT_STORE === 'postgres' ? postgres : undefined,
+      }),
     }),
   ],
   controllers: [
@@ -182,6 +189,7 @@ class CoreModule {}
     AuthController,
     PlatformOrganizationsController,
     OrganizationController,
+    TwoStepPolicyController,
     CampusesController,
     UsersController,
     RolesController,
@@ -245,6 +253,7 @@ class CoreModule {}
   providers: [
     SessionService,
     MfaService,
+    TwoStepPolicyService,
     AuthService,
     AccessService,
     OrganizationsService,
@@ -299,6 +308,7 @@ class CoreModule {}
     VirusScanner,
     VehicleLocationsService,
     InventoryService,
+    DepreciationPostingService,
     TransportService,
     LibraryService,
     TimetableService,

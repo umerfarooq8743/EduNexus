@@ -31,7 +31,7 @@ const freshCode = async () => {
 
 describe('two-step sign-in', () => {
   it('is turned on only with the password and a right code, and signs other devices out', async () => {
-    expect((await phone.get('/auth/mfa')).body).toEqual({ available: true, enabledAt: null, recoveryCodesLeft: 0 });
+    expect((await phone.get('/auth/mfa')).body).toEqual({ available: true, enabledAt: null, recoveryCodesLeft: 0, required: false, requiredBy: [] });
     expect((await phone.post('/auth/mfa/setup', { password: 'wrong' })).status).toBe(400);
     const setup = await phone.post('/auth/mfa/setup', { password: PASSWORD });
     expect(setup.body.uri).toMatch(/^otpauth:\/\/totp\/EduNexus:/);

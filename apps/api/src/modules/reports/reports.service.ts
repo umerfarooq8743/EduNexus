@@ -8,7 +8,7 @@ import {
   REPORT_FORMAT_LABELS,
   REPORT_ROW_LIMIT,
   STUDENT_STATUS_LABELS,
-  csvCell,
+  csvDocument,
   periodLabel,
   reportDataset,
   summarizeAttendance,
@@ -85,8 +85,7 @@ export class ReportsService {
     const filename = `${key}-${today}.${input.format.toLowerCase()}`;
     const cells = rows.map((r) => columns.map((c) => r[c.key] ?? null));
     if (input.format === 'XLSX') return { filename, type: XLSX_TYPE, data: xlsx(name ?? reportDataset(key)!.label, columns, cells), rows: total };
-    const lines = [columns.map((c) => csvCell(c.label)), ...cells.map((r) => r.map(csvCell))].map((l) => l.join(','));
-    return { filename, type: 'text/csv; charset=utf-8', data: Buffer.from(`\uFEFF${lines.join('\r\n')}\r\n`), rows: total };
+    return { filename, type: 'text/csv; charset=utf-8', data: Buffer.from(csvDocument([columns.map((c) => c.label), ...cells])), rows: total };
   }
 
   async export(viewer: Viewer, access: AccessContext, input: ExportReportInput) {
