@@ -37,6 +37,7 @@ import { EmptyState, PageHeader } from '@/components/page-header';
 import { useCanAt } from '@/features/admissions/dialogs';
 import { ExamStatusBadge, formatMarks, ordinal, PassBadge, Percent, SheetStatusBadge } from '@/features/assessment/shared';
 import type { ExamDetail, PaperRow, Readiness, ResultsResponse, SheetsResponse } from '@/features/assessment/types';
+import { WorkflowNotice } from '@/features/workflows/shared';
 import { StatCard, useAcademicOptions } from '@/features/students/shared';
 
 function useExam(id: string) {
@@ -396,6 +397,7 @@ function MarksProgress({ exam }: { exam: ExamDetail }) {
                     </TableCell>
                     <TableCell>
                       <SheetStatusBadge status={i.status} />
+                      <WorkflowNotice workflow={i.workflow} />
                     </TableCell>
                     <TableCell className="hidden text-sm text-muted-foreground md:table-cell">
                       {i.reviewedBy ? `Reviewed by ${i.reviewedBy.firstName} ${i.reviewedBy.lastName}` : i.submittedBy ? `Submitted by ${i.submittedBy.firstName} ${i.submittedBy.lastName}` : '—'}

@@ -154,7 +154,7 @@ describe('fee reminders', () => {
     const v4 = await voucherOf(ids.s4);
     expect((await accountant.post(`/fee-vouchers/${v4.id}/payments`, { amount: 5700, method: 'CASH', paidOn: today })).status).toBe(201);
     const dry = await accountant.post('/fee-vouchers/reminders', body({ dryRun: true }));
-    expect(dry.status).toBe(201);
+    expect(dry.status).toBe(200);
     // s1, s2, s3 owe (s4 paid, s5 cancelled); s3's only guardian doesn't receive communication.
     expect(dry.body).toMatchObject({ vouchers: 3, toSend: 2, students: 2, guardians: 2, withoutContact: 1, recentlyReminded: 0, balance: 11000, sent: 0, channels: ['EMAIL'] });
     expect(await reminderMails()).toHaveLength(0);

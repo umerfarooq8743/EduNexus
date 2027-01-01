@@ -38,8 +38,8 @@ export function UserMenu() {
     <DropdownMenu>
       <DropdownMenuTrigger
         className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        aria-label="Account menu"
       >
+        <span className="sr-only">Account menu for {fullName}</span>
         <Avatar className="size-8 ring-2 ring-background">
           <AvatarFallback>{initials(user.firstName, user.lastName)}</AvatarFallback>
         </Avatar>

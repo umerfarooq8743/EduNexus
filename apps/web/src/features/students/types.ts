@@ -9,6 +9,7 @@ import type {
   GuardianRelationship,
   StudentStatus,
 } from '@school/shared';
+import type { WorkflowLink } from '@/features/workflows/types';
 
 export interface Address {
   line1?: string | null;
@@ -284,6 +285,8 @@ export interface CorrectionRow {
     /** Set when the record is a period mark rather than the daily one. */
     period: { name: string } | null;
   };
+  /** The approval workflow deciding this correction, when one is attached to corrections. */
+  workflow?: WorkflowLink | null;
 }
 
 // ── Period-wise attendance ────────────────────────────────────────────────────

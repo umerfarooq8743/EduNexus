@@ -234,6 +234,7 @@ export class FeeVouchersController {
 
   /** Remind guardians of unpaid vouchers (overdue, or due within N days). `dryRun` only counts who would be reached. */
   @Post('reminders')
+  @HttpCode(200)
   @RequirePermission('fees:edit')
   remind(@Scope() scope: DataScope, @ZodBody(feeRemindersSchema) body: FeeRemindersInput) {
     return this.reminders.send(scope, body);

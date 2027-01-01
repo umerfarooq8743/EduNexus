@@ -11,3 +11,6 @@ export const PAGE_SIZE_DEFAULT = 20;
 export const PAGE_SIZE_MAX = 100;
 
 export const PASSWORD_MIN_LENGTH = 10;
+
+/** Error `code` on a 403 when the organization requires two-step sign-in and the user hasn't turned it on yet. */
+export const TWO_STEP_SETUP_REQUIRED = 'TWO_STEP_SETUP_REQUIRED';

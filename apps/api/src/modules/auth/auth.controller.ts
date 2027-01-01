@@ -40,6 +40,7 @@ import { ZodBody } from '../../common/zod.js';
 import type { AccessContext } from '../access/access-context.js';
 import {
   Access,
+  AllowedBeforeTwoStep,
   AuthenticatedOnly,
   CurrentUser,
   Public,
@@ -84,10 +85,11 @@ export class AuthController {
     res.cookie(SESSION_COOKIE, session.token, { ...this.cookieBase(), httpOnly: true, maxAge });
     // Readable by the web app so it can echo it in the CSRF header.
     res.cookie(CSRF_COOKIE, generateToken(24), { ...this.cookieBase(), httpOnly: false, maxAge });
-    return { expiresAt: session.expiresAt };
+    return { expiresAt: session.expiresAt, twoStepSetupRequired: session.twoStepSetupRequired };
   }
 
   @AuthenticatedOnly()
+  @AllowedBeforeTwoStep()
   @Post('logout')
   @HttpCode(204)
   async logout(@CurrentUser() user: AuthenticatedUser, @Res({ passthrough: true }) res: Response) {
@@ -97,6 +99,7 @@ export class AuthController {
   }
 
   @AuthenticatedOnly()
+  @AllowedBeforeTwoStep()
   @Get('me')
   me(@CurrentUser() user: AuthenticatedUser, @Access() access: AccessContext) {
     return this.auth.me(user, access);
@@ -147,12 +150,14 @@ export class AuthController {
   }
 
   @AuthenticatedOnly()
+  @AllowedBeforeTwoStep()
   @Get('mfa')
   mfaStatus(@CurrentUser() user: AuthenticatedUser) {
     return this.mfa.status(user.id);
   }
 
   @AuthenticatedOnly()
+  @AllowedBeforeTwoStep()
   @Throttle(AUTH_THROTTLE)
   @Post('mfa/setup')
   @HttpCode(200)
@@ -161,6 +166,7 @@ export class AuthController {
   }
 
   @AuthenticatedOnly()
+  @AllowedBeforeTwoStep()
   @Throttle(AUTH_THROTTLE)
   @Post('mfa/enable')
   @HttpCode(200)

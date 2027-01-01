@@ -16,6 +16,7 @@ import { marksTemplate, readMarksCsv, type ImportedMark, type MarksImportResult 
 import { PageHeader } from '@/components/page-header';
 import { formatMarks, SheetStatusBadge } from '@/features/assessment/shared';
 import type { MarkSheetDetail } from '@/features/assessment/types';
+import { WorkflowNotice } from '@/features/workflows/shared';
 
 interface RowState {
   marks: string;
@@ -297,6 +298,7 @@ export default function MarksEntryPage({ params }: { params: Promise<{ id: strin
             {sheet.reviewedAt ? ` ${formatRelative(sheet.reviewedAt)}` : ''}.
           </p>
         )}
+        <WorkflowNotice workflow={data.workflow} className="text-sm text-muted-foreground" />
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           {[

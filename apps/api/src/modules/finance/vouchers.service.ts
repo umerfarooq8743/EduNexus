@@ -21,6 +21,7 @@ import { PrismaService } from '../../database/prisma.service.js';
 import type { AccessContext, DataScope } from '../access/access-context.js';
 import { AuditService } from '../audit/audit.service.js';
 import { NotificationEvents } from '../notifications/notification-events.js';
+import { ModuleApprovalsService } from '../workflows/module-approvals.service.js';
 import { STUDENT_BRIEF, assertCampus, financeCampuses, orgToday, yearOf } from './finance.helpers.js';
 import { LedgerService } from './ledger.service.js';
 import { transportFares } from '../transport/transport.service.js';
@@ -64,6 +65,7 @@ export class VouchersService {
     private readonly ledger: LedgerService,
     private readonly audit: AuditService,
     private readonly events: NotificationEvents,
+    private readonly approvals: ModuleApprovalsService,
   ) {}
 
   /**
@@ -366,15 +368,17 @@ export class VouchersService {
     });
     if (!v) throw new NotFoundException('Voucher not found.');
     const refundable = fromCents(toCents(v.paidAmount.toNumber()) - toCents(await activeRefunds(this.prisma, v.id)));
-    const [today, org] = await Promise.all([
+    // Refunds have their own permission; their existence and amount are hidden without it.
+    const refunds = access.hasAtCampus('fee_refunds:view', v.campusId) ? v.refunds : [];
+    const [today, org, links] = await Promise.all([
       orgToday(this.prisma, scope.organizationId),
       this.prisma.organization.findUnique({ where: { id: scope.organizationId }, select: { name: true, currency: true, logoUrl: true } }),
+      this.approvals.links(this.prisma, 'FEE_REFUND', refunds.map((r) => r.id)),
     ]);
     return present({
       ...withBalance(v, today),
       organization: org,
-      // Refunds have their own permission; their existence and amount are hidden without it.
-      refunds: access.hasAtCampus('fee_refunds:view', v.campusId) ? v.refunds : [],
+      refunds: refunds.map((r) => ({ ...r, workflow: links.get(r.id) ?? null })),
       refundable,
       canRefund: refundable > 0 && access.hasAtCampus('fee_refunds:create', v.campusId),
       canReceive: v.status !== 'CANCELLED' && access.hasAtCampus('fee_collection:create', v.campusId),

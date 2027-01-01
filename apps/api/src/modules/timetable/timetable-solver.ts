@@ -113,6 +113,9 @@ export class TimetableSolver {
           reject(new Error('The timetable solver failed unexpectedly.'));
         }
       });
+      // A solver that exits before reading its input (wrong interpreter, missing module) makes this write fail
+      // with EPIPE/EOF; without a handler that error would crash the whole API. 'close' reports the failure.
+      child.stdin.on('error', () => undefined);
       child.stdin.end(JSON.stringify(problem));
     });
   }

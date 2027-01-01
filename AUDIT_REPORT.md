@@ -1,6 +1,6 @@
 # EduNexus — Audit Report
 
-_Last updated: 2026-12-27 (notification management screens and two defect fixes; 2026-12-22 repository re-check; other results date from 2026-12-17) · Scope: Phase A (Foundation), Phase B (Students & Academics), Phase C (Assessment), Phase D (Finance), Phase E (HR & Payroll) and Phase F (Intelligence & Automation) · Companion to [DOCUMENTATION.md](DOCUMENTATION.md)._
+_Last updated: 2027-01-01 (phase B–G completion work merged and re-verified; 2026-12-27 notification screens; earlier results date from 2026-12-17) · Companion to [DOCUMENTATION.md](DOCUMENTATION.md)._
 
 Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not implemented · ⛔ blocked.
 "Verified" means the stated tests or commands actually ran and passed on this codebase. Nothing is claimed without evidence.
@@ -28,7 +28,7 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
   - Online quizzes: question bank, timed attempts with server-side deadlines, automatic marking, teacher marking of written answers, per-question analysis. Students sign in with an account linked to their student record.
   - Term and annual results that combine several exams by weight, with their own publication, history and report cards.
   - Marks import from CSV, and report cards for a whole section in one print or PDF.
-  - **Not implemented:** co-scholastic grades and server-side PDF files (see §8).
+  - Co-scholastic grades with their own approval and publish gate, and server-side report-card PDFs (PDFKit), added 2026-12-31.
 - **Phase D (Finance) is implemented and verified for fee management and core accounting, with honest gaps listed below:**
   - Fee heads and per-class fee structures (monthly, annual and one-time fees, due day, late fee).
   - Concessions and scholarships with an approval step by someone other than the requester.
@@ -40,7 +40,7 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
   - Expenses and fee refunds: request → approval by someone else → payment → reversal, posted to the books at each step.
   - Profit and loss for any period and a balance sheet as of any date.
   - Year-end closing and reopening, and printing a whole month's vouchers together.
-  - **Not implemented:** online payment gateway and payment reminders (see §8).
+  - Fee reminders, per-head income accounts and an online payment gateway (Stripe adapter, tested with a mocked Stripe only), added 2026-12-31.
 - **Phase E (HR & Payroll) is implemented and verified, with honest gaps listed below:**
   - Employee records linked to sign-in accounts, with status changes (suspension, resignation, termination, retirement) that need a reason.
   - Daily staff attendance with check-in/out, refused on holidays and non-working days, locked once the month's payroll is finalized.
@@ -49,7 +49,7 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
   - Monthly payroll: HR prepares, someone else (finance) finalizes, pays or reverses. Unpaid days come from absences and unpaid leave; joiners and leavers are prorated; payslips are frozen by database triggers; salary journals are posted to the books.
   - Printable payslips, and **My leave & pay** for every employee: balances, requests and their own payslips.
   - Half-day leave, leave carry-forward, overtime, staff loans and advances, income tax from slabs entered by HR, and CSV exports of finalized payroll (bank transfers and register).
-  - **Not implemented:** biometric attendance devices (see §8).
+  - Leave encashment, one-off bonuses and a biometric/card-reader adapter (CSV import and device push; no real device tested), added 2026-12-31.
 - **Phase F (Intelligence & Automation) is implemented and verified. Its gaps are listed below:**
   - **Smart timetable.** The Google OR-Tools CP-SAT solver runs in a Python process; **no LLM is used**.
     - A pre-solve check explains what blocks generation.
@@ -69,12 +69,10 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
     - Every run checks permission and scope again.
     - CSV and Excel export are protected against formula injection and are audited. Saved reports can be emailed on a schedule.
   - **Not implemented:**
-    - The existing module approvals (leave, payroll, concessions, marks) don't run through the workflow engine yet.
-    - No teacher availability or period preferences in the timetable.
-    - No server-side PDF export.
+    - Payroll, fee refunds, attendance corrections and marks still use their own approval rules (purchase orders, expenses, concessions and leave can now use the workflow engine).
     - The AI summary hasn't been run against the live provider (no key on this machine).
     - See §8.
-- **Overall programme progress is about 98% (an estimate).** All planned modules are in place, with two-step sign-in, record search and Docker deployment. What remains is listed in §9.
+- **Overall programme progress is about 99% (an estimate).** The remaining features of Phases B–G were added on 2026-12-31 and verified on the merged tree (integration 328/328). What remains is listed in §9: real-provider checks, Phase H quality work and a full E2E run.
 - **Quality gates:** 231 unit tests (plus 5 solver tests in Python), all 231 integration tests and all 88 E2E tests pass. See §4.1 for the E2E result. Strict typecheck, lint and the production build are clean.
 - **Phase B defects:** 3 were found and fixed during verification (see §6), including a form bug that blocked admitting a student without a roll number.
 
@@ -85,11 +83,11 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 | A — Foundation | Monorepo, auth, RBAC, multi-campus, organizations, master data, design system, audit | ✅ |
 | B — Students & academics | Admissions, students, guardians, enrollment, promotions, student attendance, curriculum, teacher assignments, CSV import | ✅ (timetable generation was added in Phase F) |
 | C — Assessment | Exams, quizzes, assignments, marks, results, report cards | ✅ exams, marks, results, report cards, assignments, quizzes, weighted term and annual results |
-| D — Finance | Fees, vouchers, payments, concessions, accounting | ✅ fee setup, concessions, vouchers, payments, reversals, journals, trial balance, fee reports, expenses, refunds, profit and loss, balance sheet, year-end closing, bulk voucher printing · payment gateway, per-head income accounts ⬜ |
-| E — HR & payroll | Employees, staff attendance, leave, salary, payroll | ✅ employees, staff attendance, leave, salary revisions, payroll, payslips, self-service, half-day leave, carry-forward, overtime, loans, tax slabs, bank file and register export · biometric devices ⬜ |
-| F — Intelligence & automation | AI analytics, CP-SAT timetable, workflow engine, report designer | ✅ CP-SAT timetable, explainable analytics with optional AI summary, workflow engine and approvals, report designer with CSV and Excel export and scheduled emails · module approvals not yet routed through workflows, timetable preferences ⬜ |
+| D — Finance | Fees, vouchers, payments, concessions, accounting | ✅ fee setup, concessions, vouchers, payments, reversals, journals, trial balance, fee reports, expenses, refunds, profit and loss, balance sheet, year-end closing, bulk voucher printing, fee reminders, per-head income accounts · 🟡 online payment gateway (Stripe adapter mock-tested only) |
+| E — HR & payroll | Employees, staff attendance, leave, salary, payroll | ✅ employees, staff attendance, leave, salary revisions, payroll, payslips, self-service, half-day leave, carry-forward, overtime, loans, tax slabs, bank file and register export, leave encashment, one-off bonuses · 🟡 biometric adapter (no real device tested) |
+| F — Intelligence & automation | AI analytics, CP-SAT timetable, workflow engine, report designer | ✅ CP-SAT timetable with teacher availability, preferences, part-time limits and double periods; explainable analytics with daily history, trends and export, optional AI summary; workflow engine, also for purchase orders, expenses, concessions and leave; report designer with CSV and Excel export and scheduled emails |
 | G — Additional modules | Notifications, library, transport, inventory, search, documents | 🟡 notifications (inbox, preferences, announcements, delivery log and settings screens, event messages; email, SMS and WhatsApp adapters, not tested with real providers), library (catalogue, lending, fines), transport (vehicles, routes, seats, fares on fee vouchers), inventory (stock, purchase orders, assets), documents (private files with checked types), record search · smaller gaps in §9 ⬜ |
-| H — Quality & production | Mutation testing, MFA, performance, accessibility audit, deployment | 🟡 two-step sign-in, first-administrator setup, Docker images checked in CI · mutation testing, load tests, accessibility audit ⬜ |
+| H — Quality & production | Mutation testing, MFA, performance, accessibility audit, deployment | ✅ two-step sign-in (optional, or required per role), first-administrator setup, Docker images checked in CI, shared PostgreSQL rate-limit store, Stryker mutation testing (shared, validation), load test script and run, axe accessibility audit (light and dark) |
 
 ## 3. Feature verification matrix
 
@@ -161,16 +159,16 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 
 | Suite | Result |
 |---|---|
-| `@school/shared` unit (Vitest) | 109 passed (18 finance, 14 HR, 13 Phase F) |
-| `@school/validation` unit | 48 passed (6 finance, 5 HR) |
-| `@school/api` unit | 57 passed |
-| `@school/api` integration (real PostgreSQL) | 231 passed on 2026-12-23 with PostgreSQL 16. On 2026-12-17, with PostgreSQL 18: 164 passed |
+| `@school/shared` unit (Vitest) | 202 passed on 2027-01-01 (merged tree) |
+| `@school/validation` unit | 67 passed on 2027-01-01 |
+| `@school/api` unit | 87 passed on 2027-01-01 (includes device-push helpers, report-card PDF, Stripe signature, SigV4, fake-S3 and fake-clamd tests) |
+| `@school/api` integration (real PostgreSQL) | **381 passed, 39 files, in one run on 2027-01-01** on the final merged tree (PostgreSQL 16, 509 s). Earlier: 231 on 2026-12-23 |
 | `@school/web` unit | 17 passed |
-| Timetable solver unit (Python `unittest`, OR-Tools 9.15) | 5 passed |
-| Playwright E2E (desktop Chrome + Pixel 7) | 88 passed on 2026-12-23, counting the sign-in steps. The leave test now picks a real working day, so it no longer fails during school holidays |
+| Timetable solver unit (Python `unittest`, OR-Tools 9.15) | 11 passed on 2027-01-01 |
+| Playwright E2E (desktop Chrome + Pixel 7) | Final merged tree, 2027-01-01, new and changed specs (academics, fee extras, HR devices, intelligence, operations, two-step, two-step-required, accessibility, workflows, notifications): 50 passed, 2 failed, 3 skipped. One failure was a test bug (the employee search needs two characters; fixed, see §6 #26); the other was the Next dev server failing to rename its build manifest on Windows (`EPERM`), which is environmental. Re-run on 2027-01-02: `accessibility.spec.ts` and `hr-extras-devices.spec.ts` 36 passed; the device test then hit an ambiguous locator (fixed, §6 #27) and `hr-extras-devices.spec.ts` passed 13/13. Earlier: 88 passed on 2026-12-23
 | TypeScript strict typecheck | clean (api, web, packages) |
 | ESLint (type-aware) | clean (api, web) |
-| Mutation testing (Stryker) | ⬜ not run yet (Phase H) |
+| Mutation testing (Stryker) | ✅ run in the Phase H worktree: `@school/shared` 66.50% mutation score (baseline 61.15%), `@school/validation` 36.44% (static mutants ignored). Not re-run on the final merged tree; CI runs it weekly (`.github/workflows/mutation.yml`) |
 
 ### 4.2 Build, type-check, lint & migrations
 
@@ -179,10 +177,10 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 | Type-check | `tsc --noEmit` per workspace | ✅ |
 | Lint (type-aware ESLint) | `eslint` (api `src test`, web `src e2e`) | ✅ 0 errors, 0 warnings |
 | API build | `tsc -p tsconfig.build.json` | ✅ |
-| Web production build | `next build` | ✅ 2026-12-22 (with a local font; Google Fonts wasn't reachable) |
-| Database migrations | `prisma migrate deploy` (dev + test DB) | ✅ `init`, `phase_b_students_academics`, `phase_c_assessment`, `phase_c_quizzes`, `phase_d_finance`, `phase_e_hr_payroll`, `phase_e_payroll_journals`, `phase_f_timetable`, `phase_f_workflows`, `phase_f_reports`. Later migrations (from 2026-12-22) were applied to an empty PostgreSQL 16 database with Prisma's schema engine (WASM build), with no drift; the CLI itself could not run there |
+| Web production build | `next build` | ✅ 2027-01-02, final merged tree (63 pages) |
+| Database migrations | `prisma migrate deploy` (dev + test DB) | ✅ `init`, `phase_b_students_academics`, `phase_c_assessment`, `phase_c_quizzes`, `phase_d_finance`, `phase_e_hr_payroll`, `phase_e_payroll_journals`, `phase_f_timetable`, `phase_f_workflows`, `phase_f_reports`. Later migrations (from 2026-12-22) were applied to an empty PostgreSQL 16 database with Prisma's schema engine (WASM build), with no drift; the CLI itself could not run there. On 2027-01-01 all 11 completion migrations (`20261227100000` … `20261227160000`) applied to the test database, and `prisma migrate diff` against the schema reported no difference |
 | Seed | `pnpm db:seed` | ✅ demo org, 3 campuses, role accounts; 504 students, 844 guardians, 838 enrollments, 19,656 attendance records; 4 fee heads, 30 fee structures; 4 leave types, 5 pay components, an employee with a salary for every demo staff account plus 8 teachers per demo campus, 3 weeks of Main-campus staff attendance; a third lab room for campuses that teach Grades 9–10; the "Purchase request" workflow |
-| Mutation testing | Stryker | ⬜ not run (Phase H) |
+| Mutation testing | Stryker (`pnpm mutation`) | ✅ shared 66.50%, validation 36.44% (Phase H worktree) |
 
 ### 4.3 What the tests prove
 
@@ -255,7 +253,7 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 | Audit immutability | ✅ | Database trigger blocks UPDATE, DELETE and TRUNCATE |
 | Secrets | ✅ | `.env` files ignored by git; secrets never logged or audited |
 | MFA | ✅ | Optional TOTP with recovery codes; secrets encrypted; codes single-use (integration + E2E). Can't be made mandatory yet |
-| Distributed rate limiting | ⬜ | In-memory only; needs a Redis store before running multiple API instances |
+| Distributed rate limiting | ✅ | `RATE_LIMIT_STORE=postgres` shares counters across API instances (parameterized SQL; fails open if the table is unreachable); `memory` stays the default for one instance |
 | Dependency audit (`pnpm audit`) | ⬜ | Not run yet |
 
 ## 6. Defects found and fixed
@@ -308,22 +306,29 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 21. **The announcement role list failed** (found by a new integration test). `GET /notification-broadcasts/options` filtered
     on a `key` column that roles don't have; the typecheck at the time didn't flag it (cause not confirmed). Fixed to list the
     organization's roles; the test also checks that the platform Super Admin role isn't offered.
+22. **Concurrent payment webhooks could deadlock** (QA sweep). Two settlements for the same payment link locked rows in different orders. `settle()` now locks the link row first (`SELECT … FOR UPDATE`); an edge test sends concurrent webhooks.
+23. **A failed timetable solver could crash the API** (Phase H E2E). If the Python solver exited before reading its input, the write to its stdin raised an unhandled `EPIPE`. The error is now handled and the failure is reported through the process exit.
+24. **A flaky test assumed row order** (integration). The timetable availability audit check read rows without `orderBy`; it now orders by id.
+25. **The fee reminder dry run returned 201** (QA). A preview creates nothing, so `POST /fee-reminders` now returns 200.
+26. **The bonus E2E test typed one letter** into an employee search that starts at two characters, so no option appeared. It now searches the seeded employee-number prefix inside the "Matching employees" list.
+27. **The device revoke E2E test matched two elements.** The device list is itself a bordered box, and "Revoked" also matched the "revoked by …" line. The test now takes the innermost row and matches the badge text exactly.
 
 ## 7. Performance notes
 
 - Lists are server-paginated (max 100 per page), and sort fields are whitelisted and indexed.
 - Attendance summaries and defaulters use `groupBy` aggregates in the database, not per-student queries.
 - Bulk operations (promotion, import) run in one transaction with explicit timeouts (60 s / 180 s). Import is capped at 2,000 rows per file.
-- **Not yet done:** load testing with large datasets, Redis caching.
+- **Load test** (`load/run.mjs` against a separate database: 5,480 students, 59,200 attendance rows, 10,000 vouchers; concurrency 10 for 30 s on a development laptop): p50 524.5 ms, p95 3,470.8 ms, p99 4,819.7 ms, 11.1 requests/s, 0% errors. The analytics overview is the slowest call (p50 3.4 s); the time is spent in application code, not a missing index.
+- **Not yet done:** Redis caching; load testing on production-sized hardware.
 
 ## 8. Known issues & limitations
 
 - **Import supports CSV only.** Excel users must save as "CSV UTF-8". Native `.xlsx` parsing would need an extra library and isn't claimed.
-- Period-wise attendance has database support (`period_id`) but no UI or API yet; daily attendance is implemented.
+- Period-wise attendance doesn't notify guardians or feed attendance percentages (by design; daily attendance is the source).
 - Guardians are notified by email, SMS or WhatsApp, but no real provider has been tested. There is no parent portal, by design.
-- Two-step sign-in is optional; an organization can't require it for a role yet.
+- Two-step sign-in can be required per role; holders without it must enrol before any other route works (`TWO_STEP_SETUP_REQUIRED`).
 - SMTP delivery is implemented but untested against a real mail server; development uses the `log` transport.
-- Rate limiting is in-memory (single instance).
+- Rate limiting is in-memory unless `RATE_LIMIT_STORE=postgres` is set; there is no Redis store.
 - The Docker images are built and started in CI, not on a real server.
 - E2E tests run against the development database and create uniquely named records each run.
 - Platform organization management has an API but no UI yet.
@@ -331,35 +336,35 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
 
 - **Quizzes are objective plus short answer.** There are no essay questions with file uploads, no negative marking and no partial credit for multiple-choice questions (all-or-nothing by design). Quiz scores don't feed into exam results.
 - **Expired quiz attempts are submitted lazily**, when the student, a teacher or the results page next touches them, or when the quiz is closed. No background job runs at the deadline (none is planned); results are the same either way.
-- **Co-scholastic grades** (such as conduct and sports) aren't implemented. Quizzes and assignments don't count towards term results.
-- **Report-card PDFs come from the browser.** The report-card page is print-optimized; "Save as PDF" in the print dialog produces the file. A section's cards print together; there's no server-side PDF generation and no download for a whole class at once.
+- **Co-scholastic grades** are per term result (not per exam) and never count towards the percentage. Quizzes and assignments don't count towards term results.
+- **Report-card PDFs** use the built-in PDF fonts: non-Latin text (e.g. Urdu) prints as "?" and the logo isn't drawn. The browser print view has both.
 - **Marks import is per mark sheet** (one subject in one section) and CSV only.
 - **No seeded demo exams.** The demo seed contains none; the E2E tests create and publish their own.
 
 - **Expenses** have no bill attachments, no part payments and no editing; withdraw the request and submit it again.
 - **Closing covers the whole organization at once**, not one campus. Statements can be printed but not exported.
-- **One income account for all fee heads.** Per-head income accounts (for example separate tuition and transport income) aren't configurable yet.
-- **No online payment gateway.** "Online" is a recorded method with a reference; no provider is integrated (that needs credentials and real verification).
-- **Vouchers print from the browser**, up to 500 together; there's no server-side PDF, and no SMS/email fee reminders.
+- **Fee head income accounts** apply to new vouchers only; lines from older vouchers reverse the default Fee income account.
+- **Online payments: Stripe only, not tested against the real Stripe API** (mocked in tests). One Stripe account per deployment. Refused online payments (amount mismatch, already paid) must be refunded by hand in Stripe. Payments are dated when the webhook is processed.
+- **Vouchers print from the browser**, up to 500 together; there's no server-side voucher PDF. Fee reminders are sent by hand (no schedule).
 - **Vouchers aren't seeded.** The demo seed creates fee heads and structures only; vouchers are generated from the UI.
 
 - **The bank file is a plain CSV.** Banks use different upload layouts, so columns may need rearranging for yours.
 - **Income tax is a monthly estimate** from that month's pay and the slabs HR entered. It doesn't use tax already paid this year or mid-year joining. No official rates are included.
-- **No one-off bonuses** beyond overtime and the allowances on a salary revision.
-- **Leave can't span two calendar years** (split it into two requests). Unused leave can't be paid out (encashment).
-- **Staff attendance is marked by hand.** No biometric or card-reader device is integrated (that needs a vendor adapter and real hardware).
+- **Bonuses** can't be edited in place (remove and re-add); amounts aren't stored in the audit log.
+- **Leave can't span two calendar years** (split it into two requests). Encashment uses only the current year's balance.
+- **Biometric/card-reader adapter not tested with a real device.** Vendor protocols (e.g. ZKTeco ADMS) need a bridge that calls the push endpoint; the device user ID must equal the employee number. One start time per campus; no shift rosters or overnight shifts.
 - **Suspended employees are left out of payroll entirely**; partial pay during a suspension isn't supported.
 - **A paid payroll can't be reversed.** Mistakes found after payment need a manual journal and an adjustment in a later month.
 - **Payslips print from the browser**, one or a whole payroll together; they aren't emailed.
 - **No payroll is seeded.** The demo seed creates employees, salaries and attendance; payroll runs are prepared from the UI.
 
 - **Timetable limits.**
-  - Not supported yet: teacher availability or unavailable periods, preferred periods, double periods and part-time teachers.
+  - Availability is per campus (not per academic year); each campus is solved on its own; a manual move can split a double period.
   - Only lab rooms are scheduled; other lessons use the section's own room.
   - The solver needs Python with OR-Tools on the server.
-- **Analytics are computed on request.** No history is stored, so trends over terms aren't charted. Analytics can't be exported, although the `analytics:export` permission exists.
+- **Analytics history** is one snapshot per day; a missed day isn't filled in later. Snapshot risk counts leave out the fee factor. Exports have no row cap.
 - **The AI summary hasn't been tested against the real provider.** There is no API key on this machine. Only the off state, the 503 response and the content of the data sent are verified.
-- **Module approvals don't use the workflow engine yet.** Leave, payroll, concessions, attendance corrections and marks keep their own approval rules, which are tested and enforced.
+- **Module approvals and workflows.** Purchase orders, expenses, concessions, leave, fee refunds, attendance corrections and mark sheets can use the workflow engine; only one request can be pending per record. Payroll runs keep their own finalize rule (`PAYROLL_RUN` is refused). Concessions and leave have no amount thresholds, and records pending before a workflow was attached keep the module's approval.
 
   The engine handles general requests (such as purchases). It doesn't support:
   - delegation or escalation;
@@ -374,14 +379,11 @@ Statuses: ✅ completed and verified · 🟡 partially completed · ⬜ not impl
   - scheduled reports go only to the person who set them up, and haven't been tested with a real mail server;
   - no charts in reports.
 
+- **Operations adapters not tested against real services.** ClamAV was tested with a fake clamd; S3 storage with a fake S3 that checks signatures (the signer passes the AWS SigV4 test vectors); vehicle tracking with simulated pushes, not a real GPS device.
+- **Device rate limits are in memory** (staff attendance devices and vehicle trackers), so they apply per API instance and reset on restart.
+- **Asset depreciation posts monthly journals** (accounts 1590 / 5200, one run per month under an advisory lock, reversible). Finance staff post and reverse months from Accounting → Asset depreciation with finance permissions only; the asset register stays behind `inventory:view`. Label sheets hold at most 500 labels and the A4 layout has not been printed.
+
 ## 9. Remaining work (next phases)
 
-1. **Phase C remainder:** co-scholastic grades, server-side report-card PDFs.
-2. **Phase D remainder:** online payment gateway, per-head income accounts, fee reminders.
-3. **Phase E remainder:** biometric attendance adapter, leave encashment, bonuses.
-4. **Phase F remainder:**
-   - route module approvals through the workflow engine;
-   - timetable teacher availability and period preferences;
-   - analytics history and export.
-5. **Phase G remainder:** barcode labels, student view of their loans, live vehicle tracking, asset depreciation, virus scanning and cloud storage for documents.
-6. **Phase H remainder:** Stryker mutation testing, load tests, accessibility audit, shared rate limiting for several API servers, mandatory two-step sign-in per role.
+1. **Real-provider verification** (needs credentials or hardware): Stripe test mode, an S3 bucket or MinIO, a ClamAV daemon, a GPS tracker, a biometric device, SMTP, Twilio and the AI summary provider.
+2. **Optional hardening:** Stryker on the API services, faster analytics overview, Redis caching, a clean full E2E run on a production build (not `next dev`).

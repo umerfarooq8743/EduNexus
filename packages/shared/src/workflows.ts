@@ -16,13 +16,16 @@ export const APPROVAL_ACTION_LABELS = {
 export type ApprovalActionType = keyof typeof APPROVAL_ACTION_LABELS;
 
 /** Module approval points a workflow can be attached to ("applies to"). */
-export const WORKFLOW_MODULES = ['PURCHASE_ORDER', 'EXPENSE', 'FEE_CONCESSION', 'LEAVE_REQUEST'] as const;
+export const WORKFLOW_MODULES = ['PURCHASE_ORDER', 'EXPENSE', 'FEE_CONCESSION', 'LEAVE_REQUEST', 'FEE_REFUND', 'ATTENDANCE_CORRECTION', 'MARK_SHEET'] as const;
 export type WorkflowModule = (typeof WORKFLOW_MODULES)[number];
 export const WORKFLOW_MODULE_LABELS: Record<WorkflowModule, string> = {
   PURCHASE_ORDER: 'Purchase orders',
   EXPENSE: 'Expense requests',
   FEE_CONCESSION: 'Fee concessions',
   LEAVE_REQUEST: 'Leave requests',
+  FEE_REFUND: 'Fee refunds',
+  ATTENDANCE_CORRECTION: 'Attendance corrections',
+  MARK_SHEET: 'Mark sheets',
 };
 /** Whether the module's records carry an amount that amount-based steps can use. */
 export const WORKFLOW_MODULE_HAS_AMOUNT: Record<WorkflowModule, boolean> = {
@@ -30,6 +33,9 @@ export const WORKFLOW_MODULE_HAS_AMOUNT: Record<WorkflowModule, boolean> = {
   EXPENSE: true,
   FEE_CONCESSION: false,
   LEAVE_REQUEST: false,
+  FEE_REFUND: true,
+  ATTENDANCE_CORRECTION: false,
+  MARK_SHEET: false,
 };
 
 /** One step of an approval chain. */

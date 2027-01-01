@@ -161,3 +161,8 @@ export function csvCell(value: unknown): string {
   if (typeof value === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
+
+/** A whole CSV file: a UTF-8 BOM (so Excel reads the encoding), `csvCell` cells, CRLF line ends and a final CRLF. */
+export function csvDocument(rows: readonly (readonly unknown[])[]): string {
+  return `\uFEFF${rows.map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
+}

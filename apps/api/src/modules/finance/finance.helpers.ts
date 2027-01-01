@@ -19,7 +19,7 @@ export function assertCampus(scope: DataScope, campusId: string): void {
   if (!fullCampusIds(scope).includes(campusId)) throw new NotFoundException('Not found.');
 }
 
-export async function orgToday(prisma: PrismaService, organizationId: string): Promise<string> {
+export async function orgToday(prisma: Pick<PrismaService, 'organization'>, organizationId: string): Promise<string> {
   const org = await prisma.organization.findUnique({ where: { id: organizationId }, select: { timezone: true } });
   return todayIn(org?.timezone);
 }

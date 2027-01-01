@@ -26,6 +26,8 @@ export const envSchema = z.object({
   AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(20),
   /** Punch pushes accepted per attendance device each minute (in memory, per API server). */
   DEVICE_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(60),
+  /** Where rate-limit counters live: `memory` (one API server) or `postgres` (shared by several servers). */
+  RATE_LIMIT_STORE: z.enum(['memory', 'postgres']).default('memory'),
   /** Python interpreter with OR-Tools installed (default: services/timetable-solver/.venv). */
   TIMETABLE_SOLVER_PYTHON: z.string().optional(),
   /** Path to services/timetable-solver/solver.py (default: found from the repository root). */

@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { TRANSPORT_DIRECTION_LABELS, csvCell, employeeName, monthRange } from '@school/shared';
+import { TRANSPORT_DIRECTION_LABELS, csvDocument, employeeName, monthRange } from '@school/shared';
 import type { AllocationInput, AllocationListQuery, EndAllocationInput, RouteInput, TransportListQuery, TransportSettingsInput, UpdateRouteInput, UpdateVehicleInput, VehicleInput } from '@school/validation';
 import { Prisma } from '../../generated/prisma/client.js';
 import { addDays, fromDateOnly, present, toDateOnly } from '../../common/dates.js';
@@ -240,7 +240,7 @@ export class TransportService {
       }),
     ];
     await this.audit.record({ action: 'EXPORT', module: 'transport', entityType: 'TransportRoute', entityId: id, campusId: r.campusId, summary: `Exported the student list of route ${r.name} (${rows.length} students)` });
-    return { filename: `route-${r.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'list'}.csv`, csv: `\uFEFF${lines.map((l) => l.map(csvCell).join(',')).join('\r\n')}\r\n` };
+    return { filename: `route-${r.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'list'}.csv`, csv: csvDocument(lines) };
   }
 
   // ── Seats ──────────────────────────────────────────────────────────────────

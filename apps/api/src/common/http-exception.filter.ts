@@ -15,6 +15,8 @@ interface ErrorBody {
   error: string;
   message: string;
   issues?: unknown;
+  /** Machine-readable reason the UI acts on, e.g. TWO_STEP_SETUP_REQUIRED. */
+  code?: string;
   requestId?: string;
 }
 
@@ -91,6 +93,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
           error: typeof r['error'] === 'string' ? r['error'] : (HttpStatus[status] ?? 'Error'),
           message,
           ...(r['issues'] ? { issues: r['issues'] } : {}),
+          ...(typeof r['code'] === 'string' && /^[A-Z_]{1,40}$/.test(r['code']) ? { code: r['code'] } : {}),
         };
       }
       return {

@@ -4,7 +4,7 @@ import {
   ANALYTICS_SNAPSHOT_SOURCE_LABELS,
   REPORT_FORMAT_LABELS,
   RISK_LEVEL_LABELS,
-  csvCell,
+  csvDocument,
   type ReportFormat,
 } from '@school/shared';
 import type { AnalyticsExportInput } from '@school/validation';
@@ -203,7 +203,7 @@ export class AnalyticsExportService {
             filename,
             type: 'text/csv; charset=utf-8',
             // UTF-8 with a BOM (so Excel reads it correctly) and CRLF line ends, like report exports.
-            data: Buffer.from(`\uFEFF${[columns.map((c) => csvCell(c.label)), ...rows.map((r) => r.map(csvCell))].map((l) => l.join(',')).join('\r\n')}\r\n`),
+            data: Buffer.from(csvDocument([columns.map((c) => c.label), ...rows])),
           };
     const filters = Object.fromEntries(Object.entries({ campusId: q.campusId, sectionId: q.sectionId, level: q.level, search: q.search, academicYearId: q.academicYearId, from: q.from, to: q.to }).filter(([, v]) => v !== undefined));
     await this.audit.record({

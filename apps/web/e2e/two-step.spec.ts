@@ -57,7 +57,7 @@ test('two-step sign-in: turn on, sign in with a recovery code, turn off', async 
 test('the search box finds students by name', async ({ browser }) => {
   const page = await browser.newPage({ storageState: storageFor('campusAdmin') });
   await page.goto('/dashboard');
-  await page.getByRole('button', { name: 'Search and run commands' }).click();
+  await page.getByRole('button', { name: /Search or jump to/ }).click();
   await page.getByPlaceholder(/Type a page/).fill('ali');
   const students = page.getByRole('group', { name: 'Students' }).getByRole('option').filter({ hasText: /-\d{4}-/ });
   await students.first().click();

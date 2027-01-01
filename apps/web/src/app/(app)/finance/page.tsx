@@ -19,6 +19,7 @@ import { useCampusesWith } from '@/features/admissions/dialogs';
 import { Money, todayLocal } from '@/features/fees/shared';
 import { ClosingTab } from '@/features/finance/closing';
 import { BalanceSheetTab, IncomeStatementTab } from '@/features/finance/statements';
+import { DepreciationRuns } from '@/features/inventory/depreciation-posting';
 import type { JournalEntry, LedgerAccount, TrialBalance } from '@/features/fees/types';
 
 const useAccounts = () => useQuery({ queryKey: ['finance', 'accounts'], queryFn: () => api.get<{ items: LedgerAccount[] }>('/finance/accounts') });
@@ -412,6 +413,7 @@ export default function AccountingPage() {
           <TabsTrigger value="trial-balance">Trial balance</TabsTrigger>
           <TabsTrigger value="profit-loss">Profit and loss</TabsTrigger>
           <TabsTrigger value="balance-sheet">Balance sheet</TabsTrigger>
+          <TabsTrigger value="depreciation">Asset depreciation</TabsTrigger>
           <TabsTrigger value="closing">Year end</TabsTrigger>
         </TabsList>
         <TabsContent value="journals" className="mt-4">
@@ -428,6 +430,10 @@ export default function AccountingPage() {
         </TabsContent>
         <TabsContent value="balance-sheet" className="mt-4">
           <BalanceSheetTab />
+        </TabsContent>
+        {/* Finance staff post depreciation from here; the asset register itself stays behind inventory:view. */}
+        <TabsContent value="depreciation" className="mt-4">
+          <DepreciationRuns />
         </TabsContent>
         <TabsContent value="closing" className="mt-4">
           <ClosingTab />

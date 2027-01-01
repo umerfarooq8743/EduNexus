@@ -1,6 +1,7 @@
 import { ConflictException, HttpException, HttpStatus, Inject, Injectable, Logger, NotFoundException, UnauthorizedException, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { VEHICLE_LOCATION_FUTURE_SECONDS } from '@school/shared';
 import { vehicleLocationPushSchema, type TrackingDeviceInput } from '@school/validation';
+import { PerMinuteLimiter, bearerToken } from '../../common/device-push.js';
 import { ZodValidationPipe } from '../../common/zod.js';
 import { ENV, type Env } from '../../config/env.js';
 import { present } from '../../common/dates.js';
@@ -30,7 +31,7 @@ export class VehicleLocationsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('VehicleLocations');
   private timer: NodeJS.Timeout | undefined;
   /** Requests per device in the current minute (in memory, like the other rate limits). */
-  private readonly hits = new Map<string, { minute: number; count: number }>();
+  private readonly limiter = new PerMinuteLimiter();
 
   constructor(
     @Inject(ENV) private readonly env: Env,
@@ -102,7 +103,7 @@ export class VehicleLocationsService implements OnModuleInit, OnModuleDestroy {
 
   /** The token is checked before the body, so unknown callers learn nothing about the format. */
   async push(authorization: string | undefined, body: unknown) {
-    const token = /^Bearer\s+(\S+)$/i.exec(authorization ?? '')?.[1];
+    const token = bearerToken(authorization);
     if (!token?.startsWith(TOKEN_PREFIX)) throw new UnauthorizedException('Send the device token as "Authorization: Bearer <token>".');
     const tracker = await this.prisma.vehicleTracker.findUnique({ where: { tokenHash: hashToken(token) }, select: { id: true, organizationId: true, vehicleId: true, revokedAt: true } });
     if (!tracker || tracker.revokedAt) throw new UnauthorizedException('This device token is not valid or was revoked.');
@@ -122,14 +123,7 @@ export class VehicleLocationsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private limit(trackerId: string) {
-    const minute = Math.floor(Date.now() / 60_000);
-    const h = this.hits.get(trackerId);
-    if (!h || h.minute !== minute) {
-      this.hits.set(trackerId, { minute, count: 1 });
-      if (this.hits.size > 10_000) for (const [k, v] of this.hits) if (v.minute !== minute) this.hits.delete(k);
-      return;
-    }
-    if (++h.count > this.env.VEHICLE_LOCATION_RATE_PER_MINUTE) throw new HttpException('This device is sending too often. Send at most one request every few seconds.', HttpStatus.TOO_MANY_REQUESTS);
+    if (!this.limiter.hit(trackerId, this.env.VEHICLE_LOCATION_RATE_PER_MINUTE)) throw new HttpException('This device is sending too often. Send at most one request every few seconds.', HttpStatus.TOO_MANY_REQUESTS);
   }
 
   /** Deletes positions older than the retention period. Returns how many were removed. */

@@ -10,7 +10,7 @@ import { Eye, EyeOff, GraduationCap } from 'lucide-react';
 import { loginSchema, type LoginInput } from '@school/validation';
 import { Button } from '@school/ui/button';
 import { Input } from '@school/ui/form-controls';
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError, TWO_STEP_SETUP_PATH } from '@/lib/api';
 import { Field, FormError } from '@/components/form';
 
 function LoginForm() {
@@ -27,9 +27,10 @@ function LoginForm() {
   const onSubmit = form.handleSubmit(async (values) => {
     setError(undefined);
     try {
-      await api.post('/auth/login', values);
+      const { twoStepSetupRequired } = await api.post<{ twoStepSetupRequired?: boolean }>('/auth/login', values);
       const next = params.get('next');
-      router.replace(next && next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard');
+      if (twoStepSetupRequired) router.replace(TWO_STEP_SETUP_PATH);
+      else router.replace(next && next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard');
       router.refresh();
     } catch (e) {
       const code = e instanceof ApiError ? e.issues.find((i) => i.path === 'code') : undefined;

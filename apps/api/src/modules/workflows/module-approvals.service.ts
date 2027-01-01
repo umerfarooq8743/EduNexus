@@ -63,10 +63,14 @@ const TABLES: Record<WorkflowModule, string> = {
   EXPENSE: 'expenses',
   FEE_CONCESSION: 'student_concessions',
   LEAVE_REQUEST: 'leave_requests',
+  FEE_REFUND: 'fee_refunds',
+  ATTENDANCE_CORRECTION: 'attendance_corrections',
+  MARK_SHEET: 'mark_sheets',
 };
 
 /**
- * Connects module approvals (purchase orders, expenses, fee concessions, leave) to the workflow engine.
+ * Connects module approvals (purchase orders, expenses, fee concessions, leave, fee refunds, attendance corrections
+ * and mark sheets) to the workflow engine.
  * Modules call `start` when a record is submitted and register a handler that the engine calls when the
  * workflow's last step approves, a step rejects, or the requester cancels. Without an active workflow for
  * the module nothing changes: `start` returns null and the module approves as before.
@@ -139,19 +143,24 @@ export class ModuleApprovalsService {
     if (requestId) this.events.fire('Approval', () => this.events.approvalRequested(requestId));
   }
 
-  /** The workflow request behind each record (any status), keyed by record id. */
+  /**
+   * The workflow request behind each record (any status), keyed by record id. A record can be submitted again after a
+   * rejection (a mark sheet returned for changes), so the latest request is the one shown.
+   */
   async links(db: Tx, module: WorkflowModule, recordIds: readonly string[]): Promise<Map<string, WorkflowLink>> {
     const out = new Map<string, WorkflowLink>();
     if (!recordIds.length) return out;
     const rows = await db.approvalRequest.findMany({
       where: { moduleKey: module, recordId: { in: [...new Set(recordIds)] } },
       select: { id: true, number: true, status: true, steps: true, currentStep: true, recordId: true, definition: { select: { name: true } } },
+      orderBy: [{ submittedAt: 'desc' }, { number: 'desc' }],
     });
     if (!rows.length) return out;
     const current = (r: (typeof rows)[number]) => (r.status === 'PENDING' ? (r.steps as unknown as WorkflowStep[])[r.currentStep] : undefined);
     const roleIds = [...new Set(rows.map((r) => current(r)?.roleId).filter((id): id is string => !!id))];
     const roles = new Map((roleIds.length ? await db.role.findMany({ where: { id: { in: roleIds } }, select: { id: true, name: true } }) : []).map((r) => [r.id, r.name]));
     for (const r of rows) {
+      if (out.has(r.recordId!)) continue; // an older request for the same record
       const step = current(r);
       out.set(r.recordId!, {
         requestId: r.id,

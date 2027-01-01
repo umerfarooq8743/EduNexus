@@ -3,6 +3,7 @@ import { ENV, type Env } from '../../config/env.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import type { AuthenticatedUser } from '../access/access.decorators.js';
 import { generateToken, hashToken } from './crypto.js';
+import { requiredTwoStepAssignments } from './two-step-policy.js';
 
 /** Refresh `last_seen_at` at most this often, to avoid a write on every request. */
 const TOUCH_INTERVAL_MS = 60_000;
@@ -62,7 +63,10 @@ export class SessionService {
             deletedAt: true,
             organizationId: true,
             isPlatformAdmin: true,
+            mfaEnabledAt: true,
             organization: { select: { status: true } },
+            // One is enough to know that a role requires two-step sign-in.
+            roles: { where: requiredTwoStepAssignments(), select: { id: true }, take: 1 },
           },
         },
       },
@@ -95,6 +99,8 @@ export class SessionService {
       organizationId: user.organizationId,
       isPlatformAdmin: user.isPlatformAdmin,
       sessionId: session.id,
+      // Without MFA_ENCRYPTION_KEY nobody could turn it on, so the requirement can't apply (see documentation).
+      twoStepSetupRequired: !!this.env.MFA_ENCRYPTION_KEY && !user.mfaEnabledAt && user.roles.length > 0,
     };
   }
 

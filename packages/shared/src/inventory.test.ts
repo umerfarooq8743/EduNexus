@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { depreciationForPeriod, depreciationOn, depreciationSchedule, orderStatusAfterReceipt, orderValue, wholeMonthsBetween } from './inventory.js';
+import { journalProblem } from './finance.js';
+import { DEPRECIATION_RUN_STATUSES, DEPRECIATION_RUN_STATUS_LABELS, depreciationForPeriod, depreciationJournalLines, depreciationOn, depreciationSchedule, monthDepreciation, orderStatusAfterReceipt, orderValue, wholeMonthsBetween } from './inventory.js';
 
 const line = (quantity: number, unitPrice: number, received = 0) => ({ quantity, unitPrice, received });
 
@@ -77,5 +78,57 @@ describe('straight-line depreciation', () => {
       [2026, 11, 87_000],
       [2027, 2, 81_000],
     ]);
+  });
+});
+
+describe('posting a month of depreciation', () => {
+  const laptop = { cost: 120_000, salvageValue: 12_000, usefulLifeMonths: 36, startDate: '2026-01-15' };
+  const chair = { cost: 1000, salvageValue: 0, usefulLifeMonths: 7, startDate: '2026-01-01' };
+  const months = (from: number, to: number) => Array.from({ length: (to - from + 1) * 12 }, (_, i) => `${from + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`);
+
+  it("charges each asset's month and totals in cents", () => {
+    const feb = monthDepreciation([{ id: 'lap', asset: laptop }, { id: 'chair', asset: chair }], '2026-02');
+    expect(feb).toEqual({ from: '2026-02-01', to: '2026-02-28', lines: [{ id: 'lap', amount: 3000 }, { id: 'chair', amount: 142.86 }], total: 3142.86 });
+    expect(monthDepreciation([{ id: 'chair', asset: chair }], '2026-03')).toMatchObject({ lines: [{ id: 'chair', amount: 142.85 }], total: 142.85 });
+  });
+
+  it('leaves out assets with nothing to charge', () => {
+    // Bought in the month: no whole month yet.
+    expect(monthDepreciation([{ id: 'lap', asset: laptop }], '2026-01')).toEqual({ from: '2026-01-01', to: '2026-01-31', lines: [], total: 0 });
+    // Not bought yet, and long after it is fully depreciated.
+    expect(monthDepreciation([{ id: 'lap', asset: laptop }], '2025-12').lines).toEqual([]);
+    expect(monthDepreciation([{ id: 'lap', asset: laptop }], '2030-06').lines).toEqual([]);
+    // Disposed of on 20 April: April still charges the month that ended on the 15th, May charges nothing.
+    const sold = { ...laptop, disposedOn: '2026-04-20' };
+    expect(monthDepreciation([{ id: 'lap', asset: sold }], '2026-04').total).toBe(3000);
+    expect(monthDepreciation([{ id: 'lap', asset: sold }], '2026-05').lines).toEqual([]);
+  });
+
+  it('adds up, month by month, to exactly cost minus salvage', () => {
+    const all = months(2025, 2030).map((m) => monthDepreciation([{ id: 'lap', asset: laptop }, { id: 'chair', asset: chair }], m));
+    expect(all.reduce((t, m) => t + Math.round(m.total * 100), 0) / 100).toBe(108_000 + 1000);
+    // The last laptop month stops at the salvage value (Jan 2029 is month 36).
+    expect(monthDepreciation([{ id: 'lap', asset: laptop }], '2029-01').total).toBe(3000);
+    expect(monthDepreciation([{ id: 'lap', asset: laptop }], '2029-02').total).toBe(0);
+    // Same as the register for the year.
+    expect(months(2027, 2027).reduce((t, m) => t + monthDepreciation([{ id: 'lap', asset: laptop }], m).total, 0)).toBe(depreciationForPeriod(laptop, '2027-01-01', '2027-12-31'));
+  });
+
+  it('handles leap years and month ends', () => {
+    const monthEnd = { cost: 1200, salvageValue: 0, usefulLifeMonths: 12, startDate: '2027-12-31' };
+    expect(monthDepreciation([{ id: 'a', asset: monthEnd }], '2028-02')).toMatchObject({ to: '2028-02-29', total: 100 });
+  });
+
+  it('debits the expense and credits accumulated depreciation, balanced', () => {
+    const lines = depreciationJournalLines(3142.86, { expense: 'exp', accumulated: 'acc' });
+    expect(lines).toEqual([
+      { accountId: 'exp', debit: 3142.86, credit: 0 },
+      { accountId: 'acc', debit: 0, credit: 3142.86 },
+    ]);
+    expect(journalProblem(lines)).toBeNull();
+  });
+
+  it('labels every run status', () => {
+    expect(DEPRECIATION_RUN_STATUSES.map((s) => DEPRECIATION_RUN_STATUS_LABELS[s])).toEqual(['Posted', 'Reversed']);
   });
 });

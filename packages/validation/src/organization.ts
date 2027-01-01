@@ -79,3 +79,12 @@ export const createCampusSchema = campusSchema;
 export type CreateCampusInput = z.infer<typeof createCampusSchema>;
 export const updateCampusSchema = campusSchema.partial();
 export type UpdateCampusInput = z.infer<typeof updateCampusSchema>;
+
+/** Roles whose holders must use two-step sign-in. Replaces the whole list. */
+export const twoStepPolicySchema = z.object({
+  roleIds: z
+    .array(idSchema)
+    .max(200)
+    .refine((ids) => new Set(ids).size === ids.length, 'Each role can be listed only once'),
+});
+export type TwoStepPolicyInput = z.infer<typeof twoStepPolicySchema>;

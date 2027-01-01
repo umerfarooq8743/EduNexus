@@ -6,12 +6,13 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { CAMPUS_HEADER, CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE } from '@school/shared';
+import { CAMPUS_HEADER, CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE, TWO_STEP_SETUP_REQUIRED } from '@school/shared';
 import type { Request } from 'express';
 import { RequestContext } from '../../common/request-context.js';
 import { safeEqual } from '../auth/crypto.js';
 import { SessionService } from '../auth/session.service.js';
 import {
+  ALLOWED_BEFORE_TWO_STEP,
   IS_AUTHENTICATED_ONLY,
   IS_PUBLIC,
   REQUIRED_PERMISSION,
@@ -57,6 +58,16 @@ export class AccessGuard implements CanActivate {
       if (!header || !cookie || !safeEqual(header, cookie)) {
         throw new ForbiddenException('Security check failed. Refresh the page and try again.');
       }
+    }
+
+    // Mandatory two-step sign-in: until it's on, the session reaches only the enrolment routes.
+    if (user.twoStepSetupRequired && !this.reflector.getAllAndOverride<boolean>(ALLOWED_BEFORE_TWO_STEP, targets)) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        error: 'Forbidden',
+        message: 'Your organization requires two-step sign-in for your role. Turn it on to continue.',
+        code: TWO_STEP_SETUP_REQUIRED,
+      });
     }
 
     // Platform admins may act inside a specific organization.

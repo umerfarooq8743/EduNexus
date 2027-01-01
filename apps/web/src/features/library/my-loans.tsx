@@ -1,6 +1,7 @@
 'use client';
 
 import { BookOpen } from 'lucide-react';
+import type { LibraryFineStatus } from '@school/shared';
 import { Alert, Badge, Card, CardContent } from '@school/ui/display';
 import { EmptyState, PageHeader } from '@/components/page-header';
 import { Money } from '@/features/fees/shared';
@@ -14,7 +15,7 @@ export interface MyLoan {
   returnedOn: string | null;
   isLost: boolean;
   fineAmount: number;
-  fineStatus: 'NONE' | 'DUE' | 'PAID' | 'WAIVED';
+  fineStatus: LibraryFineStatus;
   isOverdue: boolean;
   fineToday: number;
   copy: { accessionNumber: string; book: { title: string; author: string } };
@@ -32,7 +33,7 @@ export interface MyLibrary {
   } | null;
 }
 
-const FINE_TEXT = { NONE: '', DUE: 'unpaid', PAID: 'paid', WAIVED: 'waived' } as const;
+const FINE_TEXT: Record<LibraryFineStatus, string> = { NONE: '', DUE: 'unpaid', PAID: 'paid', WAIVED: 'waived' };
 
 function LoanRow({ l }: { l: MyLoan }) {
   return (

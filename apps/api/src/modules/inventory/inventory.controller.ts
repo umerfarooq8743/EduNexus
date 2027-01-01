@@ -4,13 +4,16 @@ import { ApiTags } from '@nestjs/swagger';
 import {
   assetLabelsQuerySchema,
   assetListQuerySchema,
+  depreciationPostSchema,
   depreciationReportSchema,
+  depreciationRunListQuerySchema,
   assetSchema,
   listQuerySchema,
   orderBillSchema,
   orderDecisionSchema,
   orderListQuerySchema,
   purchaseOrderSchema,
+  reverseJournalSchema,
   receiveOrderSchema,
   stockItemSchema,
   stockListQuerySchema,
@@ -21,13 +24,16 @@ import {
   type AssetInput,
   type AssetLabelsQuery,
   type AssetListQuery,
+  type DepreciationPostInput,
   type DepreciationReportInput,
+  type DepreciationRunListQuery,
   type ListQuery,
   type OrderBillInput,
   type OrderDecisionInput,
   type OrderListQuery,
   type PurchaseOrderInput,
   type ReceiveOrderInput,
+  type ReverseJournalInput,
   type StockItemInput,
   type StockListQuery,
   type StockMovementInput,
@@ -38,6 +44,7 @@ import {
 import { ZodBody, ZodQuery } from '../../common/zod.js';
 import type { AccessContext, DataScope } from '../access/access-context.js';
 import { Access, CurrentUser, RequirePermission, Scope, type AuthenticatedUser } from '../access/access.decorators.js';
+import { DepreciationPostingService } from './depreciation-posting.service.js';
 import { InventoryService } from './inventory.service.js';
 
 const uuid = new ParseUUIDPipe();
@@ -45,7 +52,10 @@ const uuid = new ParseUUIDPipe();
 @ApiTags('Inventory')
 @Controller('inventory')
 export class InventoryController {
-  constructor(private readonly inventory: InventoryService) {}
+  constructor(
+    private readonly inventory: InventoryService,
+    private readonly depreciationPosting: DepreciationPostingService,
+  ) {}
 
   @Get('suppliers')
   @RequirePermission('inventory:view')
@@ -158,7 +168,7 @@ export class InventoryController {
     return this.inventory.assets(scope, q);
   }
 
-  /** Straight-line depreciation for a period (register only; nothing is posted). */
+  /** Straight-line depreciation for a period (register; months are posted through the runs below). */
   @Get('assets/depreciation')
   @RequirePermission('inventory:view')
   depreciation(@Scope() scope: DataScope, @ZodQuery(depreciationReportSchema) q: DepreciationReportInput) {
@@ -173,6 +183,33 @@ export class InventoryController {
     res.setHeader('content-type', 'text/csv; charset=utf-8');
     res.setHeader('content-disposition', `attachment; filename="${filename}"`);
     return csv;
+  }
+
+  /** Months of depreciation posted to the books, by campus. */
+  @Get('assets/depreciation/runs')
+  @RequirePermission('finance:view')
+  depreciationRuns(@Scope() scope: DataScope, @ZodQuery(depreciationRunListQuerySchema) q: DepreciationRunListQuery) {
+    return this.depreciationPosting.runs(scope, q);
+  }
+
+  @Post('assets/depreciation/runs/preview')
+  @HttpCode(200)
+  @RequirePermission('finance:create')
+  previewDepreciationRun(@Scope() scope: DataScope, @ZodBody(depreciationPostSchema) body: DepreciationPostInput) {
+    return this.depreciationPosting.preview(scope, body);
+  }
+
+  /** One journal per campus for the month: debit depreciation, credit accumulated depreciation. */
+  @Post('assets/depreciation/runs')
+  @RequirePermission('finance:create')
+  postDepreciationRun(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @ZodBody(depreciationPostSchema) body: DepreciationPostInput) {
+    return this.depreciationPosting.post(scope, user.id, body);
+  }
+
+  @Post('assets/depreciation/runs/:id/reverse')
+  @RequirePermission('finance:approve')
+  reverseDepreciationRun(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @Param('id', uuid) id: string, @ZodBody(reverseJournalSchema) body: ReverseJournalInput) {
+    return this.depreciationPosting.reverse(scope, user.id, id, body);
   }
 
   @Get('assets/labels')

@@ -25,6 +25,14 @@ export const Public = () => SetMetadata(IS_PUBLIC, true);
 /** Route only needs a valid session (own profile, own sessions, logout). */
 export const AuthenticatedOnly = () => SetMetadata(IS_AUTHENTICATED_ONLY, true);
 
+export const ALLOWED_BEFORE_TWO_STEP = 'access:before-two-step';
+
+/**
+ * Route stays reachable while the user must still turn on two-step sign-in (their role requires it):
+ * only sign-out, the session bootstrap and the enrolment steps. Every other route answers 403.
+ */
+export const AllowedBeforeTwoStep = () => SetMetadata(ALLOWED_BEFORE_TWO_STEP, true);
+
 /** Route requires a permission. Routes with no access decorator are denied by default. */
 export const RequirePermission = (
   permission: PermissionKey,
@@ -39,6 +47,8 @@ export interface AuthenticatedUser {
   organizationId: string | null;
   isPlatformAdmin: boolean;
   sessionId: string;
+  /** A role of this user requires two-step sign-in and it isn't on yet: only enrolment routes are open. */
+  twoStepSetupRequired: boolean;
 }
 
 declare module 'express' {

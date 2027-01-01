@@ -129,7 +129,7 @@ describe('teacher availability setup', () => {
     expect((await admin.put(`/timetables/setup/availability/${t2}`, t2Rules)).status).toBe(200);
     expect((await admin.put(`/timetables/setup/availability/${t2}`, { ...t2Rules, slots: [] })).body.rule).toBeNull();
     expect(await t.prisma.teacherAvailability.count({ where: { teacherId: t2 } })).toBe(0);
-    const audits = await t.prisma.auditLog.findMany({ where: { organizationId: org.organizationId, entityType: 'TeacherAvailability' }, select: { action: true, summary: true } });
+    const audits = await t.prisma.auditLog.findMany({ where: { organizationId: org.organizationId, entityType: 'TeacherAvailability' }, orderBy: { id: 'asc' }, select: { action: true, summary: true } });
     expect(audits.map((a) => a.action).sort()).toEqual(['DELETE', 'UPDATE', 'UPDATE', 'UPDATE']);
     expect(audits.find((a) => a.action === 'UPDATE')!.summary).toBe('Set the timetable availability of Ayesha Khan: 6 unavailable, 1 avoided and 0 preferred periods; at most 3 a day');
   });

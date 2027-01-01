@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import type { MfaDisableInput, MfaEnableInput, MfaSetupInput } from '@school/validation';
 import { ENV, type Env } from '../../config/env.js';
 import { PrismaService } from '../../database/prisma.service.js';
@@ -7,6 +7,7 @@ import type { AuthenticatedUser } from '../access/access.decorators.js';
 import { AuditService } from '../audit/audit.service.js';
 import { hashToken, verifyPassword } from './crypto.js';
 import { decryptSecret, encryptSecret, matchTotp, newRecoveryCode, newTotpSecret, otpauthUri } from './totp.js';
+import { rolesRequiringTwoStep } from './two-step-policy.js';
 
 const RECOVERY_CODES = 10;
 const ISSUER = 'EduNexus';
@@ -31,11 +32,24 @@ export class MfaService {
   }
 
   async status(userId: string) {
-    const [user, codesLeft] = await Promise.all([
+    const [user, codesLeft, requiredBy] = await Promise.all([
       this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { mfaEnabledAt: true } }),
       this.prisma.mfaRecoveryCode.count({ where: { userId, usedAt: null } }),
+      this.requiredBy(userId),
     ]);
-    return { available: this.key !== null, enabledAt: user.mfaEnabledAt, recoveryCodesLeft: user.mfaEnabledAt ? codesLeft : 0 };
+    return {
+      available: this.key !== null,
+      enabledAt: user.mfaEnabledAt,
+      recoveryCodesLeft: user.mfaEnabledAt ? codesLeft : 0,
+      /** The organization requires it for one of the user's roles: it must be on and can't be turned off. */
+      required: requiredBy.length > 0,
+      requiredBy,
+    };
+  }
+
+  /** Roles of the user that require two-step sign-in. Empty when the server can't do two-step sign-in at all. */
+  async requiredBy(userId: string): Promise<string[]> {
+    return this.key ? rolesRequiringTwoStep(this.prisma, userId) : [];
   }
 
   /** Step 1: a new secret for the app. It isn't used for sign-in until a code from it is confirmed. */
@@ -57,6 +71,7 @@ export class MfaService {
     const step = matchTotp(decryptSecret(u.mfaSecret, key, user.id), input.code);
     if (step === null) throw fieldError('code', 'This code is not right. Check the time on your phone and try the newest code.');
     const recoveryCodes = Array.from({ length: RECOVERY_CODES }, newRecoveryCode);
+    const requiredBy = await this.requiredBy(user.id);
     await this.prisma.$transaction(async (tx) => {
       const { count } = await tx.user.updateMany({ where: { id: user.id, mfaEnabledAt: null, mfaSecret: u.mfaSecret }, data: { mfaEnabledAt: new Date(), mfaLastStep: step } });
       if (!count) throw new ConflictException('The setup changed in the meantime. Start again.');
@@ -64,12 +79,17 @@ export class MfaService {
       await tx.mfaRecoveryCode.createMany({ data: recoveryCodes.map((c) => ({ userId: user.id, codeHash: hashToken(c) })) });
       // Other devices signed in with the password alone, so they have to sign in again.
       await tx.session.updateMany({ where: { userId: user.id, revokedAt: null, id: { not: user.sessionId } }, data: { revokedAt: new Date(), revokedReason: 'MFA_ENABLED' } });
-      await this.audit.record({ action: 'MFA_ENABLED', module: 'auth', entityType: 'User', entityId: user.id, summary: 'Turned on two-step sign-in; other devices signed out' }, tx);
+      const why = requiredBy.length ? ` (required for ${requiredBy.join(', ')})` : '';
+      await this.audit.record({ action: 'MFA_ENABLED', module: 'auth', entityType: 'User', entityId: user.id, summary: `Turned on two-step sign-in${why}; other devices signed out` }, tx);
     });
     return { recoveryCodes };
   }
 
   async disable(user: AuthenticatedUser, input: MfaDisableInput): Promise<void> {
+    const requiredBy = await this.requiredBy(user.id);
+    if (requiredBy.length) {
+      throw new ForbiddenException(`Your organization requires two-step sign-in for ${requiredBy.join(', ')}, so it can't be turned off.`);
+    }
     await this.assertPassword(user.id, input.password);
     const u = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { mfaEnabledAt: true } });
     if (!u.mfaEnabledAt) throw new ConflictException('Two-step sign-in is already off.');

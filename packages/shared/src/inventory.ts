@@ -1,4 +1,5 @@
 import { fromCents, toCents } from './finance.js';
+import { monthRange } from './hr.js';
 
 export const STOCK_MOVEMENT_TYPES = ['RECEIVE', 'ISSUE', 'RETURN', 'ADJUST'] as const;
 export type StockMovementType = (typeof STOCK_MOVEMENT_TYPES)[number];
@@ -34,7 +35,7 @@ export function orderStatusAfterReceipt(lines: readonly OrderLineAmounts[]): 'AP
   return lines.some((l) => l.received > 0) ? 'PARTIALLY_RECEIVED' : 'APPROVED';
 }
 
-// ── Depreciation (register calculation only; nothing is posted to the books) ──
+// ── Depreciation (register calculation; a month is posted to the books by a depreciation run) ──
 
 export const USEFUL_LIFE_MAX_MONTHS = 1200;
 
@@ -121,3 +122,41 @@ export function depreciationSchedule(a: DepreciableAsset): DepreciationYear[] {
   }
   return rows;
 }
+
+// ── Posting depreciation to the books ───────────────────────────────────────
+
+export interface DepreciationCharge<Id extends string = string> {
+  id: Id;
+  amount: number;
+}
+
+export interface MonthDepreciation<Id extends string = string> {
+  from: string;
+  to: string;
+  /** Assets with something to charge in the month, in the order given. */
+  lines: DepreciationCharge<Id>[];
+  total: number;
+}
+
+/**
+ * One month's straight-line charge per asset (`month` is `YYYY-MM`), from the same calculation as the register, so
+ * posting every month in turn charges exactly what the register shows. Assets with nothing to charge (not bought yet,
+ * disposed of, or fully depreciated) are left out.
+ */
+export function monthDepreciation<Id extends string>(assets: readonly { id: Id; asset: DepreciableAsset }[], month: string): MonthDepreciation<Id> {
+  const { startDate: from, endDate: to } = monthRange(month);
+  const lines = assets.map((a) => ({ id: a.id, amount: depreciationForPeriod(a.asset, from, to) })).filter((l) => l.amount > 0);
+  return { from, to, lines, total: fromCents(lines.reduce((t, l) => t + toCents(l.amount), 0)) };
+}
+
+/** The depreciation journal: debit the expense, credit accumulated depreciation (the contra-asset). */
+export function depreciationJournalLines(total: number, accounts: { expense: string; accumulated: string }): { accountId: string; debit: number; credit: number }[] {
+  return [
+    { accountId: accounts.expense, debit: total, credit: 0 },
+    { accountId: accounts.accumulated, debit: 0, credit: total },
+  ];
+}
+
+export const DEPRECIATION_RUN_STATUSES = ['POSTED', 'REVERSED'] as const;
+export type DepreciationRunStatus = (typeof DEPRECIATION_RUN_STATUSES)[number];
+export const DEPRECIATION_RUN_STATUS_LABELS: Record<DepreciationRunStatus, string> = { POSTED: 'Posted', REVERSED: 'Reversed' };

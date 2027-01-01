@@ -17,9 +17,12 @@ interface MfaStatus {
   available: boolean;
   enabledAt: string | null;
   recoveryCodesLeft: number;
+  /** The organization requires it for one of the user's roles; it can't be turned off. */
+  required: boolean;
+  requiredBy: string[];
 }
 
-const inGroups = (s: string) => s.replace(/(.{4})(?=.)/g, '$1 ');
+export const inGroups = (s: string) => s.replace(/(.{4})(?=.)/g, '$1 ');
 
 function CodeInput({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
   return <Input id={id} value={value} onChange={(e) => onChange(e.target.value)} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" />;
@@ -136,7 +139,7 @@ export function TwoStepCard() {
           </CardTitle>
           <CardDescription>After your password, enter a code from your phone. A stolen password is then not enough.</CardDescription>
         </div>
-        {q.data && (on || q.data.available) && (
+        {q.data && (on || q.data.available) && !(on && q.data.required) && (
           <Button variant="outline" size="sm" onClick={() => setOpen(on ? 'off' : 'on')}>
             <ShieldCheck /> {on ? 'Turn off' : 'Turn on'}
           </Button>
@@ -147,7 +150,9 @@ export function TwoStepCard() {
           {on ? (
             <p className="text-sm text-muted-foreground">
               On since {formatDate(q.data.enabledAt)}. {q.data.recoveryCodesLeft} recovery codes left.
-              {q.data.recoveryCodesLeft <= 3 && ' Turn it off and on again to get new ones.'}
+              {q.data.required
+                ? ` Your organization requires it for ${q.data.requiredBy.join(', ')}, so it can't be turned off.`
+                : q.data.recoveryCodesLeft <= 3 && ' Turn it off and on again to get new ones.'}
             </p>
           ) : (
             <Alert variant="info">Not available yet. Your administrator has to set it up on the server first.</Alert>

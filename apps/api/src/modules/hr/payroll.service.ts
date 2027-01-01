@@ -3,7 +3,7 @@ import {
   accountForMethod,
   bonusLineName,
   computePayslip,
-  csvCell,
+  csvDocument,
   employeeName,
   encashmentLineName,
   encashmentPay,
@@ -696,7 +696,7 @@ export class PayrollService {
       campusId: run.campusId,
       summary: `Exported the ${bank ? 'bank transfer file' : 'payroll register'} of ${run.number} (${payslips.length} employees)`,
     });
-    return { filename: `${run.number}-${bank ? 'bank' : 'register'}.csv`, csv: `\uFEFF${rows.map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n` };
+    return { filename: `${run.number}-${bank ? 'bank' : 'register'}.csv`, csv: csvDocument(rows) };
   }
 
   // ── Payslips ───────────────────────────────────────────────────────────────
