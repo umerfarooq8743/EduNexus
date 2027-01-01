@@ -15,6 +15,7 @@ import { todayLocal } from '@/features/fees/shared';
 import { EmployeePicker } from '@/features/hr/employee-picker';
 import { LeaveStatusBadge, personName } from '@/features/hr/shared';
 import type { EmployeeRow, LeaveBalances, LeaveRequest, LeaveType } from '@/features/hr/types';
+import { WorkflowNotice } from '@/features/workflows/shared';
 
 const dayWord = (n: number) => (n <= 1 ? 'day' : 'days');
 
@@ -209,6 +210,7 @@ export function useLeaveColumns(setAction: (a: LeaveAction) => void) {
                   {r.decisionNote || r.cancelReason ? `: ${r.cancelReason ?? r.decisionNote}` : ''}
                 </p>
               )}
+              <WorkflowNotice workflow={r.workflow} />
             </div>
           );
         },
@@ -254,6 +256,8 @@ export function Balances() {
             <p className="text-xs text-muted-foreground">
               {b.allowed ? `of ${b.allowed} days left` : 'no annual limit'}
               {b.carried ? ` (${b.carried} from last year)` : ''} · {b.approved} taken{b.pending ? ` · ${b.pending} pending` : ''}
+              {b.encashed ? ` · ${b.encashed} encashed` : ''}
+              {b.encashPending ? ` · ${b.encashPending} encashment pending` : ''}
             </p>
           </CardContent>
         </Card>

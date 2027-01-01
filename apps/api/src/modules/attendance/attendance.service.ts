@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import {
   ATTENDANCE_STATUSES,
+  periodDay,
   summarizeAttendance,
   type AttendanceCounts,
   type AttendanceStatus,
@@ -34,10 +35,28 @@ const SECTION_SELECT = {
   classId: true,
   name: true,
   capacity: true,
+  shiftId: true,
   schoolClass: { select: { id: true, name: true, gradeLevel: true } },
   campus: { select: { id: true, name: true } },
   shift: { select: { name: true, workingDays: true } },
 } as const satisfies Prisma.SectionSelect;
+type Section = Prisma.SectionGetPayload<{ select: typeof SECTION_SELECT }>;
+
+const PERIOD_SELECT = { id: true, name: true, startTime: true, endTime: true, sortOrder: true } as const satisfies Prisma.PeriodDefinitionSelect;
+
+const LESSON_SELECT = {
+  periodId: true,
+  subjectId: true,
+  teacherId: true,
+  subject: { select: { name: true, code: true } },
+  teacher: { select: { firstName: true, lastName: true } },
+} as const satisfies Prisma.TimetableEntrySelect;
+type Lesson = Prisma.TimetableEntryGetPayload<{ select: typeof LESSON_SELECT }>;
+
+/** A timetabled lesson as shown to users (no internal ids). */
+function lessonView(lesson: Lesson | undefined) {
+  return lesson ? { subject: lesson.subject, teacher: lesson.teacher } : null;
+}
 
 /** Enrollments that placed a student in the section on `date` (history-aware). */
 function enrolledOn(sectionId: string, date: string): Prisma.EnrollmentWhereInput {
@@ -154,81 +173,344 @@ export class AttendanceService {
     const section = await this.accessibleSection(rs, sectionId);
     const today = await this.orgToday(rs.organizationId);
     if (input.date > today) throw new BadRequestException('Attendance cannot be marked for a future date.');
-    const date = toDateOnly(input.date);
 
-    let newlyAbsent: string[] = [];
-    const result = await this.prisma.$transaction(async (tx) => {
-      const holiday = await this.holidayOn(tx, rs.organizationId, section.campusId, input.date);
-      if (holiday) throw new BadRequestException(`${input.date} is a holiday (${holiday.name}).`);
-      const enrollments = await tx.enrollment.findMany({
-        where: enrolledOn(sectionId, input.date),
-        select: { id: true, studentId: true },
-      });
-      const enrollmentOf = new Map(enrollments.map((e) => [e.studentId, e.id]));
-      const unknown = input.records.filter((r) => !enrollmentOf.has(r.studentId));
-      if (unknown.length) {
-        throw new BadRequestException(`${unknown.length} student(s) were not enrolled in this section on ${input.date}.`);
-      }
-      const existing = await tx.studentAttendance.findMany({
-        where: { sectionId, date, periodId: null, studentId: { in: input.records.map((r) => r.studentId) } },
-        select: { id: true, studentId: true, status: true, remarks: true },
-      });
-      const existingOf = new Map(existing.map((e) => [e.studentId, e]));
-      const changes = input.records.filter((r) => {
-        const e = existingOf.get(r.studentId);
-        return e && (e.status !== r.status || (e.remarks ?? null) !== (r.remarks ?? null));
-      });
-      if (changes.length && input.date !== today && !access.hasAtCampus('student_attendance:edit', section.campusId)) {
-        throw new ForbiddenException('Attendance for past days can only be changed through a correction request.');
-      }
-
-      let created = 0;
-      for (const r of input.records) {
-        const e = existingOf.get(r.studentId);
-        if (!e) {
-          await tx.studentAttendance.create({
-            data: {
-              organizationId: rs.organizationId,
-              campusId: section.campusId,
-              sectionId,
-              studentId: r.studentId,
-              enrollmentId: enrollmentOf.get(r.studentId)!,
-              date,
-              status: r.status,
-              remarks: r.remarks,
-              markedById: viewer.userId,
-            },
-          });
-          created++;
-        }
-      }
-      for (const r of changes) {
-        await tx.studentAttendance.update({
-          where: { id: existingOf.get(r.studentId)!.id },
-          data: { status: r.status, remarks: r.remarks, markedById: viewer.userId },
-        });
-      }
-      const counts: AttendanceCounts = {};
-      for (const r of input.records) counts[r.status] = (counts[r.status] ?? 0) + 1;
-      newlyAbsent = input.records.filter((r) => r.status === 'ABSENT' && existingOf.get(r.studentId)?.status !== 'ABSENT').map((r) => r.studentId);
-      await this.audit.record(
-        {
-          action: 'ATTENDANCE_MARKED',
-          module: 'student_attendance',
-          entityType: 'StudentAttendance',
-          entityId: sectionId,
-          campusId: section.campusId,
-          summary: `Attendance for ${section.schoolClass.name} ${section.name} on ${input.date}: ${ATTENDANCE_STATUSES.filter((s) => counts[s]).map((s) => `${counts[s]} ${s.toLowerCase().replace('_', ' ')}`).join(', ')}`,
-          after: { date: input.date, created, updated: changes.length, counts },
-        },
-        tx,
-      );
-      return { date: input.date, created, updated: changes.length, unchanged: input.records.length - created - changes.length };
-    });
+    const { result, newlyAbsent } = await this.prisma.$transaction((tx) => this.writeRegister(tx, { rs, viewer, access, section, input, today, period: null }));
     if (newlyAbsent.length) {
       this.events.fire('Absence', () => this.events.studentsAbsent(rs.organizationId, section.campusId, sectionId, input.date, newlyAbsent));
     }
     return result;
+  }
+
+  /**
+   * Save one register (the day's, or one period's) in a transaction. Holidays are refused, every student must be
+   * enrolled on the date, and changing an existing mark on a past day needs `student_attendance:edit`.
+   */
+  private async writeRegister(
+    tx: Tx,
+    { rs, viewer, access, section, input, today, period }: { rs: RecordScope; viewer: Viewer; access: AccessContext; section: Section; input: MarkAttendanceInput; today: string; period: { id: string; label: string } | null },
+  ) {
+    const sectionId = section.id;
+    const date = toDateOnly(input.date);
+    const periodId = period?.id ?? null;
+    const holiday = await this.holidayOn(tx, rs.organizationId, section.campusId, input.date);
+    if (holiday) throw new BadRequestException(`${input.date} is a holiday (${holiday.name}).`);
+    const enrollments = await tx.enrollment.findMany({
+      where: enrolledOn(sectionId, input.date),
+      select: { id: true, studentId: true },
+    });
+    const enrollmentOf = new Map(enrollments.map((e) => [e.studentId, e.id]));
+    const unknown = input.records.filter((r) => !enrollmentOf.has(r.studentId));
+    if (unknown.length) {
+      throw new BadRequestException(`${unknown.length} student(s) were not enrolled in this section on ${input.date}.`);
+    }
+    const existing = await tx.studentAttendance.findMany({
+      where: { sectionId, date, periodId, studentId: { in: input.records.map((r) => r.studentId) } },
+      select: { id: true, studentId: true, status: true, remarks: true },
+    });
+    const existingOf = new Map(existing.map((e) => [e.studentId, e]));
+    const changes = input.records.filter((r) => {
+      const e = existingOf.get(r.studentId);
+      return e && (e.status !== r.status || (e.remarks ?? null) !== (r.remarks ?? null));
+    });
+    if (changes.length && input.date !== today && !access.hasAtCampus('student_attendance:edit', section.campusId)) {
+      throw new ForbiddenException('Attendance for past days can only be changed through a correction request.');
+    }
+
+    let created = 0;
+    for (const r of input.records) {
+      const e = existingOf.get(r.studentId);
+      if (!e) {
+        await tx.studentAttendance.create({
+          data: {
+            organizationId: rs.organizationId,
+            campusId: section.campusId,
+            sectionId,
+            studentId: r.studentId,
+            enrollmentId: enrollmentOf.get(r.studentId)!,
+            date,
+            periodId,
+            status: r.status,
+            remarks: r.remarks,
+            markedById: viewer.userId,
+          },
+        });
+        created++;
+      }
+    }
+    for (const r of changes) {
+      await tx.studentAttendance.update({
+        where: { id: existingOf.get(r.studentId)!.id },
+        data: { status: r.status, remarks: r.remarks, markedById: viewer.userId },
+      });
+    }
+    const counts: AttendanceCounts = {};
+    for (const r of input.records) counts[r.status] = (counts[r.status] ?? 0) + 1;
+    const newlyAbsent = input.records.filter((r) => r.status === 'ABSENT' && existingOf.get(r.studentId)?.status !== 'ABSENT').map((r) => r.studentId);
+    await this.audit.record(
+      {
+        action: 'ATTENDANCE_MARKED',
+        module: 'student_attendance',
+        entityType: 'StudentAttendance',
+        entityId: sectionId,
+        campusId: section.campusId,
+        summary: `${period ? `${period.label} attendance` : 'Attendance'} for ${section.schoolClass.name} ${section.name} on ${input.date}: ${ATTENDANCE_STATUSES.filter((s) => counts[s]).map((s) => `${counts[s]} ${s.toLowerCase().replace('_', ' ')}`).join(', ')}`,
+        after: { date: input.date, ...(periodId ? { periodId } : {}), created, updated: changes.length, counts },
+      },
+      tx,
+    );
+    return { result: { date: input.date, created, updated: changes.length, unchanged: input.records.length - created - changes.length }, newlyAbsent };
+  }
+
+  // ── Period-wise attendance (a register per lesson; daily attendance stays the source of reports) ──
+
+  /** The section's lesson periods on a date, and the lessons of the campus's published timetable for that weekday. */
+  private async dayPlan(section: Section, date: string) {
+    const d = toDateOnly(date);
+    if (!section.shiftId) return { periods: [], timetable: null, lessons: new Map<string, Lesson>() };
+    const [periods, timetable] = await Promise.all([
+      this.prisma.periodDefinition.findMany({
+        where: { shiftId: section.shiftId, kind: 'LESSON', isActive: true },
+        select: PERIOD_SELECT,
+        orderBy: [{ sortOrder: 'asc' }, { startTime: 'asc' }],
+      }),
+      this.prisma.timetable.findFirst({
+        where: { campusId: section.campusId, status: 'PUBLISHED', academicYear: { startDate: { lte: d }, endDate: { gte: d } } },
+        select: { id: true, number: true, academicYearId: true },
+      }),
+    ]);
+    const lessons = timetable
+      ? await this.prisma.timetableEntry.findMany({ where: { timetableId: timetable.id, sectionId: section.id, weekday: weekdayOf(date) }, select: LESSON_SELECT })
+      : [];
+    return { periods, timetable, lessons: new Map(lessons.map((l) => [l.periodId, l])) };
+  }
+
+  /**
+   * Why the viewer may not mark this period, or null if they may. Full campus scope: any lesson period.
+   * Teachers (already limited to their sections): with a published timetable, only the lessons they teach (or, for a
+   * lesson without a teacher, lessons of a subject they're assigned); without one, any period of their sections.
+   */
+  private async periodBlock(rs: RecordScope, viewer: Viewer, section: Section, plan: Awaited<ReturnType<AttendanceService['dayPlan']>>, periodId: string): Promise<string | null> {
+    if (rs.fullCampusIds.includes(section.campusId) || !plan.timetable) return null;
+    const lesson = plan.lessons.get(periodId);
+    if (!lesson) return 'No lesson is timetabled for this section in this period.';
+    if (lesson.teacherId === viewer.userId) return null;
+    if (lesson.teacherId === null) {
+      const assigned = await this.prisma.teachingAssignment.count({
+        where: { teacherId: viewer.userId, sectionId: section.id, subjectId: lesson.subjectId, academicYearId: plan.timetable.academicYearId },
+      });
+      if (assigned) return null;
+    }
+    return 'This period is taught by another teacher.';
+  }
+
+  private async lessonPeriod(section: Section, periodId: string) {
+    const period = section.shiftId
+      ? await this.prisma.periodDefinition.findFirst({ where: { id: periodId, shiftId: section.shiftId, kind: 'LESSON', isActive: true }, select: PERIOD_SELECT })
+      : null;
+    if (!period) throw new NotFoundException('Period not found for this section.');
+    return period;
+  }
+
+  /** The section's lesson periods on a date, with each period's lesson, how many marks exist and whether the viewer may mark it. */
+  async periodPlan(viewer: Viewer, access: AccessContext, sectionId: string, date: string) {
+    const rs = await this.records.resolve(viewer);
+    const section = await this.accessibleSection(rs, sectionId);
+    const d = toDateOnly(date);
+    const [today, holiday, plan, enrolled, marked] = await Promise.all([
+      this.orgToday(rs.organizationId),
+      this.holidayOn(this.prisma, rs.organizationId, section.campusId, date),
+      this.dayPlan(section, date),
+      this.prisma.enrollment.count({ where: enrolledOn(sectionId, date) }),
+      this.prisma.studentAttendance.groupBy({ by: ['periodId'], where: { sectionId, date: d, periodId: { not: null } }, _count: { _all: true } }),
+    ]);
+    const markedOf = new Map(marked.map((m) => [m.periodId, m._count._all]));
+    const canCreate = access.hasAtCampus('student_attendance:create', section.campusId);
+    const periods = [];
+    for (const p of plan.periods) {
+      const block = await this.periodBlock(rs, viewer, section, plan, p.id);
+      periods.push({ ...p, lesson: lessonView(plan.lessons.get(p.id)), marked: markedOf.get(p.id) ?? 0, canMark: canCreate && !block && !holiday && date <= today, blockedReason: block });
+    }
+    const workingDays = section.shift?.workingDays;
+    return {
+      date,
+      today,
+      section,
+      holiday,
+      isWorkingDay: !workingDays?.length || workingDays.includes(weekdayOf(date)),
+      isFuture: date > today,
+      timetable: plan.timetable ? { number: plan.timetable.number } : null,
+      enrolled,
+      periods,
+    };
+  }
+
+  /** One period's register: roster on the date with that period's marks, beside each student's daily mark. */
+  async periodRegister(viewer: Viewer, access: AccessContext, sectionId: string, periodId: string, date: string) {
+    const rs = await this.records.resolve(viewer);
+    const section = await this.accessibleSection(rs, sectionId);
+    const period = await this.lessonPeriod(section, periodId);
+    const d = toDateOnly(date);
+    const [today, holiday, plan, enrollments, marks] = await Promise.all([
+      this.orgToday(rs.organizationId),
+      this.holidayOn(this.prisma, rs.organizationId, section.campusId, date),
+      this.dayPlan(section, date),
+      this.prisma.enrollment.findMany({
+        where: enrolledOn(sectionId, date),
+        select: {
+          id: true,
+          rollNumber: true,
+          student: { select: { id: true, firstName: true, lastName: true, admissionNumber: true, photoUrl: true, gender: true } },
+        },
+        orderBy: [{ rollNumber: 'asc' }, { student: { firstName: 'asc' } }],
+      }),
+      this.prisma.studentAttendance.findMany({
+        where: { sectionId, date: d, OR: [{ periodId }, { periodId: null }] },
+        select: {
+          id: true,
+          studentId: true,
+          periodId: true,
+          status: true,
+          remarks: true,
+          markedAt: true,
+          updatedAt: true,
+          markedBy: { select: { firstName: true, lastName: true } },
+          corrections: { where: { status: 'PENDING' }, select: { id: true, requestedStatus: true } },
+        },
+      }),
+    ]);
+    const block = await this.periodBlock(rs, viewer, section, plan, periodId);
+    const periodMarks = marks.filter((m) => m.periodId === periodId);
+    const byStudent = new Map(periodMarks.map(({ periodId: _p, ...m }) => [m.studentId, m]));
+    const dailyOf = new Map(marks.filter((m) => m.periodId === null).map((m) => [m.studentId, m.status]));
+    const counts: AttendanceCounts = {};
+    for (const m of periodMarks) counts[m.status] = (counts[m.status] ?? 0) + 1;
+    const workingDays = section.shift?.workingDays;
+    return {
+      date,
+      today,
+      section,
+      period,
+      lesson: lessonView(plan.lessons.get(periodId)),
+      holiday,
+      isWorkingDay: !workingDays?.length || workingDays.includes(weekdayOf(date)),
+      isFuture: date > today,
+      isMarked: periodMarks.length > 0,
+      canMark: access.hasAtCampus('student_attendance:create', section.campusId) && !block,
+      blockedReason: block,
+      /** Existing marks can be changed today, or later only with the edit permission. */
+      canEdit: date === today || access.hasAtCampus('student_attendance:edit', section.campusId),
+      summary: { counts, ...summarizeAttendance(counts), enrolled: enrollments.length, marked: periodMarks.length },
+      students: enrollments.map((e) => ({
+        enrollmentId: e.id,
+        rollNumber: e.rollNumber,
+        ...e.student,
+        attendance: byStudent.get(e.student.id) ?? null,
+        daily: dailyOf.get(e.student.id) ?? null,
+      })),
+    };
+  }
+
+  /** Mark or update one period's attendance for a section. Same rules as the daily register, plus who teaches the period. */
+  async markPeriod(viewer: Viewer, access: AccessContext, sectionId: string, periodId: string, input: MarkAttendanceInput) {
+    const rs = await this.records.resolve(viewer);
+    const section = await this.accessibleSection(rs, sectionId);
+    const period = await this.lessonPeriod(section, periodId);
+    const today = await this.orgToday(rs.organizationId);
+    if (input.date > today) throw new BadRequestException('Attendance cannot be marked for a future date.');
+    const plan = await this.dayPlan(section, input.date);
+    const block = await this.periodBlock(rs, viewer, section, plan, periodId);
+    if (block) throw new ForbiddenException(block);
+    const subject = plan.lessons.get(periodId)?.subject.name;
+    const label = subject ? `${period.name} (${subject})` : period.name;
+    const { result } = await this.prisma.$transaction((tx) => this.writeRegister(tx, { rs, viewer, access, section, input, today, period: { id: periodId, label } }));
+    return result;
+  }
+
+  /** Who missed which lessons on a date: each student's daily mark beside their period marks. */
+  async periodReport(viewer: Viewer, sectionId: string, date: string) {
+    const rs = await this.records.resolve(viewer);
+    const section = await this.accessibleSection(rs, sectionId);
+    const d = toDateOnly(date);
+    const [holiday, plan, enrollments, rows] = await Promise.all([
+      this.holidayOn(this.prisma, rs.organizationId, section.campusId, date),
+      this.dayPlan(section, date),
+      this.prisma.enrollment.findMany({
+        where: enrolledOn(sectionId, date),
+        select: { rollNumber: true, student: { select: { id: true, firstName: true, lastName: true, admissionNumber: true } } },
+        orderBy: [{ rollNumber: 'asc' }, { student: { firstName: 'asc' } }],
+      }),
+      this.prisma.studentAttendance.findMany({ where: { sectionId, date: d }, select: { studentId: true, periodId: true, status: true } }),
+    ]);
+    // Marks of periods that have since been removed from the shift are still shown, after the current ones.
+    const known = new Set(plan.periods.map((p) => p.id));
+    const extraIds = [...new Set(rows.map((r) => r.periodId).filter((id): id is string => !!id && !known.has(id)))];
+    const extra = extraIds.length
+      ? await this.prisma.periodDefinition.findMany({ where: { id: { in: extraIds } }, select: PERIOD_SELECT, orderBy: [{ sortOrder: 'asc' }, { startTime: 'asc' }] })
+      : [];
+    const periodIds = plan.periods.map((p) => p.id);
+    const markedOf = new Map<string, number>();
+    for (const r of rows) if (r.periodId) markedOf.set(r.periodId, (markedOf.get(r.periodId) ?? 0) + 1);
+    const students = enrollments.map((e) => {
+      const mine = rows.filter((r) => r.studentId === e.student.id);
+      const daily = mine.find((r) => r.periodId === null)?.status ?? null;
+      const day = periodDay({ periodIds, daily, marks: mine.filter((r): r is typeof r & { periodId: string } => r.periodId !== null) });
+      return { ...e.student, rollNumber: e.rollNumber, daily, ...day };
+    });
+    return {
+      date,
+      section,
+      holiday,
+      timetable: plan.timetable ? { number: plan.timetable.number } : null,
+      periods: [...plan.periods, ...extra].map((p) => ({ ...p, lesson: lessonView(plan.lessons.get(p.id)), marked: markedOf.get(p.id) ?? 0 })),
+      students,
+      summary: {
+        enrolled: students.length,
+        periodsMarked: [...markedOf.keys()].length,
+        studentsWhoMissed: students.filter((s) => s.missed.length > 0).length,
+        missedWhilePresent: students.filter((s) => s.missedWhilePresent).length,
+      },
+    };
+  }
+
+  /** The signed-in teacher's lessons on a date (from published timetables), with how many marks each has. */
+  async myLessons(viewer: Viewer, date: string) {
+    const rs = await this.records.resolve(viewer);
+    const d = toDateOnly(date);
+    const lessons = await this.prisma.timetableEntry.findMany({
+      where: {
+        teacherId: viewer.userId,
+        weekday: weekdayOf(date),
+        timetable: { organizationId: rs.organizationId, status: 'PUBLISHED', campusId: { in: [...rs.campusIds] }, academicYear: { startDate: { lte: d }, endDate: { gte: d } } },
+        period: { isActive: true, kind: 'LESSON' },
+      },
+      select: {
+        sectionId: true,
+        periodId: true,
+        subject: { select: { name: true, code: true } },
+        period: { select: { name: true, startTime: true, endTime: true } },
+        section: { select: { name: true, campusId: true, schoolClass: { select: { name: true } } } },
+      },
+      orderBy: [{ period: { startTime: 'asc' } }],
+    });
+    const marked = lessons.length
+      ? await this.prisma.studentAttendance.groupBy({
+          by: ['sectionId', 'periodId'],
+          where: { date: d, sectionId: { in: [...new Set(lessons.map((l) => l.sectionId))] }, periodId: { in: [...new Set(lessons.map((l) => l.periodId))] } },
+          _count: { _all: true },
+        })
+      : [];
+    return {
+      date,
+      lessons: lessons.map((l) => ({
+        sectionId: l.sectionId,
+        periodId: l.periodId,
+        className: l.section.schoolClass.name,
+        sectionName: l.section.name,
+        subject: l.subject,
+        period: l.period,
+        marked: marked.find((m) => m.sectionId === l.sectionId && m.periodId === l.periodId)?._count._all ?? 0,
+      })),
+    };
   }
 
   /** Day overview across visible sections: marked or pending, with status counts. */
@@ -429,7 +711,7 @@ export class AttendanceService {
     const rs = await this.records.resolve(viewer);
     const record = await this.prisma.studentAttendance.findFirst({
       where: { AND: [{ id: input.attendanceId }, RecordScopeService.attendanceWhere(rs)] },
-      select: { id: true, status: true, campusId: true, date: true, student: { select: { firstName: true, lastName: true } } },
+      select: { id: true, status: true, campusId: true, date: true, period: { select: { name: true } }, student: { select: { firstName: true, lastName: true } } },
     });
     if (!record) throw new NotFoundException('Attendance record not found.');
     if (record.status === input.requestedStatus) throw new BadRequestException('The requested status is the same as the current one.');
@@ -452,7 +734,7 @@ export class AttendanceService {
           entityType: 'AttendanceCorrection',
           entityId: correction.id,
           campusId: record.campusId,
-          summary: `Correction requested for ${record.student.firstName} ${record.student.lastName} on ${fromDateOnly(record.date)}: ${record.status.toLowerCase()} → ${input.requestedStatus.toLowerCase()}`,
+          summary: `Correction requested for ${record.student.firstName} ${record.student.lastName} on ${fromDateOnly(record.date)}${record.period ? ` (${record.period.name})` : ''}: ${record.status.toLowerCase()} → ${input.requestedStatus.toLowerCase()}`,
           after: correction,
         },
         tx,
@@ -486,6 +768,7 @@ export class AttendanceService {
           attendance: {
             select: {
               date: true,
+              period: { select: { name: true } },
               student: { select: { id: true, firstName: true, lastName: true, admissionNumber: true } },
               section: { select: { name: true, schoolClass: { select: { name: true } } } },
             },

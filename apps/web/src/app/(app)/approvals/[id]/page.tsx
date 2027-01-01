@@ -95,7 +95,7 @@ export default function ApprovalPage({ params }: { params: Promise<{ id: string 
         <>
           <PageHeader
             title={r.title}
-            description={`${r.number} · ${r.type} · ${r.campus.name}`}
+            description={`${r.number} · ${r.type}${r.source ? ` (${r.source.label})` : ''} · ${r.campus.name}`}
             actions={
               <div className="flex flex-wrap gap-2">
                 {r.canCancel && (

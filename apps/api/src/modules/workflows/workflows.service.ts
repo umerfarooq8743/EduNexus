@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { APPROVAL_STATUS_LABELS, applicableSteps, type WorkflowStep } from '@school/shared';
+import { APPROVAL_STATUS_LABELS, WORKFLOW_MODULE_HAS_AMOUNT, WORKFLOW_MODULE_LABELS, applicableSteps, type WorkflowModule, type WorkflowStep } from '@school/shared';
 import type {
   ApprovalListQuery,
   CreateWorkflowInput,
@@ -7,7 +7,7 @@ import type {
   UpdateWorkflowInput,
   WorkflowListQuery,
 } from '@school/validation';
-import type { Prisma } from '../../generated/prisma/client.js';
+import { Prisma } from '../../generated/prisma/client.js';
 import { orderByFor, pageArgs, paginated } from '../../common/pagination.js';
 import { nextSequenceNumber } from '../../common/sequence.js';
 import { PrismaService } from '../../database/prisma.service.js';
@@ -15,6 +15,7 @@ import type { AccessContext } from '../access/access-context.js';
 import type { AuthenticatedUser } from '../access/access.decorators.js';
 import { AuditService } from '../audit/audit.service.js';
 import { NotificationEvents } from '../notifications/notification-events.js';
+import { ModuleApprovalsService, type AfterCommit } from './module-approvals.service.js';
 
 const personName = (u: { firstName: string; lastName: string }) => `${u.firstName} ${u.lastName}`.trim();
 const PERSON = { select: { id: true, firstName: true, lastName: true } } as const;
@@ -37,6 +38,7 @@ export class WorkflowsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly events: NotificationEvents,
+    private readonly modules: ModuleApprovalsService,
   ) {}
 
   private org(access: AccessContext): string {
@@ -58,6 +60,28 @@ export class WorkflowsService {
 
   private static normaliseSteps(steps: CreateWorkflowInput['steps']): WorkflowStep[] {
     return steps.map((s) => ({ name: s.name, roleId: s.roleId, minAmount: s.minAmount ?? null }));
+  }
+
+  /**
+   * A workflow attached to a module runs for every record of that module: who may submit comes from the module's own
+   * permissions, and amounts only exist where the module's records have one. One active workflow per module.
+   */
+  private async assertAppliesTo(organizationId: string, id: string | null, d: { appliesTo: WorkflowModule | null; usesAmount: boolean; isActive: boolean; requesterRoleIds: string[] }) {
+    if (!d.appliesTo) return;
+    const label = WORKFLOW_MODULE_LABELS[d.appliesTo];
+    if (d.usesAmount && !WORKFLOW_MODULE_HAS_AMOUNT[d.appliesTo]) throw new BadRequestException(`${label} have no amount, so this workflow can’t use amounts.`);
+    if (d.requesterRoleIds.length) throw new BadRequestException(`Who can submit ${label.toLowerCase()} comes from their own permissions. Leave “Who can submit” empty.`);
+    if (!d.isActive) return;
+    const other = await this.prisma.workflowDefinition.findFirst({ where: { organizationId, appliesTo: d.appliesTo, isActive: true, ...(id ? { id: { not: id } } : {}) }, select: { name: true } });
+    if (other) throw new ConflictException(`“${other.name}” already runs for ${label.toLowerCase()}. Turn it off first.`);
+  }
+
+  /** Two saves at once both passed the check above; the one-active-workflow-per-module index refused the second. */
+  private static oneActive(e: unknown): never {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+      throw new ConflictException('Another workflow already runs for this module, or has this name. Reload and try again.');
+    }
+    throw e;
   }
 
   // ─── Definitions ────────────────────────────────────────────────────────────
@@ -92,6 +116,8 @@ export class WorkflowsService {
         description: d.description,
         usesAmount: d.usesAmount,
         isActive: d.isActive,
+        appliesTo: d.appliesTo,
+        appliesToLabel: d.appliesTo ? WORKFLOW_MODULE_LABELS[d.appliesTo] : null,
         version: d.currentVersion,
         requesterRoles: d.requesterRoleIds.map((id) => ({ id, name: names.get(id) ?? 'Removed role' })),
         steps: ((d.versions[0]?.steps ?? []) as unknown as WorkflowStep[]).map((s) => ({ ...s, roleName: names.get(s.roleId) ?? 'Removed role' })),
@@ -118,6 +144,8 @@ export class WorkflowsService {
       description: d.description,
       usesAmount: d.usesAmount,
       isActive: d.isActive,
+      appliesTo: d.appliesTo,
+      appliesToLabel: d.appliesTo ? WORKFLOW_MODULE_LABELS[d.appliesTo] : null,
       version: d.currentVersion,
       requesterRoleIds: d.requesterRoleIds,
       requesterRoles: d.requesterRoleIds.map((rid) => ({ id: rid, name: names.get(rid) ?? 'Removed role' })),
@@ -136,6 +164,7 @@ export class WorkflowsService {
     if (await this.prisma.workflowDefinition.findFirst({ where: { organizationId, name: { equals: input.name, mode: 'insensitive' } } })) {
       throw new ConflictException(`A workflow called “${input.name}” already exists.`);
     }
+    await this.assertAppliesTo(organizationId, null, { appliesTo: input.appliesTo ?? null, usesAmount: input.usesAmount, isActive: true, requesterRoleIds: input.requesterRoleIds });
     const steps = WorkflowsService.normaliseSteps(input.steps);
     return this.prisma.$transaction(async (tx) => {
       const d = await tx.workflowDefinition.create({
@@ -145,16 +174,17 @@ export class WorkflowsService {
           description: input.description ?? null,
           requesterRoleIds: [...new Set(input.requesterRoleIds)],
           usesAmount: input.usesAmount,
+          appliesTo: input.appliesTo ?? null,
           createdById: user.id,
           versions: { create: { version: 1, steps: steps as unknown as Prisma.InputJsonValue, createdById: user.id } },
         },
       });
       await this.audit.record(
-        { action: 'CREATE', module: 'workflows', entityType: 'WorkflowDefinition', entityId: d.id, summary: `Created workflow “${d.name}” with ${steps.length} step(s)`, after: { name: d.name, steps } },
+        { action: 'CREATE', module: 'workflows', entityType: 'WorkflowDefinition', entityId: d.id, summary: `Created workflow “${d.name}” with ${steps.length} step(s)`, after: { name: d.name, appliesTo: d.appliesTo, steps } },
         tx,
       );
       return { id: d.id, version: 1 };
-    });
+    }).catch((e: unknown) => WorkflowsService.oneActive(e));
   }
 
   async updateDefinition(access: AccessContext, user: AuthenticatedUser, id: string, input: UpdateWorkflowInput) {
@@ -173,6 +203,8 @@ export class WorkflowsService {
         throw new ConflictException(`A workflow called “${input.name}” already exists.`);
       }
     }
+    const appliesTo = input.appliesTo !== undefined ? input.appliesTo : d.appliesTo;
+    await this.assertAppliesTo(organizationId, id, { appliesTo, usesAmount, isActive: input.isActive ?? d.isActive, requesterRoleIds: input.requesterRoleIds ?? d.requesterRoleIds });
     const chainChanged = next !== null && JSON.stringify(next) !== JSON.stringify(current);
     return this.prisma.$transaction(async (tx) => {
       const version = chainChanged ? d.currentVersion + 1 : d.currentVersion;
@@ -186,6 +218,7 @@ export class WorkflowsService {
           ...(input.description !== undefined ? { description: input.description ?? null } : {}),
           ...(input.requesterRoleIds !== undefined ? { requesterRoleIds: [...new Set(input.requesterRoleIds)] } : {}),
           ...(input.usesAmount !== undefined ? { usesAmount: input.usesAmount } : {}),
+          ...(input.appliesTo !== undefined ? { appliesTo: input.appliesTo } : {}),
           ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
           currentVersion: version,
         },
@@ -205,13 +238,13 @@ export class WorkflowsService {
           entityType: 'WorkflowDefinition',
           entityId: id,
           summary,
-          before: { name: d.name, isActive: d.isActive, version: d.currentVersion, steps: current },
-          after: { name: input.name ?? d.name, isActive: input.isActive ?? d.isActive, version, steps: next ?? current },
+          before: { name: d.name, isActive: d.isActive, appliesTo: d.appliesTo, version: d.currentVersion, steps: current },
+          after: { name: input.name ?? d.name, isActive: input.isActive ?? d.isActive, appliesTo, version, steps: next ?? current },
         },
         tx,
       );
       return { id, version };
-    });
+    }).catch((e: unknown) => WorkflowsService.oneActive(e));
   }
 
   // ─── Requests ───────────────────────────────────────────────────────────────
@@ -228,7 +261,7 @@ export class WorkflowsService {
   async types(access: AccessContext) {
     const organizationId = this.org(access);
     const defs = await this.prisma.workflowDefinition.findMany({
-      where: { organizationId, isActive: true },
+      where: { organizationId, isActive: true, appliesTo: null },
       include: { versions: { orderBy: { version: 'desc' }, take: 1 } },
       orderBy: { name: 'asc' },
     });
@@ -252,6 +285,7 @@ export class WorkflowsService {
       include: { versions: { orderBy: { version: 'desc' }, take: 1 } },
     });
     if (!d || !d.isActive) throw new NotFoundException('This request type is not available.');
+    if (d.appliesTo) throw new BadRequestException(`“${d.name}” runs for ${WORKFLOW_MODULE_LABELS[d.appliesTo].toLowerCase()}: those requests start in their own module.`);
     if (!this.requesterCampuses(access, d).includes(input.campusId)) {
       throw new ForbiddenException('You can’t submit this type of request for that campus.');
     }
@@ -306,6 +340,8 @@ export class WorkflowsService {
       step: r.status === 'PENDING' ? r.currentStep + 1 : null,
       stepCount: steps.length,
       waitingFor: current ? { step: current.name, role: names.get(current.roleId) ?? 'Removed role' } : null,
+      /** The module whose record this request approves (purchase order, expense, …), if any. */
+      source: r.moduleKey ? { module: r.moduleKey, label: WORKFLOW_MODULE_LABELS[r.moduleKey] } : null,
     };
   }
 
@@ -331,7 +367,9 @@ export class WorkflowsService {
         orderBy: { submittedAt: 'asc' },
         take: 500,
       });
-      const mine = rows.filter((r) => this.canDecide(access, user, r, 'approvals:approve') || this.canDecide(access, user, r, 'approvals:reject'));
+      const deciding = rows.filter((r) => this.canDecide(access, user, r, 'approvals:approve') || this.canDecide(access, user, r, 'approvals:reject'));
+      const excluded = await this.modules.excluded(this.prisma, deciding, user.id);
+      const mine = deciding.filter((r) => !excluded.has(r.id));
       const { skip, take } = pageArgs(q);
       return paginated(mine.slice(skip, skip + take).map((r) => this.present(r, names)), mine.length, q);
     }
@@ -369,6 +407,7 @@ export class WorkflowsService {
     const names = await this.roleNames(r.organizationId);
     const actions = await this.prisma.approvalAction.findMany({ where: { requestId: id }, include: { actor: PERSON }, orderBy: { createdAt: 'asc' } });
     const steps = r.steps as unknown as WorkflowStep[];
+    const excluded = (await this.modules.excluded(this.prisma, [r], user.id)).has(r.id);
     return {
       ...this.present(r, names),
       details: r.details,
@@ -380,9 +419,9 @@ export class WorkflowsService {
         state: i < r.currentStep ? 'APPROVED' : i === r.currentStep && r.status === 'PENDING' ? 'CURRENT' : i === r.currentStep && r.status === 'REJECTED' ? 'REJECTED' : 'WAITING',
       })),
       history: actions.map((a) => ({ id: a.id, action: a.action, step: a.stepName, actor: personName(a.actor), note: a.note, at: a.createdAt })),
-      canApprove: this.canDecide(access, user, r, 'approvals:approve'),
-      canReject: this.canDecide(access, user, r, 'approvals:reject'),
-      canCancel: r.status === 'PENDING' && r.requestedById === user.id,
+      canApprove: !excluded && this.canDecide(access, user, r, 'approvals:approve'),
+      canReject: !excluded && this.canDecide(access, user, r, 'approvals:reject'),
+      canCancel: r.status === 'PENDING' && r.requestedById === user.id && (!r.moduleKey || !!this.modules.handler(r.moduleKey).cancel),
     };
   }
 
@@ -394,10 +433,13 @@ export class WorkflowsService {
     if (!this.canDecide(access, user, r, permission)) {
       throw new ForbiddenException('This request is waiting for someone else’s approval.');
     }
+    if ((await this.modules.excluded(this.prisma, [r], user.id)).has(r.id)) throw new ForbiddenException('You can’t approve or reject a request about yourself.');
     const steps = r.steps as unknown as WorkflowStep[];
     const step = steps[r.currentStep]!;
     const final = decision === 'REJECT' || r.currentStep + 1 === steps.length;
-    const done = await this.prisma.$transaction(async (tx) => {
+    const { done, after } = await this.prisma.$transaction(async (tx): Promise<{ done: { id: string; status: string; step: number | null }; after: AfterCommit }> => {
+      // A module record is locked first, as on the module's own paths, so the two sides can't deadlock.
+      if (r.moduleKey && r.recordId) await this.modules.lock(tx, r.moduleKey, r.recordId);
       const updated = await tx.approvalRequest.updateMany({
         where: { id, status: 'PENDING', currentStep: r.currentStep },
         data:
@@ -423,9 +465,19 @@ export class WorkflowsService {
         },
         tx,
       );
-      return { id, status: decision === 'REJECT' ? 'REJECTED' : final ? 'APPROVED' : 'PENDING', step: final ? null : r.currentStep + 2 };
+      // The last approval, or any rejection, decides the module record in this transaction with the module's own rules
+      // and side effects. If those refuse, everything rolls back and the request stays where it was.
+      let after: AfterCommit = undefined;
+      if (r.moduleKey && r.recordId && final) {
+        const handler = this.modules.handler(r.moduleKey);
+        // Module records keep decision notes of up to 500 characters; the full note stays in the request's history.
+        const d = { recordId: r.recordId, userId: user.id, note: note ? note.slice(0, 500) : null, request: { id, number: r.number } };
+        after = decision === 'APPROVE' ? await handler.approve(tx, d) : await handler.reject(tx, { ...d, note: d.note ?? '' });
+      }
+      return { done: { id, status: decision === 'REJECT' ? 'REJECTED' : final ? 'APPROVED' : 'PENDING', step: final ? null : r.currentStep + 2 }, after };
     });
     if (done.status === 'PENDING') this.events.fire('Approval', () => this.events.approvalRequested(id));
+    after?.();
     return done;
   }
 
@@ -433,12 +485,19 @@ export class WorkflowsService {
     const r = await this.loadVisible(access, user, id);
     if (r.requestedById !== user.id) throw new ForbiddenException('Only the person who submitted a request can cancel it.');
     if (r.status !== 'PENDING') throw new ConflictException(`This request is already ${APPROVAL_STATUS_LABELS[r.status].toLowerCase()}.`);
-    return this.prisma.$transaction(async (tx) => {
+    const handler = r.moduleKey ? this.modules.handler(r.moduleKey) : null;
+    if (handler && !handler.cancel) throw new ConflictException(`A ${handler.noun} can’t be withdrawn once requested. Ask an approver to reject it.`);
+    const { done, after } = await this.prisma.$transaction(async (tx) => {
+      if (r.moduleKey && r.recordId) await this.modules.lock(tx, r.moduleKey, r.recordId);
       const updated = await tx.approvalRequest.updateMany({ where: { id, status: 'PENDING' }, data: { status: 'CANCELLED', decidedAt: new Date() } });
       if (updated.count !== 1) throw new ConflictException('This request was decided while you were cancelling it. Reload to see where it stands.');
       await tx.approvalAction.create({ data: { requestId: id, action: 'CANCELLED', actorId: user.id, note } });
       await this.audit.record({ action: 'CANCEL', module: 'approvals', entityType: 'ApprovalRequest', entityId: id, campusId: r.campusId, summary: `Cancelled ${r.number}` }, tx);
-      return { id, status: 'CANCELLED' };
+      // Cancelling the request withdraws the module record with it.
+      const after: AfterCommit = handler?.cancel && r.recordId ? await handler.cancel(tx, { recordId: r.recordId, userId: user.id, note: note ? note.slice(0, 500) : null, request: { id, number: r.number } }) : undefined;
+      return { done: { id, status: 'CANCELLED' }, after };
     });
+    after?.();
+    return done;
   }
 }

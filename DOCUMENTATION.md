@@ -264,7 +264,7 @@ Campus grants decide *which campuses* a user reaches. Each role also has a `data
 
 **Marks from CSV:** on a mark sheet, download the template, fill it in and import it. Students are matched by admission number. If any row has a problem, nothing is filled in. The import only fills the screen; saving and approval work as usual.
 
-**Report cards** are read only from the live published snapshot. A whole section can be printed or saved as one PDF, one card per page. They include attendance from the start of the academic year to the end of the exam, and the grading scale. The page is print-optimized (A4 CSS); "Save as PDF" in the browser's print dialog produces the file. No server-side PDF renderer is used.
+**Report cards** are read only from the live published snapshot. A whole section can be printed or saved as one PDF, one card per page. They include attendance from the start of the academic year to the end of the exam, and the grading scale. The page is print-optimized (A4 CSS); "Save as PDF" in the browser's print dialog produces the file. Server-made PDFs are also available (see Report-card PDFs).
 
 **Assignments:** per section and subject in the current academic year.
 
@@ -695,6 +695,212 @@ Every run checks the permission and record scope again. A shared report never sh
 - The owner, or someone with `reports:delete` organization-wide, can delete it.
 - Saved reports whose dataset the viewer can't run are hidden from them.
 
+### Period-wise attendance (Phase B)
+- A section's attendance can also be recorded per timetable period ("By period" on the Attendance page). Daily attendance stays the source of every attendance figure (percentages, defaulters, dashboards, report cards). Period marks show who missed which lessons.
+- Only active LESSON periods of the section's shift can be marked.
+  - When a published timetable covers the date, teachers may mark only the periods they teach (or a teacherless lesson whose subject they are assigned). Staff with full campus access may mark any period.
+  - Without a published timetable, any teacher of the section may mark its periods.
+- The daily-attendance rules apply:
+  - no future dates, and holidays are refused;
+  - changing a saved past day needs `student_attendance:edit` or an approved correction;
+  - one mark per student per period per day (database unique index).
+- Period marks do not notify guardians.
+- The period report lists each student's daily mark beside their period marks and flags students who were present for the day but missed a lesson.
+
+### Co-scholastic grades (Phase C)
+- Co-scholastic areas (e.g. Conduct, Sports) are configured per organization with `exams:configure` at organization level.
+  - Each area has its own grade scale of 2–10 grades with descriptors (default A Outstanding … E Needs improvement).
+  - Grade codes already given can't be removed. An area that has grades can only be deactivated.
+- For each term result, the section's teachers (teaching assignment in the term's year) or staff with full campus access enter a grade per student per active area, then submit.
+- `marks:approve` holders at the campus approve or return a sheet. Returning needs a note, and the submitter can't review their own sheet.
+- Approved grades can be reopened while the term result is a draft.
+- Publishing a term result is refused while any started co-scholastic sheet is not approved.
+- Publication snapshots the approved grades into the result rows. After that, sheets and grades are locked, also by database triggers.
+- Co-scholastic grades appear on term report cards and in term results as a separate section. They never count towards the percentage, grade or position.
+
+### Report-card PDFs (Phase C)
+- `report_cards:download` holders can download server-made PDFs of an exam or term report card, for one student or a whole section.
+  - Made with PDFKit, A4, one page per student.
+  - Data, scope and 404s are the same as the report-card API.
+- Each download is audited as EXPORT (module report_cards).
+- The browser print view remains available to everyone with `report_cards:view`.
+- Limits:
+  - The PDF uses the built-in WinAnsi fonts, so non-Latin text (e.g. Urdu script) prints as "?".
+  - The organization logo is not drawn.
+  - The print view has both.
+
+### Fee reminders (Phase D)
+- `POST /fee-vouchers/reminders` (`fees:edit`) reminds guardians of UNPAID / PARTIALLY_PAID vouchers with a balance above 0. It covers one of two kinds:
+  - **past the due date** (`OVERDUE`: due up to yesterday);
+  - **due soon** (`DUE_SOON`: due between today and today + `dueWithinDays`, 1–30).
+- Only guardians with "receives communication" set and an address on an enabled channel are reached. The event is `FEE_REMINDER`; guardian channels are Email / SMS / WhatsApp, with Email on by default.
+- A voucher reminded in the last 3 days is skipped (`fee_vouchers.last_reminder_at`).
+- Vouchers are claimed with a conditional update, so two staff sending at the same moment can't double-send.
+- `dryRun: true` only counts: vouchers, to send, students, guardians, without contact, recently reminded, balance and channels.
+- A real send writes one `REMIND` audit entry (no addresses), and the messages go out after the commit.
+- Reminders are sent by hand only; there is no schedule.
+
+### Income account per fee head (Phase D)
+- A fee head may name an active INCOME account (not late-fee or library-fine income). If it's left empty, the default Fee income account (4000) is used.
+- Voucher generation stores the resolved account on every voucher line and credits income per account.
+- Cancelling a voucher debits exactly the same accounts, read from the lines.
+- Changing a head's account affects only future vouchers; posted journals are never edited.
+- An account that fee heads credit can't be deactivated.
+- The database refuses a non-income account or one from another organization.
+- Voucher lines from before this change have no stored account, so cancelling them reverses the default Fee income account.
+
+### Online fee payments (Phase D)
+- The payment gateway layer doesn't depend on one provider.
+  - `PAYMENT_PROVIDER=none` (the default) turns it off, and the UI says online payments aren't set up.
+  - `stripe` uses Stripe Checkout through its REST API (no SDK).
+- Staff with `fee_collection:create` create a payment link for a voucher's amount payable today (late fee included), valid for 23 hours.
+  - An open link with the same amount and more than 10 minutes left is reused. Otherwise the old one is expired at the provider first.
+  - At most one open link per voucher.
+- A payment is recorded **only** from the provider's signed webhook (`POST /payment-gateway/webhooks/stripe`):
+  - the route is public;
+  - the signature is HMAC-SHA256 over the raw body, with a 5-minute tolerance;
+  - it is idempotent by event id.
+- The webhook payment follows the same rules as a counter payment (late fee, overpayment refusal, ledger, audit). Its method is Online, it carries the provider reference, and it is dated on the day it is processed.
+- Amount or currency mismatches, and payments for vouchers already paid, are refused. The link is marked REFUSED with a reason and an audit REJECT entry, and the money must be refunded in the provider's dashboard.
+- The return page `/payment-complete` only says thanks and records nothing.
+- Payment links can't be deleted; webhook events are append-only.
+- **The Stripe adapter has been tested only with a mocked Stripe API**, not a real Stripe account. Try it in test mode (`sk_test_…`) first. It supports one Stripe account per deployment.
+
+### Leave encashment (Phase E)
+- A leave type can allow encashment (`allowsEncashment`, off by default) only if it is paid and has a yearly allowance.
+  - `maxEncashDays` optionally caps the days encashed per employee per year.
+  - It can't exceed `daysPerYear`, and turning encashment off clears it.
+- HR (`leave:create` with full campus scope) requests an encashment for an employee: whole or half days, plus a reason.
+  - It always uses the current organization year's balance.
+  - Pending and approved encashments count against the balance, together with leave taken.
+  - Carry-forward also subtracts encashed days.
+- Approval needs `leave:approve` at the employee's campus; rejection needs `leave:reject` and a reason.
+  - The requester and the employee can never decide it (API, plus a database CHECK).
+  - Approved days leave the balance at once.
+- The next payroll run of the employee's campus (approval month or later) pays it as a separate earning line.
+  - The amount is basic salary ÷ the month's working days × days.
+  - It is taxable, taxed on top like overtime.
+- Once a finalized or paid run has paid it, it is locked (database trigger). Reversing that run makes it due again.
+- Only the current year's balance can be encashed, and a leaver only while their last payroll month is open.
+
+### One-off bonuses (Phase E)
+- `payroll:create` adds a bonus for an employee and a payroll month (`YYYY-MM`).
+  - It needs a positive amount and a reason of 3–120 characters. The reason is shown on the payslip as "Bonus: <reason>".
+  - `isTaxable` defaults to true.
+  - The employee must be in a campus where you have full scope, not suspended, and employed in that month. The month can be at most a year ahead.
+- Draft payroll runs include bonuses as earning lines. Finalizing refuses (409) a draft whose lines no longer match the current encashments or bonuses.
+- Taxable bonuses are taxed on top of the monthly estimate:
+  - annual tax on (12 × regular taxable pay + one-offs);
+  - minus annual tax on regular pay.
+- Once that month's payroll is finalized or paid, bonuses can't be added or removed (API 409 and a database trigger).
+- Bonuses can't be edited in place. Adding and removing are audited without the amount.
+
+### Biometric / card-reader attendance (Phase E)
+- **Clock settings per campus** (`staff_attendance:configure`): start time (HH:mm) and grace minutes (0–240). They are required before devices or imports can be used.
+- **Conversion rule:** each punch is stored raw (append-only) with the organization's local date and time. For each employee and working day:
+  - The first punch is the check-in. It is PRESENT if it is at or before start time + grace, LATE otherwise. With 08:00 and 10 minutes of grace, 08:10:59 is present and 08:11 is late.
+  - The last later punch is the check-out.
+  - Half-day leave days become HALF_DAY. Full-day leave days are left alone.
+  - Weekly days off, holidays, payroll-locked months and employees not on the roll keep the punch but get no attendance.
+  - **Marks made by hand (`source = MANUAL`) are never overwritten.**
+- **Devices** are registered per campus by `staff_attendance:configure`.
+  - The token (`dvc_…`) is shown once, and only its SHA-256 digest is stored.
+  - Revoking a device takes effect at once and can't be undone.
+  - Tokens are never logged or audited.
+- **Device push:** `POST /api/v1/staff-attendance/devices/punches` with `Authorization: Bearer <token>`.
+  - Up to 500 punches per request, each `{ employeeNumber, timestamp }`.
+  - Unknown employees, and punches more than 5 minutes in the future, are reported back as rejected.
+  - Duplicates are skipped, so devices can safely resend.
+  - The rate is limited per device (`DEVICE_RATE_LIMIT_PER_MINUTE`).
+- **File import** (`staff_attendance:edit`): CSV of up to 5,000 rows.
+  - The dry run is the default.
+  - A real import with any bad row saves nothing.
+  - Imports are recorded as ImportJobs and audited.
+- **No real device has been tested.** Vendor protocols (e.g. ZKTeco ADMS) need a small bridge that calls the push endpoint, and the device user ID must equal the employee number.
+- There is one start time per campus: no shift rosters and no overnight shifts.
+
+### Module approvals through workflows (Phase F)
+- A workflow can be attached to one module approval point with **Applies to**: purchase orders, expense requests, fee concessions or leave requests.
+  - At most one active workflow per module per organization (409, also a partial unique index).
+  - Module workflows can't be submitted from the Approvals page. The module's own create permission decides who submits.
+  - Amount-based steps are available for purchase orders (order total) and expenses (amount).
+- While a workflow applies, submitting the record opens a linked approval request in the same transaction, and the first step's approvers are notified.
+  - If no step applies at the record's amount, the module approves as usual.
+- While the request waits:
+  - the module's own approve/reject endpoint returns 409 ("… Waiting for: <step> (<role>)");
+  - its buttons are hidden;
+  - the record shows what it is waiting for, with a link to the request.
+- Step approvers need the step's role at the campus plus `approvals:approve` / `approvals:reject`.
+  - The requester can never approve at any step.
+  - For leave, the employee the leave is for can't decide it either.
+- The last approval approves the record in the same transaction, with the module's own checks and side effects:
+  - purchase orders become receivable;
+  - the expense journal is posted;
+  - the leave balance and payroll lock are re-checked.
+- If a module rule refuses, nothing changes and the request stays at its step.
+- A rejection rejects the record with the reason.
+- Cancelling on either side cancels both. Fee concessions can't be withdrawn, so their requests can't be cancelled (409).
+- Deactivating a module workflow sends new records back to the module's own approval; requests in progress still finish. Records pending before a workflow was attached keep the module's approval.
+- The record a request belongs to is fixed once submitted (guard trigger).
+- Payroll, fee refunds, attendance corrections and marks still use their own approval rules.
+
+### Timetable: teacher availability and double periods (Phase F)
+- Each teacher can have rules at a campus:
+  - **Unavailable** periods, never scheduled;
+  - **Avoid if possible** and **Preferred** periods, as weighted preferences;
+  - part-time limits: most lessons a day and most lessons a week.
+- Marks are by time, so they also cover overlapping periods of other shifts.
+- A class subject can have **double periods**: two lessons in a row on the same day, never across a break or assembly, on different days. At most half of its weekly periods can be doubles.
+- The OR-Tools CP-SAT solver enforces unavailability, limits and doubles as hard rules, and adds penalties for avoided and non-preferred periods. No LLM is involved.
+- If no timetable is possible, the generator names the teacher(s) whose availability, or the double periods, caused it. It finds them with assumption literals, a minimal core and a deletion filter.
+- Manual moves are refused into a teacher's unavailable periods or past their daily limit. A manual move can split a double period.
+- The setup screen is **Timetables → Timetable setup** (`/timetable/setup`, `timetable:configure`). Changes are audited.
+- Availability is stored per campus, not per academic year.
+
+### Analytics history and export (Phase F)
+- A snapshot of aggregate figures per campus and per section is stored every day after 18:00 organization time, at most once per campus per day. No student names or IDs are stored.
+  - Both levels: students, attendance, average score, pass rate and risk-level counts.
+  - Campus rows also: fee billed, collected, collection rate and overdue.
+- A missed day is not filled in later.
+- **Take snapshot now** (`analytics:configure`) replaces today's figures and is audited.
+- Snapshots can't be edited, and rows older than yesterday can't be deleted (database trigger).
+- **Analytics → Analytics trends** (`/analytics/trends`) shows one line chart per measure, plus a table view.
+- **Export** (`analytics:export`) covers Students to watch, Section comparison, Subject difficulty, Analytics trends and Campus comparison, as Excel or CSV.
+  - Cells that look like formulas are prefixed with an apostrophe.
+  - Exports use the same scope as the screen and are audited as EXPORT.
+  - There is no row cap.
+
+### Barcode labels, student loans, depreciation (Phase G)
+- **Code 128 labels:** `@school/shared` has a built-in encoder that renders SVG.
+  - Library copies and asset tags print on A4 sheets, three across, at most 500 per sheet.
+  - Scanners act as a keyboard (the code, then Enter). The library issue/return fields and the asset tag box accept a scan (exact match).
+- **Students' own library loans:** students see their open loans, their loan history (latest 100), unpaid fines and the borrowing rules. The page is read-only. The student role gains `library:view` with own-records scope.
+- **Asset depreciation (straight-line):** an asset can have an optional useful life (1–1200 months) and a salvage value.
+  - A useful life needs a cost and a purchase date, and salvage can't exceed cost.
+  - Each month is charged (cost − salvage) ÷ life, in cents.
+  - Book value never drops below salvage, and depreciation stops on the disposal date.
+  - **Inventory → Depreciation** gives a per-period report with CSV export (`inventory:export`, audited).
+  - **No journal entries are posted automatically**; the figures are for reporting only.
+
+### Virus scanning and document storage (Phase G)
+- **ClamAV** is off unless `CLAMAV_HOST` is set. Each upload is streamed to clamd (INSTREAM over TCP) after the type and size checks and before it is stored.
+  - An infected file is refused (422), never stored, and the refusal is audited.
+  - If the scanner can't be reached, times out or errors, the upload is refused (503, fail closed).
+- **Storage:** `DOCUMENTS_STORAGE=local` (default) or `s3`, which works with any S3-compatible service (AWS S3, MinIO, Cloudflare R2) through a built-in SigV4 signer.
+  - Objects are private (no public URLs). Downloads still go through the API's permission checks, and the SHA-256 checksum is verified on every read.
+  - Each document records the backend it was saved to, so changing the setting keeps older files readable.
+- Setup: a private bucket, plus an access key limited to `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on that bucket. For MinIO, set `S3_FORCE_PATH_STYLE=true`.
+- **Neither has been tested against a real ClamAV or a real bucket.** Tests use a fake clamd and a fake S3 that checks signatures; the signer also passes the AWS SigV4 test vectors.
+
+### Vehicle location tracking (Phase G)
+- **Transport → Vehicles → tracking button:** add a device per vehicle (`transport:edit`). The token (`vt_…`) is shown once and stored hashed. Devices can be revoked.
+- A device sends `POST /api/v1/transport/locations` with `Authorization: Bearer <token>`: one point, or `{ points: [...] }` with up to 100.
+  - Each point: `{ latitude, longitude, recordedAt, speedKmh?, heading?, accuracyM? }`.
+  - Responses: bad token → 401, over the per-device limit → 429, accepted → 202.
+- Points are append-only and deleted after `VEHICLE_LOCATION_RETENTION_DAYS` by an hourly cleanup.
+- Vehicle lists show the last position, its age, and an OpenStreetMap link.
+- **Tested only with simulated pushes, not a real GPS device.** The per-device rate limit is kept in memory (per API instance).
+
 ### Authentication
 
 - Passwords: argon2id (19 MiB memory, t=2). Policy: ≥10 characters and 3 of 4 character classes.
@@ -746,7 +952,7 @@ can't be deleted (FK `RESTRICT` ⇒ friendly 409); they're deactivated instead.
 | 8 | Explicit scope in every query (no "magic" Prisma middleware) | Auditable; integration tests prove isolation |
 | 9 | UUIDv7 primary keys | Non-enumerable, time-ordered and index-friendly |
 | 10 | Published results are an immutable snapshot (DB trigger), not a view | Report cards must not change when marks, enrollments or grading scales change later; corrections are explicit and audited |
-| 11 | Report-card PDF via print CSS, not a server renderer | No headless browser or PDF library in the stack yet; the browser's "Save as PDF" gives a faithful A4 file. The Phase F report designer exports CSV; a server-side PDF renderer is still open |
+| 11 | Report-card PDFs with PDFKit, plus the print view | PDFKit is pure JavaScript (no native code, no browser download). Headless Chromium would add ~170 MB per server and a process per request for a fixed A4 layout. The browser print view stays for non-Latin text and the logo |
 | 12 | Timetables solved by OR-Tools CP-SAT in a Python child process | Exact constraint solving that can prove when no timetable exists, and the requirements forbid an LLM solver. JSON over stdio keeps the API in TypeScript and the solver replaceable |
 | 13 | Risk levels from fixed, explainable rules | Staff need to see why a student is flagged; there is no training data and no black box |
 | 14 | AI summaries are opt-in, send only totals and averages, and use the official Anthropic SDK | No personal data leaves the system; without credentials the feature is simply off, never faked |
@@ -1086,6 +1292,47 @@ erDiagram
 | `report_definitions_shape` CHECK | A saved report uses one of the five known datasets, has 1–30 columns, stores filters as an object and sorts `asc` or `desc` |
 | Other CHECKs | Timetable lifecycle fields match the status. Workflow version ≥ 1 with 1–10 steps. Request amount ≥ 0, current step within the chain, decision time set exactly when decided, and an approved request has passed every step |
 | Unique keys | One lesson per section, weekday and period in a timetable. Timetable and request numbers are unique per organization. Workflow names are unique per organization; report names are unique per owner |
+
+### Completion tables (migrations `20261227100000` … `20261227160000`)
+- **Fee reminders and income accounts**
+  - `fee_vouchers.last_reminder_at`: when guardians were last reminded (3-day cooldown). Partial index `fee_vouchers_reminders_idx`.
+  - `fee_heads.income_account_id` (nullable, meaning the default Fee income) and `fee_voucher_lines.income_account_id` (the account actually credited) reference `ledger_accounts`. Triggers require an INCOME account of the same organization.
+- **Online payments**
+  - `payment_links`: provider session id (unique per provider), amount > 0, ISO currency, and status OPEN/PAID/EXPIRED/CANCELLED/FAILED/REFUSED.
+  - `payment_id` is set if and only if the link is PAID; FAILED and REFUSED need a `failure_reason`.
+  - One OPEN link per voucher. Rows can't be deleted.
+  - `payment_webhook_events`: provider + event id (unique) and an outcome of RECORDED/REFUSED/UPDATED/IGNORED. Append-only.
+- **Leave encashment and bonuses**
+  - `leave_types.allows_encashment` and `max_encash_days`, with a CHECK.
+  - `leave_encashments`: CHECKs on days and decisions, plus a trigger that blocks deletes, invalid transitions, self-decisions and changes once paid.
+  - `leave_encashment_payments`: one per encashment and payslip.
+  - `payroll_bonuses`: no updates. Insert and delete are blocked once the period is finalized.
+- **Staff attendance devices**
+  - `staff_clock_settings`: one per campus.
+  - `attendance_devices`: token digest, unique. A revoked device stays revoked.
+  - `attendance_punches`: append-only, unique per employee and instant.
+  - `staff_attendance` gains `source` (MANUAL/DEVICE) and `device_id`.
+- **Co-scholastic grades**
+  - `co_scholastic_areas`: per organization, unique name, a `grades` JSON scale of 2–10 entries.
+  - `co_scholastic_sheets`: one per term result and section, lifecycle DRAFT/SUBMITTED/APPROVED.
+  - `co_scholastic_grades`: unique (sheet, student, area).
+  - Triggers lock sheets and grades once the term is published.
+  - `term_result_rows.co_scholastic`: snapshot of the grades at publication.
+- **Timetable availability**
+  - `teacher_availability` (one per campus and teacher) and `teacher_availability_slots` (period, weekday, preference).
+  - `class_subjects.double_periods` (0–10).
+- **Analytics history**
+  - `analytics_snapshots`: one campus row and one row per section, per campus per day, with source SCHEDULED or MANUAL. Aggregates only.
+  - CHECKs: risk counts add up to students, rates are 0–100, fee figures only on campus rows.
+  - A trigger blocks UPDATE, and DELETE of rows older than yesterday.
+- **Operations**
+  - `assets.useful_life_months`, `salvage_value` and `disposed_on`, with CHECKs.
+  - `documents.storage_backend` (LOCAL/S3).
+  - `vehicle_trackers`: token hash, unique.
+  - `vehicle_locations`: append-only (UPDATE is blocked), with DELETE allowed for retention.
+- **Workflow module approvals**
+  - `workflow_definitions.applies_to`, with a partial unique index so only one workflow per module is active.
+  - `approval_requests.module_key` and `record_id`: unique together, both set or neither, and fixed by the guard trigger.
 
 ## 5. API reference
 
@@ -1491,6 +1738,46 @@ Dates are calendar dates (`YYYY-MM-DD`). "Today" uses the organization's time zo
 | POST / PATCH | `/reports[/:id]` | `reports:create` / `reports:edit` | Only the owner can edit |
 | DELETE | `/reports/:id` | `reports:delete` | The owner, or someone with this permission organization-wide |
 
+### Completion endpoints (Phases B–G)
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/attendance/my-lessons?date=` | student_attendance:create | The signed-in teacher's timetabled lessons on a date, with mark counts |
+| GET | `/attendance/sections/:sectionId/periods?date=` | student_attendance:view | The section's lesson periods for a date |
+| GET / PUT | `/attendance/sections/:sectionId/periods/:periodId` | view / create (+ teaches the period) | Read or mark one period's register |
+| GET | `/attendance/sections/:sectionId/period-report?date=` | student_attendance:view | Who missed which lessons |
+| GET | `/co-scholastic/areas` | exams:view | Areas with grade scales |
+| POST / PUT / DELETE | `/co-scholastic/areas[/:id]` | exams:configure (organization) | Manage areas; 409 when used grades would be lost |
+| GET | `/co-scholastic/term-results/:id/sheets` | marks:view | Per-section progress |
+| GET / PUT | `/co-scholastic/term-results/:id/sections/:sectionId` | marks:view / marks:create | Read or save a section's grades |
+| POST | `…/sections/:sectionId/submit`, `…/review`, `…/reopen` | marks:create / marks:approve | Sheet lifecycle |
+| POST | `/report-cards/:examId/pdf`, `/term-results/:id/report-cards/pdf` | report_cards:download | PDF; body `{ studentId }` or `{ sectionId }` |
+| GET | `/fee-heads/income-accounts` | fees:configure | Income accounts a fee head may credit |
+| POST | `/fee-vouchers/reminders` | fees:edit | Preview (`dryRun`) or send reminders `{campusId, kind, dueWithinDays?, dryRun}` |
+| POST | `/fee-vouchers/:id/payment-link` | fee_collection:create | Create or reuse an online payment link; 503 when not set up |
+| GET | `/payment-gateway/status` | fee_collection:view | Provider and whether it is configured |
+| POST | `/payment-gateway/webhooks/:provider` | public, signature-verified | 404 if not configured, 400 on a bad signature, otherwise 200 (idempotent) |
+| GET / POST | `/leave-encashments` | leave:view / leave:create | List or request encashments |
+| POST | `/leave-encashments/:id/decision`, `/:id/cancel` | leave:approve / leave:reject; requester | Not the requester or the employee |
+| GET / POST / DELETE | `/payroll-bonuses[/:id]` | payroll:view / payroll:create | One-off bonuses; locked once the month is finalized |
+| GET / PUT | `/staff-attendance/clock-settings` | staff_attendance:view / configure | Start time and grace |
+| GET / POST | `/staff-attendance/devices`, `/:id/revoke` | staff_attendance:view / configure | The token is shown once |
+| GET | `/staff-attendance/punches` | staff_attendance:view | Raw punches |
+| POST | `/staff-attendance/punches/import` | staff_attendance:edit | CSV rows; dry run by default |
+| POST | `/staff-attendance/devices/punches` | device Bearer token | Public route; rate-limited per device |
+| PATCH / POST | `/workflows[/:id]` | workflows:edit / create | Now accept `appliesTo` (`PURCHASE_ORDER`, `EXPENSE`, `FEE_CONCESSION`, `LEAVE_REQUEST`) |
+| — | module decision endpoints | as before | 409 while an attached workflow decides the record; responses include `workflow` |
+| GET / PUT | `/timetables/setup/availability[/:teacherId]` | timetable:configure | Teacher rules |
+| GET / PATCH | `/timetables/setup/double-periods[/:id]` | timetable:configure | Double periods per class subject |
+| GET | `/analytics/history` | analytics:view | Daily snapshot points |
+| POST | `/analytics/snapshots` | analytics:configure | Take today's snapshot now |
+| POST | `/analytics/export` | analytics:export | `{view, format: XLSX\|CSV, …}`; returns a file |
+| GET | `/library/my-loans` | library:view (student, own records) | The student's loans, fines and rules |
+| GET | `/library/labels`, `/inventory/assets/labels` | library:view / inventory:view | Rows for label sheets (max 500) |
+| GET | `/inventory/assets/depreciation`, POST `…/export` | inventory:view / inventory:export | Depreciation report and CSV |
+| GET / POST | `/transport/vehicles/:id/trackers`, POST `/transport/trackers/:id/revoke` | transport:view / transport:edit | Tracking devices |
+| POST | `/transport/locations` | device Bearer token | Push 1–100 points; 202 |
+
 ## 6. RBAC permission matrix
 
 <!-- RBAC:START -->
@@ -1535,12 +1822,12 @@ Default scope: **Org** = granted organization-wide by default, **Campus** = norm
 | Staff Attendance | **all** | **all** | **all** | **all** | V A R | V | — | — | **all** | — | — | — | — | — | — | — | — | — |
 | Leave | **all** | **all** | **all** | V C A R | V A R | V A R | — | — | **all** | V C | V C | — | — | — | — | — | — | — |
 | Payroll 🔒 | **all** | **all** | **all** | — | — | — | — | V A R X | V C E X DL CF | — | — | — | — | — | — | — | — | — |
-| Performance Analytics | **all** | **all** | **all** | V X | V X | V | — | V | — | V | V | V | — | — | — | — | — | — |
+| Performance Analytics | **all** | **all** | **all** | **all** | **all** | V | — | V | — | V | V | V | — | — | — | — | — | — |
 | Workflow Builder | **all** | **all** | **all** | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
 | Approvals | **all** | **all** | **all** | **all** | **all** | **all** | **all** | **all** | **all** | — | — | — | — | — | — | — | — | — |
 | Report Designer | **all** | **all** | **all** | **all** | V C X | V | V C X | **all** | V C X | — | — | V C X | — | — | — | — | — | — |
 | Notifications | **all** | **all** | **all** | **all** | V C | V | — | — | V | V | V | — | — | V | — | — | — | — |
-| Library | **all** | **all** | **all** | V | — | — | — | — | — | — | — | — | — | — | **all** | — | — | — |
+| Library | **all** | **all** | **all** | V | — | — | — | — | — | — | — | — | — | — | **all** | — | — | V |
 | Transport | **all** | **all** | **all** | V | — | — | — | — | — | — | — | — | — | — | — | **all** | — | — |
 | Inventory & Assets | **all** | **all** | **all** | V | — | — | — | — | — | — | — | — | — | — | — | — | **all** | — |
 | Documents | **all** | **all** | **all** | **all** | V DL | V | V DL | V DL | **all** | V | V | — | V C DL | — | — | — | — | — |
@@ -1579,7 +1866,7 @@ Default scope: **Org** = granted organization-wide by default, **Campus** = norm
 | Finance | Accounting | `finance` | View, Create, Edit, Approve, Export, Configure | Chart of accounts, journals, ledgers and financial statements. |
 | Finance | Expenses | `expenses` | View, Create, Edit, Approve, Reject, Export | Expense claims, petty cash and approvals. |
 | Human Resources | Employees | `employees` | View, Create, Edit, Delete, Import, Export | Employee and teacher profiles, documents and assignments. |
-| Human Resources | Staff Attendance | `staff_attendance` | View, Create, Edit, Approve, Reject, Export | Employee check-in/out, overtime and corrections. |
+| Human Resources | Staff Attendance | `staff_attendance` | View, Create, Edit, Approve, Reject, Export, Configure | Employee check-in/out, overtime, corrections and attendance devices. |
 | Human Resources | Leave | `leave` | View, Create, Approve, Reject, Configure | Leave applications, balances and approvals. |
 | Human Resources | Payroll | `payroll` | View, Create, Edit, Approve, Reject, Export, Download, Configure | Salary structures, payroll runs and payslips. |
 | Intelligence & Automation | Performance Analytics | `analytics` | View, Export, Configure | Student performance insights, risk indicators and comparisons. |
@@ -1621,6 +1908,16 @@ The API validates its environment at startup and refuses to boot in production w
 | `TIMETABLE_SOLVER_SCRIPT` | `services/timetable-solver/solver.py` | Location of the CP-SAT solver script |
 | `ANTHROPIC_API_KEY` | — (off) | Turns on optional AI summaries of aggregate analytics |
 | `AI_SUMMARY_MODEL` | `claude-opus-5-5` | Claude model used for AI summaries |
+| `PAYMENT_PROVIDER` | `none` | `none` (online payments off) or `stripe` |
+| `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | — | Stripe secret key and webhook signing secret (endpoint `https://<API host>/api/v1/payment-gateway/webhooks/stripe`). Required with `stripe`; test mode first |
+| `PAYMENT_SUCCESS_URL` / `PAYMENT_CANCEL_URL` | `APP_URL/payment-complete?status=…` | Where the payer lands afterwards |
+| `DEVICE_RATE_LIMIT_PER_MINUTE` | `60` | Punch pushes per staff attendance device per minute (in memory, per instance) |
+| `DOCUMENTS_STORAGE` | `local` | `local` or `s3` |
+| `S3_ENDPOINT` / `S3_REGION` / `S3_BUCKET` | — / `us-east-1` / — | S3-compatible store (empty endpoint = AWS); bucket required with `s3` |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | — | Required with `s3`; never logged |
+| `S3_FORCE_PATH_STYLE` | `false` | `true` for MinIO and most self-hosted stores |
+| `CLAMAV_HOST` / `CLAMAV_PORT` / `CLAMAV_TIMEOUT_MS` | — (off) / `3310` / `30000` | ClamAV daemon; setting the host turns scanning on (fail closed) |
+| `VEHICLE_LOCATION_RETENTION_DAYS` / `VEHICLE_LOCATION_RATE_PER_MINUTE` | `30` / `60` | Vehicle positions kept, and pushes per tracker per minute |
 
 ### Database migrations & seeding
 

@@ -1,5 +1,5 @@
 import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
-import { LEAVE_STATUS_LABELS, periodLabel } from '@school/shared';
+import { LEAVE_STATUS_LABELS, periodLabel, voucherBalance } from '@school/shared';
 import { PrismaService } from '../../database/prisma.service.js';
 import { fromDateOnly } from '../../common/dates.js';
 import { NotificationsService, type Contact } from './notifications.service.js';
@@ -85,6 +85,34 @@ export class NotificationEvents implements OnModuleDestroy {
           studentName: fullName(v.student),
           voucherNumber: v.number,
           amount: await this.money(v.organizationId, v.netAmount.toNumber()),
+          dueDate: prettyDate(v.dueDate),
+          period: periodLabel(v.period),
+        },
+      });
+    }
+  }
+
+  /** Guardians of students whose vouchers were claimed by a reminder run. */
+  async feeReminders(voucherIds: readonly string[]) {
+    if (!voucherIds.length) return;
+    const vouchers = await this.prisma.feeVoucher.findMany({
+      where: { id: { in: [...voucherIds] }, status: { in: ['UNPAID', 'PARTIALLY_PAID'] } },
+      select: { organizationId: true, campusId: true, studentId: true, number: true, period: true, dueDate: true, netAmount: true, fineAmount: true, paidAmount: true, student: { select: { firstName: true, lastName: true } } },
+      orderBy: { number: 'asc' },
+    });
+    if (!vouchers.length) return;
+    const contacts = await this.notifications.guardianContacts(vouchers.map((v) => v.studentId));
+    for (const v of vouchers) {
+      const balance = voucherBalance({ netAmount: v.netAmount.toNumber(), fineAmount: v.fineAmount.toNumber(), paidAmount: v.paidAmount.toNumber() });
+      await this.notifications.emit({
+        organizationId: v.organizationId,
+        campusId: v.campusId,
+        event: 'FEE_REMINDER',
+        contacts: contacts.get(v.studentId) ?? [],
+        vars: {
+          studentName: fullName(v.student),
+          voucherNumber: v.number,
+          balance: await this.money(v.organizationId, balance),
           dueDate: prettyDate(v.dueDate),
           period: periodLabel(v.period),
         },

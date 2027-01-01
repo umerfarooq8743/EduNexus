@@ -1,4 +1,14 @@
-import type { ApprovalActionType, ApprovalStatus } from '@school/shared';
+import type { ApprovalActionType, ApprovalStatus, WorkflowModule } from '@school/shared';
+
+/** The workflow request behind a module record, as module APIs return it. */
+export interface WorkflowLink {
+  requestId: string;
+  number: string;
+  workflow: string;
+  status: ApprovalStatus;
+  statusLabel: string;
+  waitingFor: { step: string; role: string } | null;
+}
 
 export interface WorkflowStepView {
   name: string;
@@ -13,6 +23,8 @@ export interface WorkflowRow {
   description: string | null;
   usesAmount: boolean;
   isActive: boolean;
+  appliesTo: WorkflowModule | null;
+  appliesToLabel: string | null;
   version: number;
   requesterRoles: { id: string; name: string }[];
   steps: WorkflowStepView[];
@@ -50,6 +62,7 @@ export interface ApprovalRow {
   step: number | null;
   stepCount: number;
   waitingFor: { step: string; role: string } | null;
+  source: { module: WorkflowModule; label: string } | null;
 }
 
 export interface ApprovalDetail extends ApprovalRow {

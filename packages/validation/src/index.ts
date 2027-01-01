@@ -18,3 +18,4 @@ export * from './analytics.js';
 export * from './workflows.js';
 export * from './reports.js';
 export * from './notifications.js';
+export * from './co-scholastic.js';

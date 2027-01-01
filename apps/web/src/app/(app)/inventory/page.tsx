@@ -3,6 +3,7 @@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@school/ui/display';
 import { PageHeader } from '@/components/page-header';
 import { AssetsTab } from '@/features/inventory/assets';
+import { DepreciationTab } from '@/features/inventory/depreciation';
 import { OrdersTab } from '@/features/inventory/orders';
 import { StockTab, SuppliersTab } from '@/features/inventory/stock';
 
@@ -16,6 +17,7 @@ export default function InventoryPage() {
           <TabsTrigger value="orders">Purchases</TabsTrigger>
           <TabsTrigger value="suppliers">Suppliers</TabsTrigger>
           <TabsTrigger value="assets">Assets</TabsTrigger>
+          <TabsTrigger value="depreciation">Depreciation</TabsTrigger>
         </TabsList>
         <TabsContent value="stock">
           <StockTab />
@@ -28,6 +30,9 @@ export default function InventoryPage() {
         </TabsContent>
         <TabsContent value="assets">
           <AssetsTab />
+        </TabsContent>
+        <TabsContent value="depreciation">
+          <DepreciationTab />
         </TabsContent>
       </Tabs>
     </>

@@ -1,8 +1,10 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { PURCHASE_ORDER_STATUS_LABELS, orderStatusAfterReceipt, orderValue, type PurchaseOrderStatus, type StockMovementType } from '@school/shared';
+import { ASSET_STATUS_LABELS, PURCHASE_ORDER_STATUS_LABELS, csvCell, depreciationForPeriod, depreciationOn, depreciationSchedule, fromCents, orderStatusAfterReceipt, orderValue, toCents, type DepreciableAsset, type PurchaseOrderStatus, type StockMovementType } from '@school/shared';
 import type {
   AssetInput,
+  AssetLabelsQuery,
   AssetListQuery,
+  DepreciationReportInput,
   ListQuery,
   OrderBillInput,
   OrderDecisionInput,
@@ -17,7 +19,7 @@ import type {
   UpdateStockItemInput,
 } from '@school/validation';
 import { Prisma } from '../../generated/prisma/client.js';
-import { present, toDateOnly } from '../../common/dates.js';
+import { fromDateOnly, present, toDateOnly } from '../../common/dates.js';
 import { orderByFor, pageArgs, paginated, searchWhere } from '../../common/pagination.js';
 import { nextSequenceNumber } from '../../common/sequence.js';
 import { PrismaService } from '../../database/prisma.service.js';
@@ -26,6 +28,7 @@ import type { AuthenticatedUser } from '../access/access.decorators.js';
 import { AuditService } from '../audit/audit.service.js';
 import { ExpensesService } from '../finance/expenses.service.js';
 import { assertCampus, financeCampuses as campusesIn, orgToday, yearOf } from '../finance/finance.helpers.js';
+import { ModuleApprovalsService, type ModuleDecision, type WorkflowLink } from '../workflows/module-approvals.service.js';
 
 type Db = Prisma.TransactionClient;
 
@@ -66,7 +69,20 @@ export class InventoryService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly expenses: ExpensesService,
-  ) {}
+    private readonly approvals: ModuleApprovalsService,
+  ) {
+    // When the organization attaches a workflow to purchase orders, its last step approves the order here.
+    approvals.register('PURCHASE_ORDER', {
+      noun: 'purchase order',
+      approve: async (tx, d) => this.applyDecision(tx, await this.pendingOrder(tx, d), d.userId, 'APPROVED', d.note, ` through ${d.request.number}`),
+      reject: async (tx, d) => this.applyDecision(tx, await this.pendingOrder(tx, d), d.userId, 'REJECTED', d.note, ` through ${d.request.number}`),
+      cancel: async (tx, d) => {
+        const o = await this.pendingOrder(tx, d, false);
+        await tx.purchaseOrder.update({ where: { id: o.id }, data: { status: 'CANCELLED' } });
+        await this.log(tx, 'CANCEL', o, `Cancelled purchase order ${o.number}: its approval request ${d.request.number} was cancelled`);
+      },
+    });
+  }
 
   // ── Suppliers (shared by all campuses) ─────────────────────────────────────
 
@@ -183,14 +199,16 @@ export class InventoryService {
 
   // ── Purchase orders ────────────────────────────────────────────────────────
 
-  private view(access: AccessContext, user: AuthenticatedUser, o: Order) {
+  private view(access: AccessContext, user: AuthenticatedUser, o: Order, workflow: WorkflowLink | null = null) {
     const at = (p: Parameters<AccessContext['hasAtCampus']>[0]) => access.hasAtCampus(p, o.campusId);
     const own = o.requestedById === user.id;
     const some = o.lines.some((l) => l.received.gt(0));
     return present({
       ...o,
       receivedValue: orderValue(amounts(o), 'received'),
-      canDecide: o.status === 'PENDING' && !own && at('inventory:approve'),
+      // While a workflow decides the order, it is approved there, not here.
+      workflow,
+      canDecide: o.status === 'PENDING' && !own && at('inventory:approve') && workflow?.status !== 'PENDING',
       canCancel: (o.status === 'PENDING' && own && at('inventory:create')) || (o.status === 'APPROVED' && at('inventory:approve')),
       canReceive: (o.status === 'APPROVED' || o.status === 'PARTIALLY_RECEIVED') && at('inventory:edit'),
       canClose: o.status === 'PARTIALLY_RECEIVED' && at('inventory:edit'),
@@ -209,11 +227,12 @@ export class InventoryService {
       this.prisma.purchaseOrder.findMany({ where, select: ORDER_SELECT, orderBy: orderByFor(q, ['number', 'total', 'createdAt'], [{ createdAt: 'desc' }]), ...pageArgs(q) }),
       this.prisma.purchaseOrder.count({ where }),
     ]);
-    return paginated(items.map((o) => this.view(access, user, o)), total, q);
+    const links = await this.approvals.links(this.prisma, 'PURCHASE_ORDER', items.map((o) => o.id));
+    return paginated(items.map((o) => this.view(access, user, o, links.get(o.id))), total, q);
   }
 
   async order(scope: DataScope, access: AccessContext, user: AuthenticatedUser, id: string) {
-    return this.view(access, user, await this.findOrder(this.prisma, scope, id));
+    return this.view(access, user, await this.findOrder(this.prisma, scope, id), await this.approvals.link(this.prisma, 'PURCHASE_ORDER', id));
   }
 
   async createOrder(scope: DataScope, access: AccessContext, user: AuthenticatedUser, input: PurchaseOrderInput) {
@@ -227,7 +246,7 @@ export class InventoryService {
     if (!supplier) throw new BadRequestException('Choose an active supplier.');
     if (items !== itemIds.length) throw new BadRequestException('Choose active items of this campus.');
     if (input.expectedOn && input.expectedOn < today) throw new BadRequestException('The expected date cannot be in the past.');
-    return this.prisma.$transaction(async (tx) => {
+    const done = await this.prisma.$transaction(async (tx) => {
       const number = await nextSequenceNumber(tx, scope.organizationId, 'PO', yearOf(today));
       const total = orderValue(input.lines.map((l) => ({ ...l, received: 0 })));
       const o = await tx.purchaseOrder.create({
@@ -245,17 +264,40 @@ export class InventoryService {
         select: ORDER_SELECT,
       });
       await this.log(tx, 'CREATE', o, `Requested purchase order ${number} from ${o.supplier.name} (${total.toFixed(2)})`);
-      return this.view(access, user, o);
+      const requestId = await this.approvals.start(tx, {
+        module: 'PURCHASE_ORDER',
+        organizationId: scope.organizationId,
+        campusId: o.campusId,
+        recordId: o.id,
+        requestedById: user.id,
+        title: `Purchase order ${number} from ${o.supplier.name}`,
+        details: [...o.lines.map((l) => `${Number(l.quantity)} ${l.item.unit} ${l.item.name} at ${Number(l.unitPrice).toFixed(2)} each`), o.note].filter(Boolean).join('\n'),
+        amount: total,
+      });
+      return { requestId, view: this.view(access, user, o, await this.approvals.link(tx, 'PURCHASE_ORDER', o.id)) };
     });
+    this.approvals.announce(done.requestId);
+    return done.view;
   }
 
   async decideOrder(scope: DataScope, access: AccessContext, user: AuthenticatedUser, id: string, input: OrderDecisionInput) {
     const o = await this.findOrder(this.prisma, scope, id);
     if (o.requestedById === user.id) throw new ForbiddenException('You cannot decide your own request.');
-    return this.change(access, user, o, ['PENDING'], async (tx) => {
-      await tx.purchaseOrder.update({ where: { id }, data: { status: input.decision, decidedById: user.id, decidedAt: new Date(), decisionNote: input.note } });
-      await this.log(tx, input.decision === 'APPROVED' ? 'APPROVE' : 'REJECT', o, `${input.decision === 'APPROVED' ? 'Approved' : 'Rejected'} purchase order ${o.number}${input.note ? `: ${input.note}` : ''}`);
-    });
+    await this.approvals.assertNotRouted(this.prisma, 'PURCHASE_ORDER', id);
+    return this.change(access, user, o, ['PENDING'], (tx) => this.applyDecision(tx, o, user.id, input.decision, input.note ?? null));
+  }
+
+  private async applyDecision(tx: Db, o: Order, userId: string, decision: 'APPROVED' | 'REJECTED', note: string | null, via = '') {
+    await tx.purchaseOrder.update({ where: { id: o.id }, data: { status: decision, decidedById: userId, decidedAt: new Date(), decisionNote: note } });
+    await this.log(tx, decision === 'APPROVED' ? 'APPROVE' : 'REJECT', o, `${decision === 'APPROVED' ? 'Approved' : 'Rejected'} purchase order ${o.number}${via}${note ? `: ${note}` : ''}`);
+  }
+
+  /** The order a workflow is finishing (its row is already locked): still pending, and never decided by its requester. */
+  private async pendingOrder(tx: Db, d: ModuleDecision, deciding = true) {
+    const o = await tx.purchaseOrder.findUniqueOrThrow({ where: { id: d.recordId }, select: ORDER_SELECT });
+    if (o.status !== 'PENDING') throw new ConflictException(`This can't be done now. The order's status is “${PURCHASE_ORDER_STATUS_LABELS[o.status]}”.`);
+    if (deciding && o.requestedById === d.userId) throw new ForbiddenException('You cannot decide your own request.');
+    return o;
   }
 
   /** The requester withdraws a pending order; an approver cancels one that hasn't been delivered. */
@@ -265,6 +307,7 @@ export class InventoryService {
     return this.change(access, user, o, ['PENDING', 'APPROVED'], async (tx) => {
       await tx.purchaseOrder.update({ where: { id }, data: { status: 'CANCELLED' } });
       await this.log(tx, 'CANCEL', o, `Cancelled purchase order ${o.number}`);
+      await this.approvals.cancelForRecord(tx, 'PURCHASE_ORDER', id, user.id, null);
     });
   }
 
@@ -324,19 +367,68 @@ export class InventoryService {
       const current = await tx.purchaseOrder.findUniqueOrThrow({ where: { id: o.id }, select: ORDER_SELECT });
       if (!from.includes(current.status)) throw new ConflictException(`This can't be done now. The order's status is “${PURCHASE_ORDER_STATUS_LABELS[current.status]}”.`);
       await step(tx, current);
-      return this.view(access, user, await tx.purchaseOrder.findUniqueOrThrow({ where: { id: o.id }, select: ORDER_SELECT }));
+      return this.view(access, user, await tx.purchaseOrder.findUniqueOrThrow({ where: { id: o.id }, select: ORDER_SELECT }), await this.approvals.link(tx, 'PURCHASE_ORDER', o.id));
     });
   }
 
   // ── Assets ─────────────────────────────────────────────────────────────────
 
   async assets(scope: DataScope, q: AssetListQuery) {
-    const where: Prisma.AssetWhereInput = { organizationId: scope.organizationId, campusId: { in: campusesIn(scope, q.campusId) }, ...(q.status ? { status: q.status } : {}), ...searchWhere(q.search, ['tag', 'name', 'category', 'serialNumber', 'location', 'heldBy']) };
-    const [items, total] = await Promise.all([
+    const where: Prisma.AssetWhereInput = { organizationId: scope.organizationId, campusId: { in: campusesIn(scope, q.campusId) }, ...(q.status ? { status: q.status } : {}), ...(q.tag ? { tag: q.tag } : {}), ...searchWhere(q.search, ['tag', 'name', 'category', 'serialNumber', 'location', 'heldBy']) };
+    const [items, total, today] = await Promise.all([
       this.prisma.asset.findMany({ where, include: { campus: { select: { id: true, name: true } } }, orderBy: orderByFor(q, ['tag', 'name', 'cost'], [{ tag: 'asc' }]), ...pageArgs(q) }),
       this.prisma.asset.count({ where }),
+      orgToday(this.prisma, scope.organizationId),
     ]);
-    return paginated(present(items), total, q);
+    return paginated(items.map((a) => ({ ...present(a), depreciation: depreciable(a) && depreciationOn(depreciable(a)!, today) })), total, q);
+  }
+
+  /** One asset with its depreciation today and its year-by-year schedule. */
+  async asset(scope: DataScope, id: string) {
+    const a = await this.prisma.asset.findFirst({ where: { id, organizationId: scope.organizationId, campusId: { in: campusesIn(scope) } }, include: { campus: { select: { id: true, name: true } } } });
+    if (!a) throw new NotFoundException('Asset not found.');
+    const today = await orgToday(this.prisma, scope.organizationId);
+    const d = depreciable(a);
+    return { ...present(a), depreciation: d && depreciationOn(d, today), schedule: d ? depreciationSchedule(d) : [] };
+  }
+
+  /** Assets for a sheet of barcode labels. */
+  async assetLabels(scope: DataScope, q: AssetLabelsQuery) {
+    const items = await this.prisma.asset.findMany({ where: { id: { in: q.ids }, organizationId: scope.organizationId, campusId: { in: campusesIn(scope) } }, select: { id: true, tag: true, name: true, location: true, campus: { select: { name: true } } }, orderBy: { tag: 'asc' } });
+    return { total: items.length, limit: 500, items };
+  }
+
+  /**
+   * Straight-line depreciation by asset for a period: accumulated before it, charged in it, and the book value at its
+   * end. A register calculation only; nothing is posted to the books.
+   */
+  async depreciationReport(scope: DataScope, q: DepreciationReportInput) {
+    const assets = await this.prisma.asset.findMany({
+      where: { organizationId: scope.organizationId, campusId: { in: campusesIn(scope, q.campusId) }, usefulLifeMonths: { not: null }, purchasedOn: { lte: toDateOnly(q.to) }, OR: [{ disposedOn: null }, { disposedOn: { gte: toDateOnly(q.from) } }] },
+      select: { id: true, tag: true, name: true, category: true, status: true, cost: true, salvageValue: true, usefulLifeMonths: true, purchasedOn: true, disposedOn: true, campus: { select: { id: true, name: true } } },
+      orderBy: { tag: 'asc' },
+      take: 5001,
+    });
+    const without = await this.prisma.asset.count({ where: { organizationId: scope.organizationId, campusId: { in: campusesIn(scope, q.campusId) }, usefulLifeMonths: null, status: { not: 'DISPOSED' } } });
+    const dayBefore = fromDateOnly(new Date(toDateOnly(q.from).getTime() - 86_400_000));
+    const rows = assets.slice(0, 5000).map((a) => {
+      const d = depreciable(a)!;
+      const end = depreciationOn(d, q.to);
+      return { ...present(a), monthly: end.monthly, openingAccumulated: depreciationOn(d, dayBefore).accumulated, charge: depreciationForPeriod(d, q.from, q.to), closingAccumulated: end.accumulated, bookValue: end.bookValue, fullyDepreciated: end.fullyDepreciated };
+    });
+    const sum = (k: 'cost' | 'charge' | 'closingAccumulated' | 'bookValue') => fromCents(rows.reduce((t, r) => t + toCents(r[k] ?? 0), 0));
+    return { from: q.from, to: q.to, truncated: assets.length > 5000, withoutLife: without, rows, totals: { cost: sum('cost'), charge: sum('charge'), accumulated: sum('closingAccumulated'), bookValue: sum('bookValue') } };
+  }
+
+  async exportDepreciation(scope: DataScope, q: DepreciationReportInput) {
+    const r = await this.depreciationReport(scope, q);
+    const lines: (string | number | null)[][] = [
+      ['Tag', 'Asset', 'Campus', 'Category', 'Status', 'Bought on', 'Disposed on', 'Cost', 'Salvage value', 'Useful life (months)', 'Monthly charge', 'Accumulated at start', `Charge ${q.from} to ${q.to}`, 'Accumulated at end', 'Book value at end'],
+      ...r.rows.map((a) => [a.tag, a.name, a.campus.name, a.category, ASSET_STATUS_LABELS[a.status], a.purchasedOn, a.disposedOn, a.cost, a.salvageValue ?? 0, a.usefulLifeMonths, a.monthly, a.openingAccumulated, a.charge, a.closingAccumulated, a.bookValue]),
+      ['Total', '', '', '', '', '', '', r.totals.cost, '', '', '', '', r.totals.charge, r.totals.accumulated, r.totals.bookValue],
+    ];
+    await this.audit.record({ action: 'EXPORT', module: 'inventory', entityType: 'Asset', campusId: q.campusId ?? null, summary: `Exported the depreciation schedule ${q.from} to ${q.to} (${r.rows.length} assets)` });
+    return { filename: `depreciation-${q.from}-to-${q.to}.csv`, csv: `\uFEFF${lines.map((l) => l.map(csvCell).join(',')).join('\r\n')}\r\n` };
   }
 
   async createAsset(scope: DataScope, input: AssetInput) {
@@ -345,7 +437,7 @@ export class InventoryService {
     return this.prisma
       .$transaction(async (tx) => {
         const tag = input.tag?.toUpperCase() ?? (await nextSequenceNumber(tx, scope.organizationId, 'AST', yearOf(today)));
-        const a = await tx.asset.create({ data: { organizationId: scope.organizationId, ...input, tag, ...assetDates(input) } });
+        const a = await tx.asset.create({ data: { organizationId: scope.organizationId, ...input, tag, ...assetDates(input, today) } });
         await this.audit.record({ action: 'CREATE', module: 'inventory', entityType: 'Asset', entityId: a.id, campusId: a.campusId, summary: `Added asset ${a.name} (${a.tag})`, after: a }, tx);
         return present(a);
       })
@@ -356,8 +448,9 @@ export class InventoryService {
     const before = await this.prisma.asset.findFirst({ where: { id, organizationId: scope.organizationId, campusId: { in: campusesIn(scope) } } });
     if (!before) throw new NotFoundException('Asset not found.');
     if (before.status === 'DISPOSED') throw new ConflictException('This asset has been disposed of, so its record is closed.');
+    const today = await orgToday(this.prisma, scope.organizationId);
     return this.prisma.$transaction(async (tx) => {
-      const { count } = await tx.asset.updateMany({ where: { id, status: { not: 'DISPOSED' } }, data: { ...input, ...assetDates(input) } });
+      const { count } = await tx.asset.updateMany({ where: { id, status: { not: 'DISPOSED' } }, data: { ...input, ...assetDates(input, today) } });
       if (!count) throw new ConflictException('This asset has been disposed of, so its record is closed.');
       const a = await tx.asset.findUniqueOrThrow({ where: { id } });
       await this.audit.record({ action: 'UPDATE', module: 'inventory', entityType: 'Asset', entityId: id, campusId: a.campusId, summary: `Updated asset ${a.name} (${a.tag})`, before, after: a }, tx);
@@ -382,4 +475,15 @@ export class InventoryService {
 
 /** Not billed yet, or the earlier bill was rejected, withdrawn or reversed. */
 const billable = (o: Order) => !o.expense || ['REJECTED', 'CANCELLED', 'REVERSED'].includes(o.expense.status);
-const assetDates = (a: { purchasedOn?: string | null; warrantyUntil?: string | null }) => ({ purchasedOn: a.purchasedOn ? toDateOnly(a.purchasedOn) : null, warrantyUntil: a.warrantyUntil ? toDateOnly(a.warrantyUntil) : null });
+function assetDates(a: { status: string; purchasedOn?: string | null; warrantyUntil?: string | null; disposedOn?: string | null }, today: string) {
+  const disposedOn = a.status === 'DISPOSED' ? (a.disposedOn ?? today) : null;
+  if (disposedOn && disposedOn > today) throw new BadRequestException('The disposal date cannot be in the future.');
+  if (disposedOn && a.purchasedOn && disposedOn < a.purchasedOn) throw new BadRequestException('The asset cannot leave before it was bought.');
+  return { purchasedOn: a.purchasedOn ? toDateOnly(a.purchasedOn) : null, warrantyUntil: a.warrantyUntil ? toDateOnly(a.warrantyUntil) : null, disposedOn: disposedOn ? toDateOnly(disposedOn) : null };
+}
+
+/** The asset's depreciation inputs, or null when it has no useful life (or cost or purchase date). */
+function depreciable(a: { cost: Prisma.Decimal | null; salvageValue: Prisma.Decimal | null; usefulLifeMonths: number | null; purchasedOn: Date | null; disposedOn: Date | null }): DepreciableAsset | null {
+  if (a.usefulLifeMonths == null || a.cost == null || !a.purchasedOn) return null;
+  return { cost: Number(a.cost), salvageValue: Number(a.salvageValue ?? 0), usefulLifeMonths: a.usefulLifeMonths, startDate: fromDateOnly(a.purchasedOn), disposedOn: a.disposedOn ? fromDateOnly(a.disposedOn) : null };
+}

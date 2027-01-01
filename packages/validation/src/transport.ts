@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { TRANSPORT_DIRECTIONS } from '@school/shared';
+import { TRANSPORT_DIRECTIONS, VEHICLE_LOCATION_BATCH_MAX } from '@school/shared';
 import { dateSchema, idSchema, listQuerySchema, optionalText, queryBoolean, requiredText, timeSchema } from './common.js';
 
 const fare = z.coerce.number({ message: 'Fare is required' }).min(0, 'Use 0 or more').max(9_999_999, 'Too large').multipleOf(0.01, 'Use at most two decimals');
@@ -50,3 +50,31 @@ export const transportListQuerySchema = listQuerySchema.extend({ campusId: idSch
 export type TransportListQuery = z.infer<typeof transportListQuerySchema>;
 export const allocationListQuerySchema = transportListQuerySchema.extend({ routeId: idSchema.optional(), studentId: idSchema.optional(), current: queryBoolean.optional() });
 export type AllocationListQuery = z.infer<typeof allocationListQuerySchema>;
+
+/** A tracking device in a vehicle; it gets a secret token to send positions with. */
+export const trackingDeviceSchema = z.object({ name: requiredText('Device name', 80) });
+export type TrackingDeviceInput = z.infer<typeof trackingDeviceSchema>;
+
+const coordinate = (label: string, limit: number) =>
+  z
+    .number({ message: `${label} must be a number` })
+    .min(-limit, `${label} must be between -${limit} and ${limit}`)
+    .max(limit, `${label} must be between -${limit} and ${limit}`);
+/** One position from a device. Times need a timezone (e.g. 2026-12-27T08:15:00Z). */
+export const vehicleLocationPointSchema = z.object({
+  latitude: coordinate('Latitude', 90),
+  longitude: coordinate('Longitude', 180),
+  speedKmh: z.number().min(0, 'Speed cannot be negative').max(300, 'Speed must be at most 300 km/h').nullish(),
+  heading: z.number().min(0, 'Heading must be 0–360').max(360, 'Heading must be 0–360').nullish(),
+  accuracyM: z.number().min(0, 'Accuracy cannot be negative').max(100_000, 'Accuracy is too large').nullish(),
+  recordedAt: z.iso.datetime({ offset: true, message: 'recordedAt must be an ISO date and time with a timezone' }),
+});
+export type VehicleLocationPoint = z.infer<typeof vehicleLocationPointSchema>;
+/** One point, or several (oldest first) from a device that was offline. */
+export const vehicleLocationPushSchema = z.union([
+  vehicleLocationPointSchema.transform((p) => [p]),
+  z
+    .object({ points: z.array(vehicleLocationPointSchema).min(1, 'Send at least one point').max(VEHICLE_LOCATION_BATCH_MAX, `Send at most ${VEHICLE_LOCATION_BATCH_MAX} points at a time`) })
+    .transform((b) => b.points),
+]);
+export type VehicleLocationPush = z.infer<typeof vehicleLocationPushSchema>;

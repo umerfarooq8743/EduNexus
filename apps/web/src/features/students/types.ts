@@ -281,7 +281,79 @@ export interface CorrectionRow {
     date: string;
     student: { id: string; firstName: string; lastName: string; admissionNumber: string };
     section: { name: string; schoolClass: { name: string } };
+    /** Set when the record is a period mark rather than the daily one. */
+    period: { name: string } | null;
   };
+}
+
+// ── Period-wise attendance ────────────────────────────────────────────────────
+export interface PeriodLesson {
+  subject: { name: string; code: string };
+  teacher: { firstName: string; lastName: string } | null;
+}
+
+export interface PeriodInfo {
+  id: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+  sortOrder: number;
+}
+
+export interface PeriodPlan {
+  date: string;
+  today: string;
+  section: AttendanceRegister['section'];
+  holiday: AttendanceRegister['holiday'];
+  isWorkingDay: boolean;
+  isFuture: boolean;
+  timetable: { number: string } | null;
+  enrolled: number;
+  periods: (PeriodInfo & { lesson: PeriodLesson | null; marked: number; canMark: boolean; blockedReason: string | null })[];
+}
+
+export interface PeriodRegister extends Omit<AttendanceRegister, 'students'> {
+  period: PeriodInfo;
+  lesson: PeriodLesson | null;
+  canMark: boolean;
+  blockedReason: string | null;
+  students: (RegisterStudent & { daily: AttendanceStatus | null })[];
+}
+
+export interface PeriodReport {
+  date: string;
+  section: AttendanceRegister['section'];
+  holiday: AttendanceRegister['holiday'];
+  timetable: { number: string } | null;
+  periods: (PeriodInfo & { lesson: PeriodLesson | null; marked: number })[];
+  students: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    admissionNumber: string;
+    rollNumber: number | null;
+    daily: AttendanceStatus | null;
+    statuses: Record<string, AttendanceStatus>;
+    missed: string[];
+    late: string[];
+    unmarked: string[];
+    missedWhilePresent: boolean;
+    summary: AttendanceSummaryData;
+  }[];
+  summary: { enrolled: number; periodsMarked: number; studentsWhoMissed: number; missedWhilePresent: number };
+}
+
+export interface MyLessons {
+  date: string;
+  lessons: {
+    sectionId: string;
+    periodId: string;
+    className: string;
+    sectionName: string;
+    subject: { name: string; code: string };
+    period: { name: string; startTime: string; endTime: string };
+    marked: number;
+  }[];
 }
 
 export interface StudentAttendanceReport {

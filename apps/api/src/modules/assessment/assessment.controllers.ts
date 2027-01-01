@@ -1,4 +1,4 @@
-import { Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Res, StreamableFile } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
   assignmentListQuerySchema,
@@ -42,6 +42,7 @@ import {
   type TermResultInput,
   type UpdateTermResultInput,
 } from '@school/validation';
+import type { Response } from 'express';
 import { ZodBody, ZodQuery } from '../../common/zod.js';
 import type { AccessContext, DataScope } from '../access/access-context.js';
 import { Access, CurrentUser, RequirePermission, Scope, type AuthenticatedUser } from '../access/access.decorators.js';
@@ -49,6 +50,8 @@ import { CurrentViewer, type Viewer } from '../access/record-scope.js';
 import { AssignmentsService } from './assignments.service.js';
 import { ExamsService } from './exams.service.js';
 import { MarksService } from './marks.service.js';
+import { PDF_TYPE } from './report-card-pdf.js';
+import { ReportCardPdfService } from './report-card-pdf.service.js';
 import { ResultsService } from './results.service.js';
 import { TermResultsService } from './term-results.service.js';
 
@@ -218,10 +221,28 @@ export class ResultsController {
   }
 }
 
+/** Send a generated PDF as a download that is never cached. */
+function sendPdf(res: Response, file: { filename: string; data: Buffer }) {
+  res.attachment(file.filename);
+  res.setHeader('cache-control', 'private, no-store');
+  return new StreamableFile(file.data, { type: PDF_TYPE, length: file.data.length });
+}
+
 @ApiTags('Report cards')
 @Controller('report-cards')
 export class ReportCardsController {
-  constructor(private readonly results: ResultsService) {}
+  constructor(
+    private readonly results: ResultsService,
+    private readonly pdf: ReportCardPdfService,
+  ) {}
+
+  /** One student's card, or a whole section's (one page each), as a PDF made on the server. Audited as an export. */
+  @Post(':examId/pdf')
+  @HttpCode(200)
+  @RequirePermission('report_cards:download')
+  async reportCardsPdf(@CurrentViewer() viewer: Viewer, @Param('examId', uuid) examId: string, @ZodBody(reportCardsQuerySchema) body: ReportCardsQuery, @Res({ passthrough: true }) res: Response) {
+    return sendPdf(res, await this.pdf.exam(viewer, examId, body));
+  }
 
   @Get(':examId/students/:studentId')
   @RequirePermission('report_cards:view')
@@ -240,7 +261,10 @@ export class ReportCardsController {
 @ApiTags('Results')
 @Controller('term-results')
 export class TermResultsController {
-  constructor(private readonly terms: TermResultsService) {}
+  constructor(
+    private readonly terms: TermResultsService,
+    private readonly pdf: ReportCardPdfService,
+  ) {}
 
   @Get()
   @RequirePermission('results:view')
@@ -289,6 +313,13 @@ export class TermResultsController {
   @RequirePermission('report_cards:view')
   reportCards(@CurrentViewer() viewer: Viewer, @Param('id', uuid) id: string, @ZodQuery(reportCardsQuerySchema) q: ReportCardsQuery) {
     return this.terms.reportCards(viewer, id, q);
+  }
+
+  @Post(':id/report-cards/pdf')
+  @HttpCode(200)
+  @RequirePermission('report_cards:download')
+  async reportCardsPdf(@CurrentViewer() viewer: Viewer, @Param('id', uuid) id: string, @ZodBody(reportCardsQuerySchema) body: ReportCardsQuery, @Res({ passthrough: true }) res: Response) {
+    return sendPdf(res, await this.pdf.term(viewer, id, body));
   }
 
   @Post(':id/publish')

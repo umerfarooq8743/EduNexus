@@ -7,6 +7,7 @@ import { PrismaService } from '../../database/prisma.service.js';
 import type { DataScope } from '../access/access-context.js';
 import { AuditService } from '../audit/audit.service.js';
 import { assertCampus, financeCampuses } from './finance.helpers.js';
+import { LedgerService } from './ledger.service.js';
 
 const STRUCTURE_SELECT = {
   id: true,
@@ -28,11 +29,16 @@ const STRUCTURE_SELECT = {
   },
 } as const satisfies Prisma.FeeStructureSelect;
 
+/** Accounts a fee head may credit: the fee income account or the organization's own income accounts. */
+const HEAD_INCOME_ACCOUNTS = { type: 'INCOME', isActive: true, OR: [{ systemKey: null }, { systemKey: 'FEE_INCOME' }] } as const satisfies Prisma.LedgerAccountWhereInput;
+const INCOME_ACCOUNT_BRIEF = { select: { id: true, code: true, name: true } } as const;
+
 @Injectable()
 export class FeeSetupService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly ledger: LedgerService,
   ) {}
 
   /** Dropdown data for fee screens (finance roles don't need `academics:view`). */
@@ -65,7 +71,7 @@ export class FeeSetupService {
         where,
         orderBy: orderByFor(q, ['name', 'code', 'sortOrder'], [{ sortOrder: 'asc' }, { name: 'asc' }]),
         ...pageArgs(q),
-        include: { _count: { select: { structureItems: true, voucherLines: true } } },
+        include: { incomeAccount: INCOME_ACCOUNT_BRIEF, _count: { select: { structureItems: true, voucherLines: true } } },
       }),
       this.prisma.feeHead.count({ where }),
     ]);
@@ -76,7 +82,21 @@ export class FeeSetupService {
     );
   }
 
+  /** Income accounts a fee head can be credited to (the default fee income account is marked). */
+  async incomeAccounts(scope: DataScope) {
+    await this.ledger.systemAccounts(this.prisma, scope.organizationId);
+    const items = await this.prisma.ledgerAccount.findMany({ where: { organizationId: scope.organizationId, ...HEAD_INCOME_ACCOUNTS }, select: { id: true, code: true, name: true, systemKey: true }, orderBy: { code: 'asc' } });
+    return { items: items.map(({ systemKey, ...a }) => ({ ...a, isDefault: systemKey === 'FEE_INCOME' })) };
+  }
+
+  private async checkIncomeAccount(organizationId: string, accountId: string | null | undefined) {
+    if (!accountId) return;
+    const ok = await this.prisma.ledgerAccount.count({ where: { id: accountId, organizationId, ...HEAD_INCOME_ACCOUNTS } });
+    if (!ok) throw new BadRequestException('Choose an active income account (not late fees or library fines).');
+  }
+
   async createHead(scope: DataScope, input: FeeHeadInput) {
+    await this.checkIncomeAccount(scope.organizationId, input.incomeAccountId);
     return this.prisma.$transaction(async (tx) => {
       const head = await tx.feeHead.create({ data: { organizationId: scope.organizationId, ...input } });
       await this.audit.record({ action: 'CREATE', module: 'fees', entityType: 'FeeHead', entityId: head.id, summary: `Created fee head ${head.name} (${head.code})`, after: head }, tx);
@@ -87,7 +107,9 @@ export class FeeSetupService {
   async updateHead(scope: DataScope, id: string, input: UpdateFeeHeadInput) {
     const before = await this.prisma.feeHead.findFirst({ where: { id, organizationId: scope.organizationId } });
     if (!before) throw new NotFoundException('Fee head not found.');
+    await this.checkIncomeAccount(scope.organizationId, input.incomeAccountId);
     return this.prisma.$transaction(async (tx) => {
+      // Applies to vouchers issued from now on; issued lines keep the account they were credited to.
       const head = await tx.feeHead.update({ where: { id }, data: input });
       await this.audit.record({ action: 'UPDATE', module: 'fees', entityType: 'FeeHead', entityId: id, summary: `Updated fee head ${head.name}`, before, after: head }, tx);
       return head;

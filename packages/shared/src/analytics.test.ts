@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assessRisk, attendanceRate, mean, slope, stdDev, zScore, type RiskInput } from './analytics.js';
+import { aggregateStudents, assessRisk, attendanceRate, mean, slope, stdDev, zScore, type RiskInput } from './analytics.js';
 
 const base: RiskInput = {
   attendance: 95,
@@ -62,5 +62,22 @@ describe('risk assessment', () => {
 
   it('reports when there is nothing to judge by', () => {
     expect(assessRisk({ ...base, attendance: null, attendanceRecent: null, attendancePrevious: null, latestPercent: null, latestPassed: null, history: [] }).insufficientData).toBe(true);
+  });
+});
+
+describe('aggregateStudents', () => {
+  it('averages only the students with data and counts every level', () => {
+    const agg = aggregateStudents([
+      { attendance: 40, latest: { percentage: 35, passed: false }, level: 'HIGH' },
+      { attendance: 100, latest: { percentage: 70, passed: true }, level: 'LOW' },
+      { attendance: 100, latest: { percentage: 80, passed: true }, level: 'LOW' },
+      { attendance: null, latest: null, level: 'MEDIUM' },
+    ]);
+    // (35 + 70 + 80) / 3 = 61.67; 2 of 3 passed; (40 + 100 + 100) / 3 = 80.
+    expect(agg).toEqual({ students: 4, averageScore: 61.7, passRate: 66.7, attendance: 80, highRisk: 1, needsAttention: 1, onTrack: 2 });
+  });
+
+  it('gives no figures, not zeros, without data', () => {
+    expect(aggregateStudents([])).toEqual({ students: 0, averageScore: null, passRate: null, attendance: null, highRisk: 0, needsAttention: 0, onTrack: 0 });
   });
 });

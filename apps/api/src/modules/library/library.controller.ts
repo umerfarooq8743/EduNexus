@@ -7,6 +7,7 @@ import {
   libraryBookSchema,
   libraryCopiesSchema,
   libraryFineSchema,
+  libraryLabelsQuerySchema,
   libraryLoanListQuerySchema,
   librarySettingsSchema,
   returnBookSchema,
@@ -18,6 +19,7 @@ import {
   type LibraryBookListQuery,
   type LibraryCopiesInput,
   type LibraryFineInput,
+  type LibraryLabelsQuery,
   type LibraryLoanListQuery,
   type LibrarySettingsInput,
   type ReturnBookInput,
@@ -46,6 +48,20 @@ export class LibraryController {
   @RequirePermission('library:edit')
   saveSettings(@Scope() scope: DataScope, @ZodBody(librarySettingsSchema) body: LibrarySettingsInput) {
     return this.library.saveSettings(scope, body);
+  }
+
+  /** The signed-in student's own loans (self-service, read-only); `student` is null for staff accounts. */
+  @Get('my-loans')
+  @RequirePermission('library:view')
+  myLoans(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser) {
+    return this.library.myLoans(scope, user.id);
+  }
+
+  /** Copies for a sheet of barcode labels. */
+  @Get('labels')
+  @RequirePermission('library:view')
+  labels(@Scope() scope: DataScope, @ZodQuery(libraryLabelsQuerySchema) q: LibraryLabelsQuery) {
+    return this.library.labels(scope, q);
   }
 
   @Get('books')

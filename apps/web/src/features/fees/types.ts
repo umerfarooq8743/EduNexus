@@ -1,4 +1,5 @@
-import type { BalanceSheet, ConcessionStatus, ConcessionType, FeeFrequency, FeeVoucherStatus, IncomeStatement, JournalSource, LedgerAccountType, PaymentMethod, PayoutStatus } from '@school/shared';
+import type { WorkflowLink } from '@/features/workflows/types';
+import type { BalanceSheet, ConcessionStatus, FeeReminderKind, NotificationChannel, PaymentLinkStatus, ConcessionType, FeeFrequency, FeeVoucherStatus, IncomeStatement, JournalSource, LedgerAccountType, PaymentMethod, PayoutStatus } from '@school/shared';
 
 export interface StudentBrief {
   id: string;
@@ -25,6 +26,46 @@ export interface FeeHead {
   isActive: boolean;
   usedInStructures: number;
   billed: boolean;
+  incomeAccountId: string | null;
+  incomeAccount: { id: string; code: string; name: string } | null;
+}
+
+export interface IncomeAccountOption {
+  id: string;
+  code: string;
+  name: string;
+  isDefault: boolean;
+}
+
+export interface ReminderResult {
+  kind: FeeReminderKind;
+  kindLabel: string;
+  dueFrom: string | null;
+  dueTo: string;
+  vouchers: number;
+  toSend: number;
+  students: number;
+  guardians: number;
+  withoutContact: number;
+  recentlyReminded: number;
+  balance: number;
+  channels: NotificationChannel[];
+  sent: number;
+}
+
+export interface PaymentLink {
+  id: string;
+  provider: string;
+  url: string;
+  amount: number;
+  currency: string;
+  status: PaymentLinkStatus;
+  expiresAt: string;
+  failureReason: string | null;
+  settledAt: string | null;
+  createdAt: string;
+  payment: { id: string; receiptNumber: string } | null;
+  createdBy: { firstName: string; lastName: string };
 }
 
 export interface FeeStructure {
@@ -114,6 +155,9 @@ export interface VoucherDetail extends VoucherRow {
   canReceive: boolean;
   canReverse: boolean;
   canCancel: boolean;
+  paymentLinks: PaymentLink[];
+  onlinePayments: { provider: string; providerLabel: string; configured: boolean; note: string };
+  canCreatePaymentLink: boolean;
 }
 
 export type VoucherPrint = VoucherRow & Pick<VoucherDetail, 'campus' | 'lines' | 'organization'>;
@@ -148,6 +192,7 @@ export interface Concession {
   canApprove: boolean;
   canReject: boolean;
   canRevoke: boolean;
+  workflow?: WorkflowLink | null;
 }
 
 export interface FeeOverview {
@@ -263,6 +308,7 @@ export interface Payout {
   canReject: boolean;
   canWithdraw: boolean;
   canPay: boolean;
+  workflow?: WorkflowLink | null;
   canReverse: boolean;
 }
 

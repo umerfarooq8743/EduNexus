@@ -11,11 +11,17 @@ import type { TermReportCardData } from '@/features/assessment/types';
 function Cards({ id }: { id: string }) {
   const params = useSearchParams();
   const filter = { sectionId: params.get('sectionId'), studentId: params.get('studentId') };
+  const pdfBody = filter.studentId ? { studentId: filter.studentId } : filter.sectionId ? { sectionId: filter.sectionId } : null;
   const query = useQuery({ queryKey: ['term-report-cards', id, filter], queryFn: () => api.get<TermReportCardData[]>(`/term-results/${id}/report-cards`, filter) });
   if (query.isLoading) return <Skeleton className="mx-auto h-[1000px] max-w-[210mm]" />;
   if (query.error || !query.data) return <Alert variant="destructive">{query.error?.message ?? 'Report cards not available.'}</Alert>;
   return (
-    <ReportCardsScreen back={`/term-results/${id}`} backLabel="Results" count={query.data.length}>
+    <ReportCardsScreen
+      back={`/term-results/${id}`}
+      backLabel="Results"
+      count={query.data.length}
+      pdf={pdfBody ? { path: `/term-results/${id}/report-cards/pdf`, body: pdfBody, fileName: 'report-cards.pdf' } : undefined}
+    >
       {query.data.map((card) => (
         <TermReportCard key={card.student.id} card={card} />
       ))}

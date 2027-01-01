@@ -8,6 +8,7 @@ import { nextSequenceNumber } from '../../common/sequence.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import type { AccessContext, DataScope } from '../access/access-context.js';
 import { AuditService } from '../audit/audit.service.js';
+import { ModuleApprovalsService, type ModuleDecision } from '../workflows/module-approvals.service.js';
 import { assertCampus, financeCampuses, orgToday, yearOf } from './finance.helpers.js';
 import { LedgerService } from './ledger.service.js';
 import { PAYOUT_SELECT, assertCanDecide, assertClaimed, assertPaymentDate, assertTransition, decisionData, paymentData, payoutActions, reversalData } from './payouts.js';
@@ -30,7 +31,20 @@ export class ExpensesService {
     private readonly prisma: PrismaService,
     private readonly ledger: LedgerService,
     private readonly audit: AuditService,
-  ) {}
+    private readonly approvals: ModuleApprovalsService,
+  ) {
+    // When the organization attaches a workflow to expense requests, its last step approves the expense here.
+    approvals.register('EXPENSE', {
+      noun: 'expense request',
+      approve: async (tx, d) => void (await this.applyDecision(tx, await this.pendingExpense(tx, d, 'APPROVED'), d.userId, { decision: 'APPROVED', note: d.note }, ` through ${d.request.number}`)),
+      reject: async (tx, d) => void (await this.applyDecision(tx, await this.pendingExpense(tx, d, 'REJECTED'), d.userId, { decision: 'REJECTED', note: d.note }, ` through ${d.request.number}`)),
+      cancel: async (tx, d) => {
+        const e = await this.pendingExpense(tx, d, 'CANCELLED');
+        assertClaimed(await tx.expense.updateMany({ where: { id: e.id, status: 'PENDING' }, data: { status: 'CANCELLED' } }));
+        await this.audit.record({ action: 'CANCEL', module: 'expenses', entityType: 'Expense', entityId: e.id, campusId: e.campusId, summary: `Withdrew expense ${e.number}: its approval request ${d.request.number} was cancelled` }, tx);
+      },
+    });
+  }
 
   async options(scope: DataScope) {
     await this.ledger.systemAccounts(this.prisma, scope.organizationId);
@@ -59,7 +73,19 @@ export class ExpensesService {
       this.prisma.expense.findMany({ where, select: EXPENSE_SELECT, orderBy: orderByFor(q, ['number', 'expenseDate', 'amount', 'createdAt'], [{ createdAt: 'desc' }]), ...pageArgs(q) }),
       this.prisma.expense.count({ where }),
     ]);
-    return paginated(present(items.map((e) => ({ ...e, ...payoutActions(access, userId, 'expenses', e) }))), total, q);
+    const links = await this.approvals.links(this.prisma, 'EXPENSE', items.map((e) => e.id));
+    return paginated(
+      present(
+        items.map((e) => {
+          const workflow = links.get(e.id) ?? null;
+          // While a workflow decides the expense, it is approved there, not here.
+          const routed = workflow?.status === 'PENDING' ? { canApprove: false, canReject: false } : {};
+          return { ...e, ...payoutActions(access, userId, 'expenses', e), ...routed, workflow };
+        }),
+      ),
+      total,
+      q,
+    );
   }
 
   async create(scope: DataScope, userId: string, input: ExpenseInput) {
@@ -71,7 +97,7 @@ export class ExpensesService {
     ]);
     if (!account) throw new BadRequestException('Choose an active expense account.');
     if (input.expenseDate > today) throw new BadRequestException('The expense date cannot be in the future.');
-    return this.prisma.$transaction(async (tx) => {
+    const done = await this.prisma.$transaction(async (tx) => {
       const number = await nextSequenceNumber(tx, scope.organizationId, 'EXP', yearOf(input.expenseDate));
       const e = await tx.expense.create({
         data: {
@@ -89,39 +115,63 @@ export class ExpensesService {
         select: EXPENSE_SELECT,
       });
       await this.audit.record({ action: 'CREATE', module: 'expenses', entityType: 'Expense', entityId: e.id, campusId: input.campusId, summary: `Requested expense ${number}: ${input.amount.toFixed(2)} to ${input.payee} (${account.name})` }, tx);
-      return present(e);
+      const requestId = await this.approvals.start(tx, {
+        module: 'EXPENSE',
+        organizationId: scope.organizationId,
+        campusId: input.campusId,
+        recordId: e.id,
+        requestedById: userId,
+        title: `Expense ${number}: ${input.payee}`,
+        details: [input.description, `${account.name}, dated ${input.expenseDate}`, input.billReference ? `Bill ${input.billReference}` : null].filter(Boolean).join('\n'),
+        amount: input.amount,
+      });
+      return { requestId, expense: present(e) };
     });
+    this.approvals.announce(done.requestId);
+    return done.expense;
   }
 
   /** Approval records the cost on the expense date: Dr expense account, Cr accounts payable. */
   async decide(scope: DataScope, access: AccessContext, userId: string, id: string, input: PayoutDecisionInput) {
     const e = await this.find(scope, id);
     assertCanDecide(access, userId, 'expenses', e, input.decision);
+    await this.approvals.assertNotRouted(this.prisma, 'EXPENSE', id);
     assertTransition('expense', e.status, input.decision);
-    return this.prisma.$transaction(async (tx) => {
-      assertClaimed(await tx.expense.updateMany({ where: { id, status: 'PENDING' }, data: decisionData(userId, input) }));
-      if (input.decision === 'APPROVED') {
-        const acc = await this.ledger.systemAccounts(tx, scope.organizationId);
-        await this.ledger.post(tx, {
-          organizationId: scope.organizationId,
-          campusId: e.campusId,
-          entryDate: fromDateOnly(e.expenseDate),
-          source: 'EXPENSE',
-          sourceId: id,
-          memo: `Expense ${e.number}: ${e.payee}, ${e.description}`,
-          userId,
-          lines: [
-            { accountId: e.accountId, debit: e.amount.toNumber(), credit: 0 },
-            { accountId: acc.ACCOUNTS_PAYABLE, debit: 0, credit: e.amount.toNumber() },
-          ],
-        });
-      }
-      await this.audit.record(
-        { action: input.decision === 'APPROVED' ? 'APPROVE' : 'REJECT', module: 'expenses', entityType: 'Expense', entityId: id, campusId: e.campusId, summary: `${input.decision === 'APPROVED' ? 'Approved' : 'Rejected'} expense ${e.number} (${e.amount.toFixed(2)})${input.note ? `: ${input.note}` : ''}` },
-        tx,
-      );
-      return this.reload(tx, id);
-    });
+    return this.prisma.$transaction((tx) => this.applyDecision(tx, e, userId, input));
+  }
+
+  private async applyDecision(tx: Prisma.TransactionClient, e: Prisma.ExpenseModel, userId: string, input: PayoutDecisionInput, via = '') {
+    const id = e.id;
+    assertClaimed(await tx.expense.updateMany({ where: { id, status: 'PENDING' }, data: decisionData(userId, input) }));
+    if (input.decision === 'APPROVED') {
+      const acc = await this.ledger.systemAccounts(tx, e.organizationId);
+      await this.ledger.post(tx, {
+        organizationId: e.organizationId,
+        campusId: e.campusId,
+        entryDate: fromDateOnly(e.expenseDate),
+        source: 'EXPENSE',
+        sourceId: id,
+        memo: `Expense ${e.number}: ${e.payee}, ${e.description}`,
+        userId,
+        lines: [
+          { accountId: e.accountId, debit: e.amount.toNumber(), credit: 0 },
+          { accountId: acc.ACCOUNTS_PAYABLE, debit: 0, credit: e.amount.toNumber() },
+        ],
+      });
+    }
+    await this.audit.record(
+      { action: input.decision === 'APPROVED' ? 'APPROVE' : 'REJECT', module: 'expenses', entityType: 'Expense', entityId: id, campusId: e.campusId, summary: `${input.decision === 'APPROVED' ? 'Approved' : 'Rejected'} expense ${e.number} (${e.amount.toFixed(2)})${via}${input.note ? `: ${input.note}` : ''}` },
+      tx,
+    );
+    return this.reload(tx, id);
+  }
+
+  /** The expense a workflow is finishing (its row is already locked): still pending, and never decided by its requester. */
+  private async pendingExpense(tx: Prisma.TransactionClient, d: ModuleDecision, to: 'APPROVED' | 'REJECTED' | 'CANCELLED') {
+    const e = await tx.expense.findUniqueOrThrow({ where: { id: d.recordId } });
+    assertTransition('expense', e.status, to);
+    if (to !== 'CANCELLED' && e.requestedById === d.userId) throw new ForbiddenException('You cannot decide your own request.');
+    return e;
   }
 
   async withdraw(scope: DataScope, userId: string, id: string) {
@@ -131,6 +181,7 @@ export class ExpensesService {
     return this.prisma.$transaction(async (tx) => {
       assertClaimed(await tx.expense.updateMany({ where: { id, status: 'PENDING' }, data: { status: 'CANCELLED' } }));
       await this.audit.record({ action: 'CANCEL', module: 'expenses', entityType: 'Expense', entityId: id, campusId: e.campusId, summary: `Withdrew expense ${e.number}` }, tx);
+      await this.approvals.cancelForRecord(tx, 'EXPENSE', id, userId, null);
       return this.reload(tx, id);
     });
   }

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { LIBRARY_COPY_STATUSES, LIBRARY_FINE_STATUSES, PAYMENT_METHODS } from '@school/shared';
-import { dateSchema, idSchema, listQuerySchema, optionalText, queryBoolean, requiredText } from './common.js';
+import { dateSchema, idListQuery, idSchema, listQuerySchema, optionalText, queryBoolean, requiredText } from './common.js';
 
 const money = z.coerce.number().min(0, 'Use 0 or more').max(9_999_999, 'Too large').multipleOf(0.01, 'Use at most two decimals');
 const count = (label: string, min: number, max: number) => z.coerce.number({ message: `${label} is required` }).int('Use a whole number').min(min, `Use at least ${min}`).max(max, `Use at most ${max}`);
@@ -110,5 +110,18 @@ export const libraryLoanListQuerySchema = listQuerySchema.extend({
   employeeId: idSchema.optional(),
   view: z.enum(['OPEN', 'OVERDUE', 'RETURNED']).optional(),
   fineStatus: z.enum(LIBRARY_FINE_STATUSES).optional(),
+  /** Exact copy number, e.g. from a barcode scanner. */
+  accessionNumber: z
+    .string()
+    .trim()
+    .max(30)
+    .transform((v) => v.toUpperCase())
+    .optional(),
 });
 export type LibraryLoanListQuery = z.infer<typeof libraryLoanListQuerySchema>;
+
+/** Labels for whole books (every copy) and/or single copies. */
+export const libraryLabelsQuerySchema = z
+  .object({ bookIds: idListQuery(200).default([]), copyIds: idListQuery(500).default([]) })
+  .refine((v) => v.bookIds.length + v.copyIds.length > 0, { path: ['copyIds'], message: 'Choose the books or copies to label' });
+export type LibraryLabelsQuery = z.infer<typeof libraryLabelsQuerySchema>;

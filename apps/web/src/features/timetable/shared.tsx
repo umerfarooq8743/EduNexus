@@ -69,6 +69,10 @@ export interface TimetableCheck {
   teachers: number;
   lessonSlots: number;
   labRooms: number;
+  /** Teachers with availability rules or period limits that apply to this campus. */
+  teachersWithRules: number;
+  /** Double periods the generator must place (two lessons in a row). */
+  doublePeriods: number;
   issues: { level: 'error' | 'warning'; message: string }[];
   canGenerate: boolean;
 }

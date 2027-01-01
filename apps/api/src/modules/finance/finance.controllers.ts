@@ -1,4 +1,5 @@
-import { Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Req, type RawBodyRequest } from '@nestjs/common';
+import type { Request } from 'express';
 import { ApiTags } from '@nestjs/swagger';
 import {
   cancelVoucherSchema,
@@ -8,6 +9,7 @@ import {
   defaulterQuerySchema,
   expenseSchema,
   feeHeadSchema,
+  feeRemindersSchema,
   feeStructureListQuerySchema,
   feeStructureSchema,
   feeSummaryQuerySchema,
@@ -38,6 +40,7 @@ import {
   type DefaulterQuery,
   type ExpenseInput,
   type FeeHeadInput,
+  type FeeRemindersInput,
   type FeeStructureInput,
   type FeeStructureListQuery,
   type FeeSummaryQuery,
@@ -71,7 +74,7 @@ import {
 import { z } from 'zod';
 import { ZodBody, ZodQuery } from '../../common/zod.js';
 import type { AccessContext, DataScope } from '../access/access-context.js';
-import { Access, CurrentUser, RequirePermission, Scope, type AuthenticatedUser } from '../access/access.decorators.js';
+import { Access, CurrentUser, Public, RequirePermission, Scope, type AuthenticatedUser } from '../access/access.decorators.js';
 import { AccountingService } from './accounting.service.js';
 import { ClosingService } from './closing.service.js';
 import { ConcessionsService } from './concessions.service.js';
@@ -80,6 +83,8 @@ import { FeeReportsService } from './fee-reports.service.js';
 import { FeeSetupService } from './fee-setup.service.js';
 import { PaymentsService } from './payments.service.js';
 import { RefundsService } from './refunds.service.js';
+import { FeeRemindersService } from './reminders.service.js';
+import { OnlinePaymentsService } from './online-payments.service.js';
 import { VouchersService } from './vouchers.service.js';
 
 const uuid = new ParseUUIDPipe();
@@ -94,6 +99,13 @@ export class FeeHeadsController {
   @RequirePermission('fees:view')
   list(@Scope() scope: DataScope, @ZodQuery(listQuerySchema) q: ListQuery) {
     return this.setup.listHeads(scope, q);
+  }
+
+  /** Income accounts a fee head can be credited to. */
+  @Get('income-accounts')
+  @RequirePermission('fees:configure')
+  incomeAccounts(@Scope() scope: DataScope) {
+    return this.setup.incomeAccounts(scope);
   }
 
   @Post()
@@ -197,6 +209,8 @@ export class FeeVouchersController {
     private readonly vouchers: VouchersService,
     private readonly payments: PaymentsService,
     private readonly refunds: RefundsService,
+    private readonly reminders: FeeRemindersService,
+    private readonly online: OnlinePaymentsService,
   ) {}
 
   @Get()
@@ -218,10 +232,32 @@ export class FeeVouchersController {
     return this.vouchers.generate(scope, user.id, body);
   }
 
+  /** Remind guardians of unpaid vouchers (overdue, or due within N days). `dryRun` only counts who would be reached. */
+  @Post('reminders')
+  @RequirePermission('fees:edit')
+  remind(@Scope() scope: DataScope, @ZodBody(feeRemindersSchema) body: FeeRemindersInput) {
+    return this.reminders.send(scope, body);
+  }
+
   @Get(':id')
   @RequirePermission('fees:view')
-  get(@Scope() scope: DataScope, @Access() access: AccessContext, @Param('id', uuid) id: string) {
-    return this.vouchers.get(scope, access, id);
+  async get(@Scope() scope: DataScope, @Access() access: AccessContext, @Param('id', uuid) id: string) {
+    const v = await this.vouchers.get(scope, access, id);
+    const collect = access.hasAtCampus('fee_collection:view', v.campusId);
+    return {
+      ...v,
+      // Online payment links belong to fee collection; hidden without its permission.
+      paymentLinks: collect ? await this.online.linksFor(v.id) : [],
+      onlinePayments: this.online.status(),
+      canCreatePaymentLink: v.status !== 'CANCELLED' && v.payableToday > 0 && access.hasAtCampus('fee_collection:create', v.campusId),
+    };
+  }
+
+  /** A hosted checkout page for the voucher's balance at the configured payment provider (503 when none). */
+  @Post(':id/payment-link')
+  @RequirePermission('fee_collection:create')
+  paymentLink(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @Param('id', uuid) id: string) {
+    return this.online.createLink(scope, user.id, id);
   }
 
   @Post(':id/cancel')
@@ -481,5 +517,25 @@ export class ExpensesController {
   @RequirePermission('finance:approve')
   reverse(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @Param('id', uuid) id: string, @ZodBody(payoutReversalSchema) body: PayoutReversalInput) {
     return this.expenses.reverse(scope, user.id, id, body);
+  }
+}
+
+@ApiTags('Fees')
+@Controller('payment-gateway')
+export class PaymentGatewayController {
+  constructor(private readonly online: OnlinePaymentsService) {}
+
+  @Get('status')
+  @RequirePermission('fee_collection:view')
+  status() {
+    return this.online.status();
+  }
+
+  /** Called by the provider, not by users: no session; trusted only after the signature check on the raw body. */
+  @Post('webhooks/:provider')
+  @Public()
+  @HttpCode(200)
+  webhook(@Param('provider') provider: string, @Req() req: RawBodyRequest<Request>) {
+    return this.online.webhook(provider, req.rawBody, req.headers);
   }
 }

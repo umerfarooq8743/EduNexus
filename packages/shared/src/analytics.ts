@@ -10,6 +10,64 @@ export const RISK_LEVEL_LABELS: Record<RiskLevel, string> = { HIGH: 'High risk',
 
 export const mean = (xs: readonly number[]): number | null => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 
+const round1 = (x: number) => Math.round(x * 10) / 10;
+
+export interface AssessedStudent {
+  /** Attendance over the analysis window (%). */
+  attendance: number | null;
+  latest: { percentage: number; passed: boolean } | null;
+  level: RiskLevel;
+}
+
+export interface AnalyticsAggregate {
+  students: number;
+  /** Mean of the students' latest published percentages. */
+  averageScore: number | null;
+  /** Share of students with a published result whose latest result is a pass. */
+  passRate: number | null;
+  /** Mean of the students' attendance rates. */
+  attendance: number | null;
+  highRisk: number;
+  needsAttention: number;
+  onTrack: number;
+}
+
+/** Section and campus figures from assessed students, rounded to one decimal; the same rules as the overview. */
+export function aggregateStudents(rows: readonly AssessedStudent[]): AnalyticsAggregate {
+  const scores = rows.map((s) => s.latest?.percentage).filter((x): x is number => x !== undefined);
+  const att = rows.map((s) => s.attendance).filter((x): x is number => x !== null);
+  const avg = mean(scores);
+  const attAvg = mean(att);
+  return {
+    students: rows.length,
+    averageScore: avg === null ? null : round1(avg),
+    passRate: scores.length ? Math.round((1000 * rows.filter((s) => s.latest?.passed).length) / scores.length) / 10 : null,
+    attendance: attAvg === null ? null : round1(attAvg),
+    highRisk: rows.filter((s) => s.level === 'HIGH').length,
+    needsAttention: rows.filter((s) => s.level === 'MEDIUM').length,
+    onTrack: rows.filter((s) => s.level === 'LOW').length,
+  };
+}
+
+// ─── History and export ──────────────────────────────────────────────────────
+
+export const ANALYTICS_SNAPSHOT_SOURCES = ['SCHEDULED', 'MANUAL'] as const;
+export type AnalyticsSnapshotSource = (typeof ANALYTICS_SNAPSHOT_SOURCES)[number];
+export const ANALYTICS_SNAPSHOT_SOURCE_LABELS: Record<AnalyticsSnapshotSource, string> = { SCHEDULED: 'Daily', MANUAL: 'Taken on request' };
+
+/** The daily snapshot is taken once a day from this hour on, in the organization's time zone. */
+export const ANALYTICS_SNAPSHOT_HOUR = 18;
+
+export const ANALYTICS_EXPORT_VIEWS = ['STUDENTS', 'SECTIONS', 'SUBJECTS', 'HISTORY', 'CAMPUSES'] as const;
+export type AnalyticsExportView = (typeof ANALYTICS_EXPORT_VIEWS)[number];
+export const ANALYTICS_EXPORT_VIEW_LABELS: Record<AnalyticsExportView, string> = {
+  STUDENTS: 'Students to watch',
+  SECTIONS: 'Section comparison',
+  SUBJECTS: 'Subject difficulty',
+  HISTORY: 'Analytics trends',
+  CAMPUSES: 'Campus comparison',
+};
+
 /** Population standard deviation. */
 export function stdDev(xs: readonly number[]): number | null {
   const m = mean(xs);

@@ -8,6 +8,8 @@ export interface SolverSlot {
   id: string;
   day: number;
   index: number;
+  /** The lesson right after this one with no break between (double periods use such pairs). */
+  next: string | null;
 }
 export interface SolverCourse {
   id: string;
@@ -16,7 +18,19 @@ export interface SolverCourse {
   demand: number;
   lab: boolean;
   slots: string[];
+  /** Most sessions a day; a double period counts as one session. */
   maxPerDay: number;
+  /** Double periods a week (each is two of the `demand` lessons). */
+  doubles: number;
+}
+/** A teacher's availability rules (only teachers who have any). */
+export interface SolverTeacher {
+  id: string;
+  unavailable: string[];
+  avoid: string[];
+  preferred: string[];
+  maxPerDay: number | null;
+  maxPerWeek: number | null;
 }
 export interface SolverProblem {
   timeLimitSeconds: number;
@@ -24,12 +38,15 @@ export interface SolverProblem {
   cliques: string[][];
   labRooms: number;
   courses: SolverCourse[];
+  teachers: SolverTeacher[];
 }
 export interface SolverAnswer {
   status: 'OPTIMAL' | 'FEASIBLE' | 'INFEASIBLE' | 'MODEL_INVALID' | 'UNKNOWN' | 'ERROR';
   objective: number | null;
   wallTimeMs: number;
   lessons: { course: string; slot: string }[];
+  /** When INFEASIBLE: teachers whose rules and courses whose double periods are part of the reason. */
+  conflicts?: { teachers: string[]; doubles: string[] };
   error?: string;
 }
 

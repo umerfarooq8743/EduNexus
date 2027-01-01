@@ -61,6 +61,58 @@ export class AttendanceController {
     return this.attendance.mark(viewer, access, sectionId, body);
   }
 
+  /** The signed-in teacher's timetabled lessons on a date, for marking period attendance. */
+  @Get('my-lessons')
+  @RequirePermission('student_attendance:create')
+  myLessons(@CurrentViewer() viewer: Viewer, @ZodQuery(attendanceDayQuerySchema) q: AttendanceDayQuery) {
+    return this.attendance.myLessons(viewer, q.date);
+  }
+
+  @Get('sections/:sectionId/periods')
+  @RequirePermission('student_attendance:view')
+  periodPlan(
+    @CurrentViewer() viewer: Viewer,
+    @Access() access: AccessContext,
+    @Param('sectionId', ParseUUIDPipe) sectionId: string,
+    @ZodQuery(attendanceDayQuerySchema) q: AttendanceDayQuery,
+  ) {
+    return this.attendance.periodPlan(viewer, access, sectionId, q.date);
+  }
+
+  @Get('sections/:sectionId/period-report')
+  @RequirePermission('student_attendance:view')
+  periodReport(
+    @CurrentViewer() viewer: Viewer,
+    @Param('sectionId', ParseUUIDPipe) sectionId: string,
+    @ZodQuery(attendanceDayQuerySchema) q: AttendanceDayQuery,
+  ) {
+    return this.attendance.periodReport(viewer, sectionId, q.date);
+  }
+
+  @Get('sections/:sectionId/periods/:periodId')
+  @RequirePermission('student_attendance:view')
+  periodRegister(
+    @CurrentViewer() viewer: Viewer,
+    @Access() access: AccessContext,
+    @Param('sectionId', ParseUUIDPipe) sectionId: string,
+    @Param('periodId', ParseUUIDPipe) periodId: string,
+    @ZodQuery(attendanceDayQuerySchema) q: AttendanceDayQuery,
+  ) {
+    return this.attendance.periodRegister(viewer, access, sectionId, periodId, q.date);
+  }
+
+  @Put('sections/:sectionId/periods/:periodId')
+  @RequirePermission('student_attendance:create')
+  markPeriod(
+    @CurrentViewer() viewer: Viewer,
+    @Access() access: AccessContext,
+    @Param('sectionId', ParseUUIDPipe) sectionId: string,
+    @Param('periodId', ParseUUIDPipe) periodId: string,
+    @ZodBody(markAttendanceSchema) body: MarkAttendanceInput,
+  ) {
+    return this.attendance.markPeriod(viewer, access, sectionId, periodId, body);
+  }
+
   @Get('sections/:sectionId/report')
   @RequirePermission('student_attendance:view')
   sectionReport(

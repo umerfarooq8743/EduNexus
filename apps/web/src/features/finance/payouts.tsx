@@ -13,6 +13,7 @@ import { api, errorText } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { studentName, todayLocal, useMoney } from '@/features/fees/shared';
 import type { Payout } from '@/features/fees/types';
+import { WorkflowNotice } from '@/features/workflows/shared';
 
 const VARIANT: Record<PayoutStatus, 'warning' | 'info' | 'success' | 'destructive' | 'muted'> = {
   PENDING: 'warning',
@@ -40,6 +41,7 @@ export function PayoutStatusCell({ payout: p }: { payout: Payout }) {
     <div className="space-y-0.5">
       <PayoutStatusBadge status={p.status} />
       {detail && <p className="max-w-56 whitespace-normal text-xs text-muted-foreground">{detail}</p>}
+      <WorkflowNotice workflow={p.workflow} />
     </div>
   );
 }

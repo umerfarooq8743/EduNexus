@@ -1,5 +1,20 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { accountForMethod, computePayslip, csvCell, employeeName, fromCents, monthRange, periodLabel, toCents, unpaidPart, type StaffAttendanceStatus } from '@school/shared';
+import {
+  accountForMethod,
+  bonusLineName,
+  computePayslip,
+  csvCell,
+  employeeName,
+  encashmentLineName,
+  encashmentPay,
+  fromCents,
+  monthRange,
+  periodLabel,
+  toCents,
+  unpaidPart,
+  type PayslipExtra,
+  type StaffAttendanceStatus,
+} from '@school/shared';
 import type {
   ListQuery,
   PayComponentInput,
@@ -22,6 +37,8 @@ import { AuditService } from '../audit/audit.service.js';
 import { NotificationEvents } from '../notifications/notification-events.js';
 import { orgToday } from '../finance/finance.helpers.js';
 import { LedgerService } from '../finance/ledger.service.js';
+import { bonusesFor } from './bonuses.service.js';
+import { encashmentsDue, lockEncashmentsOfRun } from './encashment.service.js';
 import { EMPLOYEE_BRIEF, assertHrCampus, employedRange, hrCampuses, loadCalendar, workingDatesIn } from './hr.helpers.js';
 import { LeaveService } from './leave.service.js';
 import { lockLoansOfRun, loansDue } from './loans.service.js';
@@ -107,6 +124,20 @@ interface ComputedPayslip {
   accountNumber: string | null;
   lines: { name: string; type: 'EARNING' | 'DEDUCTION'; amount: number }[];
   loanDeductions: { loanId: string; amount: number }[];
+  /** Leave encashments this payslip pays. */
+  encashments: { encashmentId: string; amount: number }[];
+}
+
+/**
+ * What an approver signs off: every payslip's lines and the encashments it pays. Finalizing compares this for the
+ * draft as stored and as calculated now, so a bonus swapped for another of the same amount is noticed too.
+ */
+function payslipFingerprint(slips: { employeeId: string; lines: { name: string; type: string; amount: number }[]; encashments: string[] }[]): string {
+  return JSON.stringify(
+    slips
+      .map((p) => [p.employeeId, p.lines.map((l) => `${l.type}|${l.name}|${toCents(l.amount)}`), [...p.encashments].sort()] as const)
+      .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)),
+  );
 }
 
 /** Masks all but the last four characters of a bank account number. */
@@ -261,7 +292,8 @@ export class PayrollService {
 
   /**
    * Payslips for every employee on a campus roll during the month (not suspended), from their salary in force at
-   * month end, the working calendar, attendance, approved leave and overtime, the tax table and loans.
+   * month end, the working calendar, attendance, approved leave and overtime, leave encashments and bonuses, the
+   * tax table and loans.
    */
   private async compute(tx: Tx, organizationId: string, campusId: string, period: string) {
     const range = monthRange(period);
@@ -279,7 +311,7 @@ export class PayrollService {
       orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
     });
     const ids = employees.map((e) => e.id);
-    const [salaries, attendance, leaveOf, overtime, settings, taxSlabs, loans] = await Promise.all([
+    const [salaries, attendance, leaveOf, overtime, settings, taxSlabs, loans, encashments, bonuses] = await Promise.all([
       tx.employeeSalary.findMany({
         where: { employeeId: { in: ids }, effectiveFrom: { lte: toDateOnly(range.endDate) } },
         orderBy: { effectiveFrom: 'desc' },
@@ -294,6 +326,8 @@ export class PayrollService {
       payrollSettings(tx, organizationId),
       taxSlabsFor(tx, organizationId, range.endDate),
       loansDue(tx, ids, period),
+      encashmentsDue(tx, ids, period),
+      bonusesFor(tx, ids, period),
     ]);
     const salaryOf = new Map<string, (typeof salaries)[number]>();
     for (const s of salaries) if (!salaryOf.has(s.employeeId)) salaryOf.set(s.employeeId, s);
@@ -319,7 +353,23 @@ export class PayrollService {
       const items = [...salary.items]
         .sort((a, b) => a.component.sortOrder - b.component.sortOrder)
         .map((i) => ({ name: i.component.name, type: i.component.type, amount: Number(i.amount), isTaxable: i.component.isTaxable, isIncomeTax: i.component.isIncomeTax }));
-      const r = computePayslip({ basic: Number(salary.basicSalary), items, workingDays: working.length, payableDays: payDates.length, unpaidDays, overtime: { hours: Number(overtime.find((o) => o.employeeId === e.id)?._sum.hours ?? 0), ...settings }, taxSlabs, loans: loans.get(e.id) });
+      // Encashed leave: basic ÷ the month's working days × days. Bonuses as entered. Both are taxed like overtime.
+      const cashed = (encashments.get(e.id) ?? []).map((x) => ({ ...x, amount: encashmentPay({ basic: Number(salary.basicSalary), workingDays: working.length, days: x.days }) })).filter((x) => x.amount > 0);
+      const extras: PayslipExtra[] = [
+        ...cashed.map((x) => ({ name: encashmentLineName(x.leaveType, x.days), amount: x.amount, isTaxable: true })),
+        ...(bonuses.get(e.id) ?? []).map((b) => ({ name: bonusLineName(b.reason), amount: b.amount, isTaxable: b.isTaxable })),
+      ];
+      const r = computePayslip({
+        basic: Number(salary.basicSalary),
+        items,
+        workingDays: working.length,
+        payableDays: payDates.length,
+        unpaidDays,
+        overtime: { hours: Number(overtime.find((o) => o.employeeId === e.id)?._sum.hours ?? 0), ...settings },
+        extras,
+        taxSlabs,
+        loans: loans.get(e.id),
+      });
       payslips.push({
         employeeId: e.id,
         salaryId: salary.id,
@@ -339,6 +389,7 @@ export class PayrollService {
         accountNumber: salary.accountNumber,
         lines: r.lines,
         loanDeductions: r.loanDeductions,
+        encashments: cashed.map((x) => ({ encashmentId: x.id, amount: x.amount })),
       });
     }
     const sum = (f: (p: ComputedPayslip) => number) => fromCents(payslips.reduce((a, p) => a + toCents(f(p)), 0));
@@ -351,7 +402,7 @@ export class PayrollService {
   }
 
   private async writePayslips(tx: Tx, organizationId: string, campusId: string, runId: string, payslips: ComputedPayslip[]) {
-    for (const { lines, loanDeductions, ...p } of payslips) {
+    for (const { lines, loanDeductions, encashments, ...p } of payslips) {
       await tx.payslip.create({
         data: {
           organizationId,
@@ -360,6 +411,7 @@ export class PayrollService {
           ...p,
           lines: { create: lines.map((l, position) => ({ position, name: l.name, type: l.type, amount: l.amount })) },
           loanRepayments: { create: loanDeductions },
+          encashmentPayments: { create: encashments },
         },
       });
     }
@@ -486,17 +538,25 @@ export class PayrollService {
     const entryDate = await this.postingDate(scope.organizationId, run.period);
     const done = await this.prisma.$transaction(
       async (tx) => {
-        // Money paid back directly at this moment must not be deducted again.
+        // Money paid back directly at this moment must not be deducted again, and an encashment being cancelled
+        // must not be paid.
         await lockLoansOfRun(tx, id);
-        // The approver signs off on the figures they reviewed: if attendance, leave or salaries changed since the
-        // draft was calculated, the totals differ and the draft must be recalculated and reviewed again.
+        await lockEncashmentsOfRun(tx, id);
+        // The approver signs off on the figures they reviewed: if attendance, leave, salaries, encashments or bonuses
+        // changed since the draft was calculated, the payslips differ and the draft must be recalculated and reviewed.
         const c = await this.compute(tx, scope.organizationId, run.campusId, run.period);
+        const stored = await tx.payslip.findMany({
+          where: { runId: id },
+          select: { employeeId: true, lines: { select: { name: true, type: true, amount: true }, orderBy: { position: 'asc' } }, encashmentPayments: { select: { encashmentId: true } } },
+        });
         const same =
           c.payslips.length === run.employeeCount &&
           toCents(c.totals.grossTotal) === toCents(Number(run.grossTotal)) &&
           toCents(c.totals.deductionTotal) === toCents(Number(run.deductionTotal)) &&
-          toCents(c.totals.netTotal) === toCents(Number(run.netTotal));
-        if (!same) throw new ConflictException('Attendance, leave or salaries changed since this draft was calculated. Recalculate it and review the figures again.');
+          toCents(c.totals.netTotal) === toCents(Number(run.netTotal)) &&
+          payslipFingerprint(c.payslips.map((p) => ({ employeeId: p.employeeId, lines: p.lines, encashments: p.encashments.map((x) => x.encashmentId) }))) ===
+            payslipFingerprint(stored.map((p) => ({ employeeId: p.employeeId, lines: p.lines.map((l) => ({ ...l, amount: Number(l.amount) })), encashments: p.encashmentPayments.map((x) => x.encashmentId) })));
+        if (!same) throw new ConflictException('Attendance, leave, salaries, encashments or bonuses changed since this draft was calculated. Recalculate it and review the figures again.');
         const res = await tx.payrollRun.updateMany({ where: { id, status: 'DRAFT' }, data: { status: 'FINALIZED', finalizedById: user.id, finalizedAt: new Date() } });
         if (res.count === 0) throw new ConflictException('This payroll run is already finalized.');
         const acc = await this.ledger.systemAccounts(tx, scope.organizationId);

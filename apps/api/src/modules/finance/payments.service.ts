@@ -47,13 +47,30 @@ export class PaymentsService {
    * so two cashiers can't record against the same balance at once.
    */
   async receive(scope: DataScope, userId: string, voucherId: string, input: ReceivePaymentInput) {
-    const v = await this.prisma.feeVoucher.findFirst({
-      where: { id: voucherId, organizationId: scope.organizationId, campusId: { in: financeCampuses(scope) } },
+    const done = await this.prisma.$transaction((tx) => this.record(tx, { organizationId: scope.organizationId, campusIds: financeCampuses(scope) }, userId, voucherId, input));
+    this.events.fire('Payment', () => this.events.paymentReceived(done.id));
+    return done;
+  }
+
+  /**
+   * The payment rules inside the caller's transaction. Online payments confirmed by a provider's webhook
+   * use it too, with no signed-in user: `actor` then names the source in the audit trail.
+   */
+  async record(
+    tx: Prisma.TransactionClient,
+    where: { organizationId: string; campusIds: readonly string[] },
+    userId: string,
+    voucherId: string,
+    input: ReceivePaymentInput,
+    actor?: { organizationId: string; actorUserId: null; actorName: string },
+  ) {
+    const v = await tx.feeVoucher.findFirst({
+      where: { id: voucherId, organizationId: where.organizationId, campusId: { in: [...where.campusIds] } },
       select: { id: true, number: true, campusId: true, studentId: true, status: true, issueDate: true, dueDate: true, netAmount: true, fineAmount: true, paidAmount: true, lateFee: true },
     });
     if (!v) throw new NotFoundException('Voucher not found.');
     if (v.status === 'CANCELLED') throw new ConflictException('This voucher is cancelled.');
-    const today = await orgToday(this.prisma, scope.organizationId);
+    const today = await orgToday(this.prisma, where.organizationId);
     if (input.paidOn > today) throw new BadRequestException('The payment date cannot be in the future.');
     if (input.paidOn < fromDateOnly(v.issueDate)) throw new BadRequestException('The payment date cannot be before the voucher was issued.');
 
@@ -67,73 +84,70 @@ export class PaymentsService {
     const paid = fromCents(toCents(amounts.paidAmount) + toCents(input.amount));
     const status = voucherStatusFor({ ...amounts, paidAmount: paid });
 
-    const done = await this.prisma.$transaction(async (tx) => {
-      const updated = await tx.feeVoucher.updateMany({
-        where: { id: v.id, status: { not: 'CANCELLED' }, paidAmount: v.paidAmount, fineAmount: v.fineAmount },
-        data: { paidAmount: paid, fineAmount: amounts.fineAmount, status },
-      });
-      if (!updated.count) throw new ConflictException('Another payment was recorded on this voucher just now. Reload and check the balance.');
-      const receiptNumber = await nextSequenceNumber(tx, scope.organizationId, 'RCT', yearOf(input.paidOn));
-      const payment = await tx.feePayment.create({
-        data: {
-          organizationId: scope.organizationId,
-          campusId: v.campusId,
-          voucherId: v.id,
-          studentId: v.studentId,
-          receiptNumber,
-          amount: input.amount,
-          method: input.method,
-          reference: input.reference ?? null,
-          paidOn: toDateOnly(input.paidOn),
-          note: input.note ?? null,
-          receivedById: userId,
-        },
-        select: PAYMENT_SELECT,
-      });
-      const acc = await this.ledger.systemAccounts(tx, scope.organizationId);
-      if (fine > 0) {
-        await this.ledger.post(tx, {
-          organizationId: scope.organizationId,
-          campusId: v.campusId,
-          entryDate: input.paidOn,
-          source: 'LATE_FEE',
-          sourceId: v.id,
-          memo: `Late fee on voucher ${v.number}`,
-          userId,
-          lines: [
-            { accountId: acc.FEE_RECEIVABLE, debit: fine, credit: 0 },
-            { accountId: acc.LATE_FEE_INCOME, debit: 0, credit: fine },
-          ],
-        });
-      }
+    const updated = await tx.feeVoucher.updateMany({
+      where: { id: v.id, status: { not: 'CANCELLED' }, paidAmount: v.paidAmount, fineAmount: v.fineAmount },
+      data: { paidAmount: paid, fineAmount: amounts.fineAmount, status },
+    });
+    if (!updated.count) throw new ConflictException('Another payment was recorded on this voucher just now. Reload and check the balance.');
+    const receiptNumber = await nextSequenceNumber(tx, where.organizationId, 'RCT', yearOf(input.paidOn));
+    const payment = await tx.feePayment.create({
+      data: {
+        organizationId: where.organizationId,
+        campusId: v.campusId,
+        voucherId: v.id,
+        studentId: v.studentId,
+        receiptNumber,
+        amount: input.amount,
+        method: input.method,
+        reference: input.reference ?? null,
+        paidOn: toDateOnly(input.paidOn),
+        note: input.note ?? null,
+        receivedById: userId,
+      },
+      select: PAYMENT_SELECT,
+    });
+    const acc = await this.ledger.systemAccounts(tx, where.organizationId);
+    if (fine > 0) {
       await this.ledger.post(tx, {
-        organizationId: scope.organizationId,
+        organizationId: where.organizationId,
         campusId: v.campusId,
         entryDate: input.paidOn,
-        source: 'FEE_PAYMENT',
-        sourceId: payment.id,
-        memo: `Receipt ${receiptNumber} for voucher ${v.number} (${PAYMENT_METHOD_LABELS[input.method]})`,
+        source: 'LATE_FEE',
+        sourceId: v.id,
+        memo: `Late fee on voucher ${v.number}`,
         userId,
         lines: [
-          { accountId: acc[accountForMethod(input.method)], debit: input.amount, credit: 0 },
-          { accountId: acc.FEE_RECEIVABLE, debit: 0, credit: input.amount },
+          { accountId: acc.FEE_RECEIVABLE, debit: fine, credit: 0 },
+          { accountId: acc.LATE_FEE_INCOME, debit: 0, credit: fine },
         ],
       });
-      await this.audit.record(
-        {
-          action: 'PAYMENT_RECEIVED',
-          module: 'fee_collection',
-          entityType: 'FeePayment',
-          entityId: payment.id,
-          campusId: v.campusId,
-          summary: `Receipt ${receiptNumber}: ${input.amount.toFixed(2)} (${PAYMENT_METHOD_LABELS[input.method]}) for voucher ${v.number}${fine ? `, late fee ${fine.toFixed(2)} charged` : ''}`,
-        },
-        tx,
-      );
-      return present({ ...payment, voucherStatus: status, voucherBalance: voucherBalance({ ...amounts, paidAmount: paid }), lateFeeCharged: fine });
+    }
+    await this.ledger.post(tx, {
+      organizationId: where.organizationId,
+      campusId: v.campusId,
+      entryDate: input.paidOn,
+      source: 'FEE_PAYMENT',
+      sourceId: payment.id,
+      memo: `Receipt ${receiptNumber} for voucher ${v.number} (${PAYMENT_METHOD_LABELS[input.method]})`,
+      userId,
+      lines: [
+        { accountId: acc[accountForMethod(input.method)], debit: input.amount, credit: 0 },
+        { accountId: acc.FEE_RECEIVABLE, debit: 0, credit: input.amount },
+      ],
     });
-    this.events.fire('Payment', () => this.events.paymentReceived(done.id));
-    return done;
+    await this.audit.record(
+      {
+        action: 'PAYMENT_RECEIVED',
+        module: 'fee_collection',
+        entityType: 'FeePayment',
+        entityId: payment.id,
+        campusId: v.campusId,
+        summary: `Receipt ${receiptNumber}: ${input.amount.toFixed(2)} (${PAYMENT_METHOD_LABELS[input.method]}) for voucher ${v.number}${fine ? `, late fee ${fine.toFixed(2)} charged` : ''}`,
+        ...actor,
+      },
+      tx,
+    );
+    return present({ ...payment, voucherStatus: status, voucherBalance: voucherBalance({ ...amounts, paidAmount: paid }), lateFeeCharged: fine });
   }
 
   /** A reversal is a new, negative receipt; the original stays on record. Needs `finance:approve`. */

@@ -19,6 +19,7 @@ export const BROADCAST_STATUS_LABELS: Record<BroadcastStatus, string> = { SCHEDU
 export const NOTIFICATION_EVENTS = [
   'STUDENT_ABSENT',
   'FEE_DUE',
+  'FEE_REMINDER',
   'PAYMENT_RECEIVED',
   'EXAM_SCHEDULED',
   'RESULT_PUBLISHED',
@@ -65,6 +66,15 @@ export const NOTIFICATION_EVENT_DEFS: Record<NotificationEvent, NotificationEven
     variables: ['studentName', 'voucherNumber', 'amount', 'dueDate', 'period', 'schoolName'],
     subject: 'Fee voucher {{voucherNumber}} for {{studentName}}',
     body: 'Dear guardian, the fee voucher {{voucherNumber}} for {{studentName}} ({{period}}) is {{amount}}, due on {{dueDate}}. — {{schoolName}}',
+  },
+  FEE_REMINDER: {
+    label: 'Fee reminder',
+    audience: 'Guardians who receive communication, when staff send reminders for unpaid vouchers',
+    channels: GUARDIAN,
+    defaultOn: ['EMAIL'],
+    variables: ['studentName', 'voucherNumber', 'balance', 'dueDate', 'period', 'schoolName'],
+    subject: 'Fee reminder: {{voucherNumber}} for {{studentName}}',
+    body: 'Dear guardian, {{balance}} is still to be paid on fee voucher {{voucherNumber}} for {{studentName}} ({{period}}), due on {{dueDate}}. Please pay at the school office or ignore this message if you have already paid. — {{schoolName}}',
   },
   PAYMENT_RECEIVED: {
     label: 'Payment received',

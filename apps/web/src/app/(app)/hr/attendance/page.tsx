@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Save } from 'lucide-react';
 import { toast } from 'sonner';
-import { STAFF_ATTENDANCE_STATUSES, STAFF_ATTENDANCE_STATUS_LABELS, type StaffAttendanceStatus } from '@school/shared';
+import { STAFF_ATTENDANCE_SOURCE_LABELS, STAFF_ATTENDANCE_STATUSES, STAFF_ATTENDANCE_STATUS_LABELS, type StaffAttendanceStatus } from '@school/shared';
 import { Button } from '@school/ui/button';
 import { Alert, Skeleton, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tabs, TabsContent, TabsList, TabsTrigger } from '@school/ui/display';
 import { Input, NativeSelect } from '@school/ui/form-controls';
@@ -14,6 +14,7 @@ import { monthOf, todayLocal } from '@/features/fees/shared';
 import { useCampusesWith } from '@/features/admissions/dialogs';
 import { OvertimeTab } from '@/features/hr/payroll-extras';
 import { StaffAttendanceBadge, personName } from '@/features/hr/shared';
+import { DevicesTab } from '@/features/hr/staff-devices';
 import type { StaffAttendanceReport, StaffRegister } from '@/features/hr/types';
 
 type Row = { status: StaffAttendanceStatus; checkIn: string; checkOut: string; note: string };
@@ -130,6 +131,12 @@ function RegisterTab() {
                           {r.employee.employeeNumber} · {r.employee.designation?.name ?? '—'}
                           {r.leave ? ` · ${r.leave.isHalfDay ? 'half day of' : 'on'} ${r.leave.name.toLowerCase()}` : ''}
                         </p>
+                        {r.record?.source === 'DEVICE' && (
+                          <p className="text-xs text-muted-foreground">
+                            {STAFF_ATTENDANCE_SOURCE_LABELS.DEVICE}
+                            {r.record.device ? ` · ${r.record.device.name}` : ''}
+                          </p>
+                        )}
                       </TableCell>
                       <TableCell>
                         {reg.canMark ? (
@@ -236,6 +243,7 @@ export default function StaffAttendancePage() {
           <TabsTrigger value="register">Daily register</TabsTrigger>
           <TabsTrigger value="report">Monthly report</TabsTrigger>
           <TabsTrigger value="overtime">Overtime</TabsTrigger>
+          <TabsTrigger value="devices">Devices and punches</TabsTrigger>
         </TabsList>
         <TabsContent value="register">
           <RegisterTab />
@@ -245,6 +253,9 @@ export default function StaffAttendancePage() {
         </TabsContent>
         <TabsContent value="overtime">
           <OvertimeTab />
+        </TabsContent>
+        <TabsContent value="devices">
+          <DevicesTab />
         </TabsContent>
       </Tabs>
     </>

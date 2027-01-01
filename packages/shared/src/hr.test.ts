@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { annualTax, carriedDays, computePayslip, overtimePay, taxSlabsProblem, unpaidPart, monthRange, overlap, UNPAID_DAYS_LINE, unpaidWeight, weekdayOf, workingDates } from './hr.js';
+import { annualTax, bonusLineName, carriedDays, computePayslip, encashmentLineName, encashmentPay, overtimePay, taxSlabsProblem, unpaidPart, monthRange, overlap, UNPAID_DAYS_LINE, unpaidWeight, weekdayOf, workingDates } from './hr.js';
 
 const MON_FRI = ['MON', 'TUE', 'WED', 'THU', 'FRI'] as const;
 
@@ -105,6 +105,35 @@ describe('payroll extras', () => {
     expect(r).toMatchObject({ overtimePay: 8_437.5, gross: 113_437.5, incomeTax: 3_765.63 });
     // Without a table the fixed amount is used.
     expect(computePayslip({ basic: 90_000, items, ...full })).toMatchObject({ incomeTax: 0, deductions: 3_000 });
+  });
+
+  it('values encashed leave at basic ÷ working days per day, to the cent', () => {
+    expect(encashmentPay({ basic: 90_000, workingDays: 20, days: 3 })).toBe(13_500);
+    // 60,000 × 2.5 / 22 = 6,818.1818…
+    expect(encashmentPay({ basic: 60_000, workingDays: 22, days: 2.5 })).toBe(6_818.18);
+    expect(encashmentPay({ basic: 60_000, workingDays: 0, days: 2 })).toBe(0);
+    expect(encashmentLineName('Annual leave', 1)).toBe('Leave encashment: Annual leave (1 day)');
+    expect(encashmentLineName('Annual leave', 2.5)).toBe('Leave encashment: Annual leave (2.5 days)');
+    expect(bonusLineName('x'.repeat(100))).toHaveLength(80);
+  });
+
+  it('adds one-off earnings after overtime, taxes only the taxable ones on top, and never cuts them for unpaid days', () => {
+    const items = [
+      { name: 'House rent', type: 'EARNING', amount: 10_000 },
+      { name: 'Medical', type: 'EARNING', amount: 5_000, isTaxable: false },
+      { name: 'Fixed tax', type: 'DEDUCTION', amount: 3_000, isIncomeTax: true },
+    ] as const;
+    const extras = [
+      { name: 'Leave encashment: Annual (3 days)', amount: 13_500, isTaxable: true },
+      { name: 'Bonus: Eid', amount: 5_000, isTaxable: false },
+      { name: 'Bonus: zero', amount: 0, isTaxable: true },
+    ];
+    // Regular tax 2,500 a month; the taxable 13,500 falls in the 15% slab: + 2,025.
+    const r = computePayslip({ basic: 90_000, items, ...full, taxSlabs: slabs, extras });
+    expect(r).toMatchObject({ gross: 123_500, extrasPay: 18_500, incomeTax: 4_525, deductions: 4_525, net: 118_975 });
+    expect(r.lines.map((l) => l.name)).toEqual(['Basic salary', 'House rent', 'Medical', 'Leave encashment: Annual (3 days)', 'Bonus: Eid', 'Income tax']);
+    // Two unpaid days cost 2/20 of the regular 105,000 only.
+    expect(computePayslip({ basic: 90_000, items, ...full, unpaidDays: 2, extras })).toMatchObject({ gross: 123_500, unpaidDeduction: 10_500, extrasPay: 18_500 });
   });
 
   it('does not cut overtime for unpaid days, and takes loans last from what is left', () => {

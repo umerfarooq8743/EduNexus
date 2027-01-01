@@ -78,6 +78,10 @@ export class AccountingService {
     const before = await this.prisma.ledgerAccount.findFirst({ where: { id, organizationId: scope.organizationId } });
     if (!before) throw new NotFoundException('Account not found.');
     if (before.systemKey && input.isActive === false) throw new ConflictException('System accounts are used by fee posting and cannot be deactivated.');
+    if (before.isActive && input.isActive === false) {
+      const heads = await this.prisma.feeHead.findMany({ where: { organizationId: scope.organizationId, incomeAccountId: id }, select: { name: true }, orderBy: { name: 'asc' } });
+      if (heads.length) throw new ConflictException(`Fee heads are credited to this account (${heads.map((h) => h.name).join(', ')}). Choose another income account for them first.`);
+    }
     return this.prisma.$transaction(async (tx) => {
       const a = await tx.ledgerAccount.update({ where: { id }, data: input });
       await this.audit.record({ action: 'UPDATE', module: 'finance', entityType: 'LedgerAccount', entityId: id, summary: `Updated account ${a.code} ${a.name}`, before, after: a }, tx);

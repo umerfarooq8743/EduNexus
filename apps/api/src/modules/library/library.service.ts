@@ -7,6 +7,7 @@ import type {
   LibraryBookListQuery,
   LibraryCopiesInput,
   LibraryFineInput,
+  LibraryLabelsQuery,
   LibraryLoanListQuery,
   LibrarySettingsInput,
   ReturnBookInput,
@@ -42,6 +43,19 @@ const LOAN_SELECT = {
   employee: { select: { id: true, employeeNumber: true, firstName: true, lastName: true } },
 } as const satisfies Prisma.LibraryLoanSelect;
 type Loan = Prisma.LibraryLoanGetPayload<{ select: typeof LOAN_SELECT }>;
+
+/** What a student sees of their own loan: no staff notes, no payment details. */
+const MY_LOAN_SELECT = {
+  id: true,
+  issuedOn: true,
+  dueDate: true,
+  renewals: true,
+  returnedOn: true,
+  isLost: true,
+  fineAmount: true,
+  fineStatus: true,
+  copy: { select: { accessionNumber: true, book: { select: { title: true, author: true } } } },
+} as const satisfies Prisma.LibraryLoanSelect;
 
 const borrowerName = (l: Pick<Loan, 'student' | 'employee'>) => employeeName(l.student ?? l.employee!);
 
@@ -237,6 +251,7 @@ export class LibraryService {
         q.studentId ? { studentId: q.studentId } : {},
         q.employeeId ? { employeeId: q.employeeId } : {},
         q.fineStatus ? { fineStatus: q.fineStatus } : {},
+        q.accessionNumber ? { copy: { accessionNumber: q.accessionNumber } } : {},
         q.view === 'OPEN' ? { returnedOn: null } : q.view === 'OVERDUE' ? { returnedOn: null, dueDate: { lt: toDateOnly(today) } } : q.view === 'RETURNED' ? { returnedOn: { not: null } } : {},
         q.search
           ? {
@@ -367,6 +382,55 @@ export class LibraryService {
       await this.audit.record({ action: input.action === 'PAID' ? 'PAYMENT_RECEIVED' : 'CANCEL', module: 'library', entityType: 'LibraryLoan', entityId: id, campusId: l.campusId, summary: `${input.action === 'PAID' ? 'Collected' : 'Waived'} library fine of ${amount.toFixed(2)} from ${borrowerName(l)}${input.action === 'WAIVED' ? `: ${input.note}` : ''}` }, tx);
       return this.view(await tx.libraryLoan.findUniqueOrThrow({ where: { id }, select: LOAN_SELECT }), today, rules);
     });
+  }
+
+  // ── Labels ─────────────────────────────────────────────────────────────────
+
+  /** Copies to print barcode labels for: every copy of the chosen books plus the chosen copies, at most 500. */
+  async labels(scope: DataScope, q: LibraryLabelsQuery) {
+    const where: Prisma.LibraryCopyWhereInput = {
+      organizationId: scope.organizationId,
+      book: { campusId: { in: campusesIn(scope) } },
+      OR: [...(q.bookIds.length ? [{ bookId: { in: q.bookIds } }] : []), ...(q.copyIds.length ? [{ id: { in: q.copyIds } }] : [])],
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.libraryCopy.findMany({ where, select: { id: true, accessionNumber: true, book: { select: { title: true, author: true, shelf: true, campus: { select: { name: true } } } } }, orderBy: [{ book: { title: 'asc' } }, { accessionNumber: 'asc' }], take: 500 }),
+      this.prisma.libraryCopy.count({ where }),
+    ]);
+    return { total, limit: 500, items };
+  }
+
+  // ── Student self-service ───────────────────────────────────────────────────
+
+  /**
+   * The signed-in student's own loans and fines, read-only. The student is found by the account linked to the record,
+   * never by an id from the request, so nobody can see someone else's loans here.
+   */
+  async myLoans(scope: DataScope, userId: string) {
+    const student = await this.prisma.student.findFirst({
+      where: { userId, organizationId: scope.organizationId, deletedAt: null, campusId: { in: [...scope.campusIds] } },
+      select: { id: true, firstName: true, lastName: true, admissionNumber: true },
+    });
+    if (!student) return { student: null, open: [], history: [], finesDue: 0, rules: null };
+    const [rules, today, open, history, fines] = await Promise.all([
+      this.settings(scope),
+      orgToday(this.prisma, scope.organizationId),
+      this.prisma.libraryLoan.findMany({ where: { studentId: student.id, returnedOn: null }, select: MY_LOAN_SELECT, orderBy: [{ dueDate: 'asc' }, { id: 'asc' }] }),
+      this.prisma.libraryLoan.findMany({ where: { studentId: student.id, returnedOn: { not: null } }, select: MY_LOAN_SELECT, orderBy: [{ returnedOn: 'desc' }, { id: 'desc' }], take: 100 }),
+      this.prisma.libraryLoan.aggregate({ where: { studentId: student.id, fineStatus: 'DUE' }, _sum: { fineAmount: true } }),
+    ]);
+    const view = (l: (typeof open)[number]) => {
+      const due = fromDateOnly(l.dueDate);
+      const isOpen = !l.returnedOn;
+      return present({ ...l, isOverdue: isOpen && due < today, fineToday: isOpen ? lateFine(due, today, rules.finePerDay) : 0 });
+    };
+    return {
+      student,
+      open: open.map(view),
+      history: history.map(view),
+      finesDue: Number(fines._sum.fineAmount ?? 0),
+      rules: { studentDays: rules.studentDays, studentLimit: rules.studentLimit, maxRenewals: rules.maxRenewals, finePerDay: rules.finePerDay },
+    };
   }
 
   private log(tx: Db, action: 'CREATE' | 'UPDATE', l: Loan, verb: string, extra = '') {

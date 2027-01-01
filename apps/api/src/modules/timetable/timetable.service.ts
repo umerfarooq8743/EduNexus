@@ -7,7 +7,20 @@ import {
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { WEEKDAYS, WEEKDAY_LABELS, lessonsPerDayCap, overlapCliques, timesOverlap, toMinutes, type Weekday } from '@school/shared';
+import {
+  WEEKDAYS,
+  WEEKDAY_LABELS,
+  backToBackPeriods,
+  daysWithDoubleRoom,
+  lessonsPerDayCap,
+  overlapCliques,
+  overlappingSlotIds,
+  timesOverlap,
+  toMinutes,
+  type TeacherPeriodPreference,
+  type TimedSlot,
+  type Weekday,
+} from '@school/shared';
 import type { GenerateTimetableInput, MoveLessonInput, TimetableCheckQuery, TimetableListQuery } from '@school/validation';
 import { Prisma } from '../../generated/prisma/client.js';
 import { present } from '../../common/dates.js';
@@ -18,7 +31,7 @@ import type { AccessContext, DataScope } from '../access/access-context.js';
 import type { AuthenticatedUser } from '../access/access.decorators.js';
 import { fullCampusIds } from '../access/record-scope.js';
 import { AuditService } from '../audit/audit.service.js';
-import { SolverUnavailableError, TimetableSolver, type SolverCourse, type SolverProblem, type SolverSlot } from './timetable-solver.js';
+import { SolverUnavailableError, TimetableSolver, type SolverCourse, type SolverProblem, type SolverSlot, type SolverTeacher } from './timetable-solver.js';
 
 export interface TimetableIssue {
   level: 'error' | 'warning';
@@ -33,6 +46,8 @@ interface Slot {
   weekday: Weekday;
   startTime: string;
   endTime: string;
+  /** The lesson right after it on the same day with no break between, if any. */
+  next: string | null;
 }
 
 interface Course {
@@ -43,9 +58,23 @@ interface Course {
   subjectName: string;
   teacherId: string | null;
   demand: number;
+  /** Double periods a week, each two of the `demand` lessons. */
+  doubles: number;
   lab: boolean;
   slotIds: string[];
 }
+
+/** A teacher's rules at the campus, expanded to slot ids (marks cover every overlapping slot). */
+interface TeacherRule {
+  unavailable: Set<string>;
+  avoid: Set<string>;
+  preferred: Set<string>;
+  maxPerDay: number | null;
+  maxPerWeek: number | null;
+}
+
+const list = (xs: string[]) => (xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 const PERSON = { select: { id: true, firstName: true, lastName: true } } as const;
 const LIST_SELECT = {
@@ -102,7 +131,7 @@ export class TimetableService {
   private async build(organizationId: string, campusId: string, academicYearId: string) {
     const year = await this.prisma.academicYear.findFirst({ where: { id: academicYearId, organizationId }, select: { id: true, name: true, startDate: true } });
     if (!year) throw new NotFoundException('Academic year not found.');
-    const [sections, shifts, labs] = await Promise.all([
+    const [sections, shifts, labs, availability] = await Promise.all([
       this.prisma.section.findMany({
         where: { campusId, isActive: true, schoolClass: { isActive: true } },
         select: { id: true, name: true, classId: true, roomId: true, shiftId: true, schoolClass: { select: { name: true, gradeLevel: true } } },
@@ -110,15 +139,20 @@ export class TimetableService {
       }),
       this.prisma.shift.findMany({
         where: { campusId, isActive: true },
-        select: { id: true, name: true, workingDays: true, periods: { where: { isActive: true, kind: 'LESSON' }, select: { id: true, name: true, startTime: true, endTime: true }, orderBy: { sortOrder: 'asc' } } },
+        // Breaks and assemblies too: a double period never spans one.
+        select: { id: true, name: true, workingDays: true, periods: { where: { isActive: true }, select: { id: true, name: true, kind: true, startTime: true, endTime: true }, orderBy: { sortOrder: 'asc' } } },
       }),
       this.prisma.room.findMany({ where: { campusId, isActive: true, isLab: true }, select: { id: true, name: true }, orderBy: { code: 'asc' } }),
+      this.prisma.teacherAvailability.findMany({
+        where: { campusId },
+        select: { teacherId: true, maxPeriodsPerDay: true, maxPeriodsPerWeek: true, slots: { select: { periodId: true, weekday: true, preference: true } } },
+      }),
     ]);
     const classIds = [...new Set(sections.map((s) => s.classId))];
     const [classSubjects, assignments] = await Promise.all([
       this.prisma.classSubject.findMany({
         where: { campusId, classId: { in: classIds }, subject: { isActive: true }, periodsPerWeek: { gt: 0 } },
-        select: { classId: true, periodsPerWeek: true, subject: { select: { id: true, name: true, requiresLab: true } } },
+        select: { classId: true, periodsPerWeek: true, doublePeriods: true, subject: { select: { id: true, name: true, requiresLab: true } } },
       }),
       this.prisma.teachingAssignment.findMany({
         where: { campusId, academicYearId, subjectId: { not: null }, sectionId: { in: sections.map((s) => s.id) } },
@@ -131,11 +165,33 @@ export class TimetableService {
     const shiftById = new Map(shifts.map((s) => [s.id, s]));
     const slots: Slot[] = [];
     const slotsByShift = new Map<string, Slot[]>();
+    const lessonPeriods = new Map<string, { startTime: string; endTime: string }>();
     for (const sh of shifts) {
       const days = [...sh.workingDays].sort((a, b) => dayOrder(a) - dayOrder(b));
-      const list = days.flatMap((weekday) => sh.periods.map((p, index) => ({ id: `${p.id}:${weekday}`, periodId: p.id, index, weekday, startTime: p.startTime, endTime: p.endTime })));
+      const lessonsOnly = sh.periods.filter((p) => p.kind === 'LESSON');
+      const next = backToBackPeriods(sh.periods);
+      for (const p of lessonsOnly) lessonPeriods.set(p.id, p);
+      const list = days.flatMap((weekday) =>
+        lessonsOnly.map((p, index) => {
+          const after = next.get(p.id);
+          return { id: `${p.id}:${weekday}`, periodId: p.id, index, weekday, startTime: p.startTime, endTime: p.endTime, next: after ? `${after}:${weekday}` : null };
+        }),
+      );
       slotsByShift.set(sh.id, list);
       slots.push(...list);
+    }
+
+    // Teacher rules: a marked period stands for its time, so it also covers overlapping periods of other shifts.
+    const rules = new Map<string, TeacherRule>();
+    for (const a of availability) {
+      const marks = (pref: TeacherPeriodPreference): TimedSlot[] =>
+        a.slots.flatMap((s) => {
+          const p = s.preference === pref ? lessonPeriods.get(s.periodId) : undefined;
+          return p ? [{ id: `${s.periodId}:${s.weekday}`, weekday: s.weekday, startTime: p.startTime, endTime: p.endTime }] : [];
+        });
+      const unavailable = overlappingSlotIds(marks('UNAVAILABLE'), slots);
+      const soft = (pref: TeacherPeriodPreference) => new Set([...overlappingSlotIds(marks(pref), slots)].filter((id) => !unavailable.has(id)));
+      rules.set(a.teacherId, { unavailable, avoid: soft('AVOID'), preferred: soft('PREFERRED'), maxPerDay: a.maxPeriodsPerDay, maxPerWeek: a.maxPeriodsPerWeek });
     }
 
     if (sections.length === 0) issues.push({ level: 'error', message: 'This campus has no active sections.' });
@@ -174,6 +230,16 @@ export class TimetableService {
         if (!teacher) missingTeacher.push(`${label} ${cs.subject.name}`);
         if (doubled.has(key)) issues.push({ level: 'warning', message: `${label} ${cs.subject.name} has more than one teacher; ${teacher?.name} is used.` });
         if (cs.periodsPerWeek > secSlots.length) issues.push({ level: 'error', message: `${label} ${cs.subject.name} needs more lessons than the week has.` });
+        if (cs.doublePeriods > 0) {
+          const blocked = (teacher && rules.get(teacher.id)?.unavailable) || new Set<string>();
+          const room = daysWithDoubleRoom(secSlots, blocked);
+          if (2 * cs.doublePeriods > cs.periodsPerWeek) {
+            issues.push({ level: 'error', message: `${label} ${cs.subject.name} has ${plural(cs.doublePeriods, 'double period')} (${2 * cs.doublePeriods} lessons) but only ${cs.periodsPerWeek} periods a week.` });
+          } else if (room < cs.doublePeriods) {
+            const free = blocked.size ? ` when ${teacher!.name} is free` : '';
+            issues.push({ level: 'error', message: `${label} ${cs.subject.name} needs ${plural(cs.doublePeriods, 'double period')} on different days, but only ${plural(room, 'day')} ${room === 1 ? 'has' : 'have'} two lessons in a row with no break between${free}.` });
+          }
+        }
         courses.push({
           id: key,
           sectionId: sec.id,
@@ -182,6 +248,7 @@ export class TimetableService {
           subjectName: cs.subject.name,
           teacherId: teacher?.id ?? null,
           demand: cs.periodsPerWeek,
+          doubles: cs.doublePeriods,
           lab: cs.subject.requiresLab,
           slotIds: secSlots.map((s) => s.id),
         });
@@ -192,23 +259,53 @@ export class TimetableService {
       issues.push({ level: 'warning', message: `${missingTeacher.length} subject${missingTeacher.length === 1 ? ' has' : 's have'} no teacher yet and will be scheduled without one: ${shown}${missingTeacher.length > 6 ? ', …' : ''}.` });
     }
 
-    // A teacher can't teach more lessons than there are distinct moments in their sections' shifts.
+    // A teacher can't teach more lessons than there are distinct moments in their sections' shifts, outside
+    // the times they are unavailable, nor more than their part-time limits allow.
     const cliques = overlapCliques(slots);
+    const teacherNames = new Map([...teacherOf.values()].map((t) => [t.id, t.name]));
+    const slotById = new Map(slots.map((s) => [s.id, s]));
     const load = new Map<string, number>();
     for (const c of courses) if (c.teacherId) load.set(c.teacherId, (load.get(c.teacherId) ?? 0) + c.demand);
     for (const [teacherId, lessons] of load) {
-      const reachable = new Set(courses.filter((c) => c.teacherId === teacherId).flatMap((c) => c.slotIds));
+      const name = teacherNames.get(teacherId) ?? 'A teacher';
+      const rule = rules.get(teacherId);
+      const off = rule?.unavailable ?? new Set<string>();
+      const reachable = new Set(courses.filter((c) => c.teacherId === teacherId).flatMap((c) => c.slotIds.filter((id) => !off.has(id))));
       const moments = cliques.filter((g) => g.some((id) => reachable.has(id))).length;
       if (lessons > moments) {
-        const name = [...teacherOf.values()].find((t) => t.id === teacherId)?.name ?? 'A teacher';
-        issues.push({ level: 'error', message: `${name} would teach ${lessons} lessons a week but there are only ${moments} periods.` });
+        issues.push({
+          level: 'error',
+          message: off.size
+            ? `${name} would teach ${lessons} lessons a week but is available for only ${plural(moments, 'period')}.`
+            : `${name} would teach ${lessons} lessons a week but there are only ${moments} periods.`,
+        });
+        continue;
+      }
+      if (rule?.maxPerWeek && lessons > rule.maxPerWeek) {
+        issues.push({ level: 'error', message: `${name} would teach ${lessons} lessons a week, more than their limit of ${rule.maxPerWeek}.` });
+        continue;
+      }
+      if (rule?.maxPerDay) {
+        const days = new Set([...reachable].map((id) => slotById.get(id)!.weekday)).size;
+        if (lessons > rule.maxPerDay * days) {
+          issues.push({ level: 'error', message: `${name} would teach ${lessons} lessons a week but may teach at most ${rule.maxPerDay} a day on ${plural(days, 'day')} (${rule.maxPerDay * days}).` });
+          continue;
+        }
+      }
+      if (off.size) {
+        for (const c of courses.filter((x) => x.teacherId === teacherId)) {
+          const free = c.slotIds.filter((id) => !off.has(id)).length;
+          if (c.demand > free) issues.push({ level: 'error', message: `${c.sectionName} ${c.subjectName} needs ${c.demand} lessons a week but ${name} is free for only ${free} of its periods.` });
+        }
       }
     }
     const labDemand = courses.filter((c) => c.lab).reduce((a, c) => a + c.demand, 0);
     if (labDemand > 0 && labs.length === 0) issues.push({ level: 'error', message: 'Some subjects need a laboratory, but the campus has no lab rooms.' });
     else if (labDemand > labs.length * cliques.length) issues.push({ level: 'error', message: `Lab subjects need ${labDemand} lab lessons a week, more than ${labs.length} lab room(s) can hold.` });
 
-    return { year, sections, slots, courses, cliques, labs, issues };
+    // Only teachers who teach here this year have rules that matter.
+    const used = new Map([...rules].filter(([id]) => load.has(id)));
+    return { year, sections, slots, courses, cliques, labs, issues, rules: used, teacherNames };
   }
 
   async check(scope: DataScope, q: TimetableCheckQuery) {
@@ -221,6 +318,10 @@ export class TimetableService {
       teachers: new Set(b.courses.map((c) => c.teacherId).filter(Boolean)).size,
       lessonSlots: b.slots.length,
       labRooms: b.labs.length,
+      /** Teachers of this timetable whose availability rules or limits the solver respects. */
+      teachersWithRules: b.rules.size,
+      /** Double periods a week across all sections. */
+      doublePeriods: b.courses.reduce((a, c) => a + c.doubles, 0),
       issues: b.issues,
       canGenerate: !b.issues.some((i) => i.level === 'error'),
     };
@@ -239,7 +340,7 @@ export class TimetableService {
     for (const c of b.courses) days.set(c.id, new Set(c.slotIds.map((id) => id.split(':')[1])).size);
     const problem: SolverProblem = {
       timeLimitSeconds: input.timeLimitSeconds,
-      slots: b.slots.map<SolverSlot>((s) => ({ id: s.id, day: dayOrder(s.weekday), index: s.index })),
+      slots: b.slots.map<SolverSlot>((s) => ({ id: s.id, day: dayOrder(s.weekday), index: s.index, next: s.next })),
       cliques: b.cliques,
       labRooms: b.labs.length,
       courses: b.courses.map<SolverCourse>((c) => ({
@@ -249,7 +350,17 @@ export class TimetableService {
         demand: c.demand,
         lab: c.lab,
         slots: c.slotIds,
-        maxPerDay: lessonsPerDayCap(c.demand, days.get(c.id) ?? 1),
+        // A double period is one session of two lessons.
+        maxPerDay: lessonsPerDayCap(c.demand - c.doubles, days.get(c.id) ?? 1),
+        doubles: c.doubles,
+      })),
+      teachers: [...b.rules].map<SolverTeacher>(([id, r]) => ({
+        id,
+        unavailable: [...r.unavailable],
+        avoid: [...r.avoid],
+        preferred: [...r.preferred],
+        maxPerDay: r.maxPerDay,
+        maxPerWeek: r.maxPerWeek,
       })),
     };
 
@@ -261,6 +372,21 @@ export class TimetableService {
       throw e;
     }
     if (answer.status === 'INFEASIBLE') {
+      // Name the teachers whose availability and the subjects whose double periods make it impossible.
+      const teachers = (answer.conflicts?.teachers ?? []).map((id) => b.teacherNames.get(id) ?? 'a teacher');
+      const doubles = (answer.conflicts?.doubles ?? []).map((id) => {
+        const c = b.courses.find((x) => x.id === id);
+        return c ? `${c.sectionName} ${c.subjectName}` : 'a subject';
+      });
+      if (teachers.length || doubles.length) {
+        const causes = [
+          ...(teachers.length ? [`the availability of ${list(teachers)} (unavailable periods or period limits)`] : []),
+          ...(doubles.length ? [`the double periods of ${list(doubles)}`] : []),
+        ];
+        throw new UnprocessableEntityException(
+          `No timetable can satisfy every rule because of ${causes.join(' together with ')}. Free more of those periods, raise the limits, reduce the double periods or give some of the classes to another teacher, then try again.`,
+        );
+      }
       throw new UnprocessableEntityException(
         'No timetable can satisfy every rule (lessons per week, one lesson per section and teacher at a time, at most the needed lessons per day, lab rooms). Reduce periods per week, add periods or spread a teacher’s classes, then try again.',
       );
@@ -415,6 +541,18 @@ export class TimetableService {
     const clash = sameDay.filter((o) => timesOverlap(o.period, period));
     const teacherClash = entry.teacherId ? clash.find((o) => o.teacherId === entry.teacherId) : undefined;
     if (teacherClash && entry.teacher) throw new ConflictException(`${personName(entry.teacher)} already teaches ${sectionLabel(teacherClash.section)} on ${where}.`);
+    if (entry.teacherId && entry.teacher) {
+      // The teacher's availability holds for manual moves too: never into an unavailable time or past the daily limit.
+      const rule = await this.prisma.teacherAvailability.findUnique({
+        where: { campusId_teacherId: { campusId: t.campusId, teacherId: entry.teacherId } },
+        select: { maxPeriodsPerDay: true, slots: { where: { weekday: input.weekday, preference: 'UNAVAILABLE' }, select: { period: { select: { startTime: true, endTime: true } } } } },
+      });
+      if (rule?.slots.some((s) => timesOverlap(s.period, period))) throw new ConflictException(`${personName(entry.teacher)} is unavailable on ${where}.`);
+      if (rule?.maxPeriodsPerDay && entry.weekday !== input.weekday) {
+        const that = await this.prisma.timetableEntry.count({ where: { timetableId: id, teacherId: entry.teacherId, weekday: input.weekday } });
+        if (that + 1 > rule.maxPeriodsPerDay) throw new ConflictException(`${personName(entry.teacher)} teaches at most ${rule.maxPeriodsPerDay} periods a day and already has ${that} on ${WEEKDAY_LABELS[input.weekday]}.`);
+      }
+    }
     let roomId = entry.roomId;
     if (entry.room?.isLab && clash.some((o) => o.roomId === entry.roomId)) {
       const labs = await this.prisma.room.findMany({ where: { campusId: t.campusId, isActive: true, isLab: true }, select: { id: true } });

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { INestApplication } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -14,7 +15,13 @@ export function configureApp(app: INestApplication, env: Env): void {
   const express = app as NestExpressApplication;
   express.set('trust proxy', 1);
   express.disable('x-powered-by');
-  express.useBodyParser('json', { limit: '1mb' });
+  // Payment webhooks are verified against the exact bytes the provider signed, so keep them for that route.
+  express.useBodyParser('json', {
+    limit: '1mb',
+    verify: (req: IncomingMessage & { rawBody?: Buffer; originalUrl?: string }, _res: ServerResponse, buf: Buffer) => {
+      if ((req.originalUrl ?? req.url ?? '').startsWith('/api/v1/payment-gateway/webhooks/')) req.rawBody = Buffer.from(buf);
+    },
+  } as Parameters<typeof express.useBodyParser<'json'>>[1]);
 
   app.use(helmet());
   app.use(cookieParser());

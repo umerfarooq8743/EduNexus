@@ -39,7 +39,10 @@ import {
   FeeReportsController,
   FeeStructuresController,
   FeeVouchersController,
+  PaymentGatewayController,
 } from './modules/finance/finance.controllers.js';
+import { PaymentGateway } from './modules/finance/gateway/payment-gateway.js';
+import { OnlinePaymentsService } from './modules/finance/online-payments.service.js';
 import { LedgerService } from './modules/finance/ledger.service.js';
 import { EmployeesService } from './modules/hr/employees.service.js';
 import {
@@ -53,7 +56,14 @@ import {
   StaffLoansController,
   PayrollSetupController,
   StaffAttendanceController,
+  LeaveEncashmentsController,
+  PayrollBonusesController,
+  StaffDevicesController,
+  DevicePunchesController,
 } from './modules/hr/hr.controllers.js';
+import { LeaveEncashmentService } from './modules/hr/encashment.service.js';
+import { PayrollBonusesService } from './modules/hr/bonuses.service.js';
+import { StaffPunchesService } from './modules/hr/staff-punches.service.js';
 import { LeaveService } from './modules/hr/leave.service.js';
 import { LibraryController } from './modules/library/library.controller.js';
 import { LibraryService } from './modules/library/library.service.js';
@@ -64,6 +74,8 @@ import { InventoryService } from './modules/inventory/inventory.service.js';
 import { DocumentsController } from './modules/documents/documents.controller.js';
 import { DocumentStorage } from './modules/documents/document-storage.js';
 import { DocumentsService } from './modules/documents/documents.service.js';
+import { VirusScanner } from './modules/documents/virus-scanner.js';
+import { VehicleLocationsService } from './modules/transport/vehicle-locations.service.js';
 import { ClosingService } from './modules/finance/closing.service.js';
 import { ReportSchedulesService } from './modules/reports/report-schedules.service.js';
 import { LoansService } from './modules/hr/loans.service.js';
@@ -72,12 +84,15 @@ import { PayrollSetupService } from './modules/hr/payroll-setup.service.js';
 import { PayrollService } from './modules/hr/payroll.service.js';
 import { ApprovalsController, WorkflowsController } from './modules/workflows/workflows.controller.js';
 import { WorkflowsService } from './modules/workflows/workflows.service.js';
+import { ModuleApprovalsService } from './modules/workflows/module-approvals.service.js';
 import { ReportsController } from './modules/reports/reports.controller.js';
 import { ReportsService } from './modules/reports/reports.service.js';
 import { AnalyticsController } from './modules/analytics/analytics.controller.js';
 import { AnalyticsService } from './modules/analytics/analytics.service.js';
 import { AiSummaryService } from './modules/analytics/ai-summary.js';
 import { CampusComparisonService } from './modules/analytics/campus-comparison.service.js';
+import { AnalyticsExportService } from './modules/analytics/analytics-export.service.js';
+import { AnalyticsHistoryService } from './modules/analytics/analytics-history.service.js';
 import { DashboardTodayService } from './modules/dashboard/dashboard-today.service.js';
 import { NotificationChannels } from './modules/notifications/channels.js';
 import { NotificationDispatcher } from './modules/notifications/notification-dispatcher.js';
@@ -89,17 +104,22 @@ import {
   NotificationsController,
 } from './modules/notifications/notifications.controller.js';
 import { NotificationsService } from './modules/notifications/notifications.service.js';
-import { TimetableController } from './modules/timetable/timetable.controller.js';
+import { TimetableController, TimetableSetupController } from './modules/timetable/timetable.controller.js';
+import { TimetableSetupService } from './modules/timetable/timetable-setup.service.js';
 import { TimetableService } from './modules/timetable/timetable.service.js';
 import { TimetableSolver } from './modules/timetable/timetable-solver.js';
 import { StaffAttendanceService } from './modules/hr/staff-attendance.service.js';
 import { PaymentsService } from './modules/finance/payments.service.js';
 import { RefundsService } from './modules/finance/refunds.service.js';
+import { FeeRemindersService } from './modules/finance/reminders.service.js';
 import { VouchersService } from './modules/finance/vouchers.service.js';
 import { ExamsService } from './modules/assessment/exams.service.js';
 import { MarksService } from './modules/assessment/marks.service.js';
 import { ResultsService } from './modules/assessment/results.service.js';
 import { TermResultsService } from './modules/assessment/term-results.service.js';
+import { CoScholasticController } from './modules/assessment/co-scholastic.controller.js';
+import { CoScholasticService } from './modules/assessment/co-scholastic.service.js';
+import { ReportCardPdfService } from './modules/assessment/report-card-pdf.service.js';
 import { AccessGuard } from './modules/access/access.guard.js';
 import { AccessService } from './modules/access/access.service.js';
 import { RecordScopeService } from './modules/access/record-scope.js';
@@ -177,6 +197,7 @@ class CoreModule {}
     ResultsController,
     ReportCardsController,
     TermResultsController,
+    CoScholasticController,
     AssignmentsController,
     QuestionBankController,
     QuizzesController,
@@ -185,6 +206,7 @@ class CoreModule {}
     FeeStructuresController,
     ConcessionsController,
     FeeVouchersController,
+    PaymentGatewayController,
     FeePaymentsController,
     FeeRefundsController,
     ExpensesController,
@@ -198,6 +220,10 @@ class CoreModule {}
     PayrollRunsController,
     OvertimeController,
     StaffLoansController,
+    LeaveEncashmentsController,
+    PayrollBonusesController,
+    StaffDevicesController,
+    DevicePunchesController,
     LibraryController,
     TransportController,
     InventoryController,
@@ -205,6 +231,7 @@ class CoreModule {}
     PayrollSetupController,
     PayslipsController,
     TimetableController,
+    TimetableSetupController,
     AnalyticsController,
     WorkflowsController,
     ApprovalsController,
@@ -237,6 +264,8 @@ class CoreModule {}
     MarksService,
     ResultsService,
     TermResultsService,
+    CoScholasticService,
+    ReportCardPdfService,
     AssignmentsService,
     QuestionBankService,
     QuizAttemptsService,
@@ -247,6 +276,9 @@ class CoreModule {}
     VouchersService,
     PaymentsService,
     RefundsService,
+    FeeRemindersService,
+    PaymentGateway,
+    OnlinePaymentsService,
     ExpensesService,
     FeeReportsService,
     AccountingService,
@@ -257,20 +289,29 @@ class CoreModule {}
     LoansService,
     OvertimeService,
     PayrollSetupService,
+    LeaveEncashmentService,
+    PayrollBonusesService,
+    StaffPunchesService,
     ClosingService,
     ReportSchedulesService,
     DocumentsService,
     DocumentStorage,
+    VirusScanner,
+    VehicleLocationsService,
     InventoryService,
     TransportService,
     LibraryService,
     TimetableService,
     TimetableSolver,
+    TimetableSetupService,
     AnalyticsService,
     AiSummaryService,
     CampusComparisonService,
+    AnalyticsHistoryService,
+    AnalyticsExportService,
     DashboardTodayService,
     WorkflowsService,
+    ModuleApprovalsService,
     ReportsService,
     NotificationChannels,
     NotificationsService,

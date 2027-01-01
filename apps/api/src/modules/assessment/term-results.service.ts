@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { competitionRanks, computeTermResult, type SubjectResult, type TermExamShare, type TermStudentResult, type TermSubjectResult } from '@school/shared';
+import { coScholasticEntries, competitionRanks, computeTermResult, type CoScholasticEntry, type CoScholasticGradeOption, type SubjectResult, type TermExamShare, type TermStudentResult, type TermSubjectResult } from '@school/shared';
 import type { ExamListQuery, ReportCardsQuery, TermResultInput, UpdateTermResultInput, WithdrawResultsInput } from '@school/validation';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService, type Tx } from '../../database/prisma.service.js';
@@ -45,6 +45,7 @@ const ROW_SELECT = {
   classRank: true,
   exams: true,
   subjects: true,
+  coScholastic: true,
   student: { select: { id: true, firstName: true, lastName: true, admissionNumber: true } },
   schoolClass: { select: { name: true, gradeLevel: true } },
   section: { select: { name: true } },
@@ -59,6 +60,8 @@ interface TermRow extends TermStudentResult {
   sectionName: string;
   sectionRank: number | null;
   classRank: number | null;
+  /** Approved co-scholastic grades of the student's section; never part of the percentage. */
+  coScholastic: CoScholasticEntry[];
 }
 
 /**
@@ -157,6 +160,7 @@ export class TermResultsService {
     const term = await this.find(rs, id, rs.fullCampusIds);
     await this.prisma.$transaction(async (tx) => {
       if (await tx.termResultPublication.count({ where: { termResultId: id } })) throw new ConflictException('This result has been published before, so it is kept for the record.');
+      if (await tx.coScholasticSheet.count({ where: { termResultId: id } })) throw new ConflictException('Co-scholastic grades have been entered for this result, so it is kept.');
       const { count } = await tx.termResult.deleteMany({ where: { id, status: 'DRAFT' } });
       if (!count) throw new ConflictException('Only draft results can be deleted.');
       await this.audit.record({ action: 'DELETE', module: 'results', entityType: 'TermResult', entityId: id, campusId: term.campusId, summary: `Deleted result ${term.name}` }, tx);
@@ -166,7 +170,7 @@ export class TermResultsService {
   // ── Calculation ────────────────────────────────────────────────────────────
 
   /** Combine the published exam results. A student is placed in the class and section of their latest exam. */
-  private async compute(tx: Tx, term: Term): Promise<TermRow[]> {
+  private async compute(tx: Tx, term: Term, organizationId: string): Promise<TermRow[]> {
     const examIds = term.exams.map((e) => e.exam.id);
     const [scale, results, papers] = await Promise.all([
       this.exams.scaleOf(term.gradingScaleId),
@@ -223,8 +227,10 @@ export class TermResultsService {
         sectionName: latest.section.name,
         sectionRank: null,
         classRank: null,
+        coScholastic: [],
       };
     });
+    await this.attachCoScholastic(tx, term, organizationId, rows);
     // Ranking compares like with like: only students with a result in every exam.
     const complete = rows.filter((r) => r.isComplete);
     for (const [group, rank] of [['sectionId', 'sectionRank'], ['classId', 'classRank']] as const) {
@@ -237,6 +243,25 @@ export class TermResultsService {
     return rows.sort(
       (a, b) => a.gradeLevel - b.gradeLevel || a.sectionName.localeCompare(b.sectionName) || (a.sectionRank ?? 1e9) - (b.sectionRank ?? 1e9) || a.student.firstName.localeCompare(b.student.firstName),
     );
+  }
+
+  /**
+   * Co-scholastic grades from approved sheets only, for each student's (latest) section. Areas that are no longer
+   * active are left out. Reported beside the result; never part of its percentage, grade or rank.
+   */
+  private async attachCoScholastic(tx: Tx, term: Term, organizationId: string, rows: TermRow[]) {
+    const [areas, grades] = await Promise.all([
+      tx.coScholasticArea.findMany({ where: { organizationId, isActive: true }, select: { id: true, name: true, sortOrder: true, grades: true } }),
+      tx.coScholasticGrade.findMany({
+        where: { sheet: { termResultId: term.id, status: 'APPROVED' } },
+        select: { studentId: true, areaId: true, grade: true, remarks: true, sheet: { select: { sectionId: true } } },
+      }),
+    ]);
+    if (!grades.length) return;
+    const info = areas.map((a) => ({ ...a, grades: a.grades as unknown as CoScholasticGradeOption[] }));
+    for (const row of rows) {
+      row.coScholastic = coScholasticEntries(info, grades.filter((g) => g.studentId === row.student.id && g.sheet.sectionId === row.sectionId));
+    }
   }
 
   /** The published snapshot, or a live preview once every exam is published. Teachers see their sections only. */
@@ -255,7 +280,7 @@ export class TermResultsService {
       });
       rows = stored.map((r) => ({ ...fromRow(r), student: r.student, gradeLevel: r.schoolClass.gradeLevel }));
     } else if (!waitingFor.length) {
-      rows = await this.compute(this.prisma, term);
+      rows = await this.compute(this.prisma, term, rs.organizationId);
     }
     const items = rows.filter((r) => visible(r.sectionId));
     return { published, waitingFor, summary: this.exams.summarize(items), items };
@@ -275,7 +300,16 @@ export class TermResultsService {
         const term = await tx.termResult.findUniqueOrThrow({ where: { id }, select: TERM_SELECT });
         const waiting = term.exams.filter((e) => e.exam.status !== 'PUBLISHED').map((e) => e.exam.name);
         if (waiting.length) throw new ConflictException(`Publish the results of ${waiting.join(' and ')} first.`);
-        const rows = await this.compute(tx, term);
+        // Co-scholastic sheets that were started must be approved (their writes share-lock this term result row).
+        const unapproved = await tx.coScholasticSheet.findMany({
+          where: { termResultId: id, status: { not: 'APPROVED' } },
+          select: { section: { select: { name: true, schoolClass: { select: { name: true } } } } },
+        });
+        if (unapproved.length) {
+          const names = unapproved.map((u) => `${u.section.schoolClass.name} ${u.section.name}`);
+          throw new ConflictException(`Approve the co-scholastic grades of ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''} first.`);
+        }
+        const rows = await this.compute(tx, term, rs.organizationId);
         if (!rows.length) throw new ConflictException('No students to publish results for.');
         const publication = await tx.termResultPublication.create({ data: { organizationId: rs.organizationId, campusId, termResultId: id, publishedById: viewer.userId }, select: { id: true } });
         await tx.termResultRow.createMany({
@@ -295,6 +329,7 @@ export class TermResultsService {
             classRank: r.classRank,
             exams: r.exams as unknown as Prisma.InputJsonValue,
             subjects: r.subjects as unknown as Prisma.InputJsonValue,
+            coScholastic: r.coScholastic as unknown as Prisma.InputJsonValue,
           })),
         });
         const passed = rows.filter((r) => r.isPass).length;
@@ -355,7 +390,7 @@ export class TermResultsService {
     ]);
     const cards = rows.map((r) => {
       const person = people.get(r.studentId)!;
-      const result = fromRow(r);
+      const { coScholastic, ...result } = fromRow(r);
       return {
         ...header,
         term: { id: term.id, name: term.name, academicYear: term.academicYear.name, session: term.academicSession?.name ?? null },
@@ -370,6 +405,8 @@ export class TermResultsService {
         },
         attendance: person.attendance,
         gradingScale: scale,
+        /** A separate part of the card: never mixed into the percentage. */
+        coScholastic,
       };
     });
     return present(cards.sort(byRollNumber));
@@ -394,5 +431,6 @@ function fromRow(r: Omit<Prisma.TermResultRowGetPayload<{ select: typeof ROW_SEL
     classRank: r.classRank,
     exams: r.exams as unknown as TermExamShare[],
     subjects: r.subjects as unknown as TermSubjectResult[],
+    coScholastic: r.coScholastic as unknown as CoScholasticEntry[],
   };
 }

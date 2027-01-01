@@ -277,8 +277,8 @@ export const PERMISSION_MODULES = defineModules([
     key: 'staff_attendance',
     label: 'Staff Attendance',
     group: 'Human Resources',
-    description: 'Employee check-in/out, overtime and corrections.',
-    actions: ['view', 'create', 'edit', 'approve', 'reject', 'export'],
+    description: 'Employee check-in/out, overtime, corrections and attendance devices.',
+    actions: ['view', 'create', 'edit', 'approve', 'reject', 'export', 'configure'],
   },
   {
     key: 'leave',

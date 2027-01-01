@@ -16,6 +16,7 @@ import { DataTable, type AppColumnDef } from '@/components/data-table';
 import { PageHeader } from '@/components/page-header';
 import { ConcessionStatusBadge, studentName, useFeeOptions, useMoney } from '@/features/fees/shared';
 import type { Concession, StudentBrief } from '@/features/fees/types';
+import { WorkflowNotice } from '@/features/workflows/shared';
 
 function StudentPicker({ value, onChange }: { value: StudentBrief | null; onChange: (s: StudentBrief | null) => void }) {
   const [search, setSearch] = useState('');
@@ -252,6 +253,7 @@ export default function ConcessionsPage() {
                 {c.row.original.decisionNote ? `: ${c.row.original.decisionNote}` : ''}
               </p>
             )}
+            <WorkflowNotice workflow={c.row.original.workflow} />
           </div>
         ),
       },

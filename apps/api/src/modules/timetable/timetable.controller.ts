@@ -1,21 +1,61 @@
-import { Controller, Delete, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { Controller, Delete, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
+  doublePeriodsQuerySchema,
+  doublePeriodsSchema,
   generateTimetableSchema,
   moveLessonSchema,
+  teacherAvailabilityQuerySchema,
+  teacherAvailabilitySchema,
   timetableCheckQuerySchema,
   timetableListQuerySchema,
+  type DoublePeriodsInput,
+  type DoublePeriodsQuery,
   type GenerateTimetableInput,
   type MoveLessonInput,
+  type TeacherAvailabilityInput,
+  type TeacherAvailabilityQuery,
   type TimetableCheckQuery,
   type TimetableListQuery,
 } from '@school/validation';
 import { ZodBody, ZodQuery } from '../../common/zod.js';
 import type { AccessContext, DataScope } from '../access/access-context.js';
 import { Access, CurrentUser, RequirePermission, Scope, type AuthenticatedUser } from '../access/access.decorators.js';
+import { TimetableSetupService } from './timetable-setup.service.js';
 import { TimetableService } from './timetable.service.js';
 
 const uuid = new ParseUUIDPipe();
+
+/** What the solver must respect: teacher availability and double periods (`timetable:configure`). */
+@ApiTags('Timetable')
+@Controller('timetables/setup')
+export class TimetableSetupController {
+  constructor(private readonly setup: TimetableSetupService) {}
+
+  @Get('availability')
+  @RequirePermission('timetable:configure')
+  availability(@Scope() scope: DataScope, @ZodQuery(teacherAvailabilityQuerySchema) q: TeacherAvailabilityQuery) {
+    return this.setup.availability(scope, q);
+  }
+
+  @Put('availability/:teacherId')
+  @RequirePermission('timetable:configure')
+  saveAvailability(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @Param('teacherId', uuid) teacherId: string, @ZodBody(teacherAvailabilitySchema) body: TeacherAvailabilityInput) {
+    return this.setup.saveAvailability(scope, user, teacherId, body);
+  }
+
+  @Get('double-periods')
+  @RequirePermission('timetable:configure')
+  doublePeriods(@Scope() scope: DataScope, @ZodQuery(doublePeriodsQuerySchema) q: DoublePeriodsQuery) {
+    return this.setup.doublePeriods(scope, q);
+  }
+
+  @Patch('double-periods/:id')
+  @RequirePermission('timetable:configure')
+  setDoublePeriods(@Scope() scope: DataScope, @Param('id', uuid) id: string, @ZodBody(doublePeriodsSchema) body: DoublePeriodsInput) {
+    return this.setup.setDoublePeriods(scope, id, body);
+  }
+}
 
 @ApiTags('Timetable')
 @Controller('timetables')

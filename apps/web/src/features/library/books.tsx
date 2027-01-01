@@ -1,12 +1,13 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { Download, Pencil, Plus, Trash2, Upload } from 'lucide-react';
+import { Barcode, Download, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import { LIBRARY_COPY_STATUS_LABELS, type LibraryCopyStatus } from '@school/shared';
 import { Button } from '@school/ui/button';
 import { Alert, Badge, Skeleton } from '@school/ui/display';
-import { Input, Label, NativeSelect, Switch } from '@school/ui/form-controls';
+import { Checkbox, Input, Label, NativeSelect, Switch } from '@school/ui/form-controls';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@school/ui/overlays';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { DataTable, type AppColumnDef } from '@/components/data-table';
@@ -109,6 +110,7 @@ function BookPanel({ id, onClose, onEdit }: { id: string | null; onClose: () => 
   const money = useMoney();
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
   const { busy, save } = useSave('library');
   const q = useQuery({ queryKey: ['library', 'book', id], queryFn: () => api.get<LibraryBookDetail>(`/library/books/${id}`), enabled: id !== null });
   const b = q.data;
@@ -139,6 +141,13 @@ function BookPanel({ id, onClose, onEdit }: { id: string | null; onClose: () => 
                     <Trash2 /> Delete
                   </Button>
                 )}
+                {b.copies.length > 0 && (
+                  <Button size="sm" variant="outline" asChild>
+                    <Link href={picked.size ? `/library/labels?copies=${[...picked].join(',')}` : `/library/labels?books=${b.id}`}>
+                      <Barcode /> {picked.size ? `Print ${picked.size} ${picked.size === 1 ? 'label' : 'labels'}` : 'Print all labels'}
+                    </Link>
+                  </Button>
+                )}
               </div>
               {b.copies.length === 0 && <p className="text-sm text-muted-foreground">No copies yet.</p>}
               <ul className="divide-y rounded-md border text-sm">
@@ -146,7 +155,17 @@ function BookPanel({ id, onClose, onEdit }: { id: string | null; onClose: () => 
                   const who = c.loan?.student ?? c.loan?.employee;
                   return (
                     <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                      <div>
+                      <Checkbox
+                        aria-label={`Label for ${c.accessionNumber}`}
+                        checked={picked.has(c.id)}
+                        onCheckedChange={(on) => {
+                          const next = new Set(picked);
+                          if (on === true) next.add(c.id);
+                          else next.delete(c.id);
+                          setPicked(next);
+                        }}
+                      />
+                      <div className="mr-auto">
                         <p className="font-medium">{c.accessionNumber}</p>
                         {c.loan && who && (
                           <p className="text-xs text-muted-foreground">
@@ -279,8 +298,30 @@ export function BooksTab() {
   const [editing, setEditing] = useState<LibraryBook | null>(null);
   const [importing, setImporting] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
   const columns = useMemo<AppColumnDef<LibraryBookRow>[]>(
     () => [
+      {
+        id: 'pick',
+        header: '',
+        cell: (c) => (
+          // Clicking the box must not open the book.
+          <div onClick={(e) => e.stopPropagation()}>
+            <Checkbox
+              aria-label={`Labels for ${c.row.original.title}`}
+              checked={chosen.has(c.row.original.id)}
+              onCheckedChange={(on) =>
+                setChosen((old) => {
+                  const next = new Set(old);
+                  if (on === true) next.add(c.row.original.id);
+                  else next.delete(c.row.original.id);
+                  return next;
+                })
+              }
+            />
+          </div>
+        ),
+      },
       {
         id: 'title',
         header: 'Book',
@@ -306,13 +347,22 @@ export function BooksTab() {
         ),
       },
     ],
-    [],
+    [chosen],
   );
   return (
     <div className="space-y-3">
-      {canAny('library:create') && (
+      {(canAny('library:create') || chosen.size > 0) && (
         <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" onClick={() => setImporting(true)}>
+          {chosen.size > 0 && (
+            <Button variant="outline" asChild>
+              <Link href={`/library/labels?books=${[...chosen].join(',')}`}>
+                <Barcode /> Print labels for {chosen.size} {chosen.size === 1 ? 'book' : 'books'}
+              </Link>
+            </Button>
+          )}
+          {canAny('library:create') && (
+            <>
+              <Button variant="outline" onClick={() => setImporting(true)}>
             <Upload /> Import books
           </Button>
           <Button
@@ -324,6 +374,8 @@ export function BooksTab() {
           >
             <Plus /> Add book
           </Button>
+            </>
+          )}
         </div>
       )}
       <DataTable

@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import {
   computeVoucherLines,
   fromCents,
+  incomeByAccount,
   lateFeeDue,
   periodLabel,
   toCents,
@@ -44,6 +45,7 @@ export const VOUCHER_SELECT = {
   status: true,
   cancelledAt: true,
   cancelReason: true,
+  lastReminderAt: true,
   createdAt: true,
   student: { select: STUDENT_BRIEF },
   section: { select: { id: true, name: true } },
@@ -170,6 +172,14 @@ export class VouchersService {
       if (dueDate < input.issueDate) throw new BadRequestException(`The due date (${dueDate}) is before the issue date. Choose a due date.`);
       planned.push({ e, s, dueDate, totals });
     }
+    // Each fee head may credit its own income account; heads without one use the fee income account.
+    const headIds = [...new Set(planned.flatMap((p) => p.totals.lines.map((l) => l.feeHeadId)))];
+    const heads = headIds.length
+      ? await this.prisma.feeHead.findMany({ where: { id: { in: headIds }, organizationId }, select: { id: true, name: true, incomeAccountId: true, incomeAccount: { select: { code: true, name: true, isActive: true } } } })
+      : [];
+    const inactive = heads.find((h) => h.incomeAccount && !h.incomeAccount.isActive);
+    if (inactive) throw new BadRequestException(`${inactive.name} is credited to ${inactive.incomeAccount!.code} ${inactive.incomeAccount!.name}, which is inactive. Choose another income account for the fee head.`);
+    const incomeOf = new Map(heads.map((h) => [h.id, h.incomeAccountId]));
     const sum = (f: (t: VoucherTotals) => number) => fromCents(planned.reduce((t, p) => t + toCents(f(p.totals)), 0));
     const summary = {
       period: input.period,
@@ -212,21 +222,23 @@ export class VouchersService {
           });
           createdIds = vouchers.map((v) => v.id);
           const idByNumber = new Map(vouchers.map((v) => [v.number, v.id]));
-          await tx.feeVoucherLine.createMany({
-            data: planned.flatMap((p, i) =>
-              p.totals.lines.map((l, j) => ({
-                voucherId: idByNumber.get(numbers[i]!)!,
-                feeHeadId: l.feeHeadId,
-                position: j + 1,
-                description: l.description,
-                amount: l.amount,
-                concession: l.concession,
-                net: l.net,
-              })),
-            ),
-          });
-          // One batch journal: receivable for what is owed, concessions as an expense, income at the gross amount.
           const acc = await this.ledger.systemAccounts(tx, organizationId);
+          const lines = planned.flatMap((p, i) =>
+            p.totals.lines.map((l, j) => ({
+              voucherId: idByNumber.get(numbers[i]!)!,
+              feeHeadId: l.feeHeadId,
+              position: j + 1,
+              description: l.description,
+              amount: l.amount,
+              concession: l.concession,
+              net: l.net,
+              // Kept on the line, so cancelling reverses exactly what was credited even if the head changes later.
+              incomeAccountId: incomeOf.get(l.feeHeadId) ?? acc.FEE_INCOME,
+            })),
+          );
+          await tx.feeVoucherLine.createMany({ data: lines });
+          // One batch journal: receivable for what is owed, concessions as an expense, income at the gross amount
+          // (split per income account).
           await this.ledger.post(tx, {
             organizationId,
             campusId: input.campusId,
@@ -237,7 +249,7 @@ export class VouchersService {
             lines: [
               { accountId: acc.FEE_RECEIVABLE, debit: summary.totals.net, credit: 0 },
               { accountId: acc.FEE_CONCESSIONS, debit: summary.totals.concession, credit: 0 },
-              { accountId: acc.FEE_INCOME, debit: 0, credit: summary.totals.gross },
+              ...incomeByAccount(lines, acc.FEE_INCOME).map((c) => ({ accountId: c.accountId, debit: 0, credit: c.amount })),
             ],
           });
           await this.audit.record(
@@ -375,7 +387,19 @@ export class VouchersService {
   async cancel(scope: DataScope, userId: string, id: string, input: CancelVoucherInput) {
     const v = await this.prisma.feeVoucher.findFirst({
       where: { id, organizationId: scope.organizationId, campusId: { in: financeCampuses(scope) } },
-      select: { id: true, number: true, campusId: true, status: true, paidAmount: true, grossAmount: true, concessionAmount: true, netAmount: true, fineAmount: true, period: true },
+      select: {
+        id: true,
+        number: true,
+        campusId: true,
+        status: true,
+        paidAmount: true,
+        grossAmount: true,
+        concessionAmount: true,
+        netAmount: true,
+        fineAmount: true,
+        period: true,
+        lines: { select: { amount: true, incomeAccountId: true } },
+      },
     });
     if (!v) throw new NotFoundException('Voucher not found.');
     if (v.status === 'CANCELLED') throw new ConflictException('This voucher is already cancelled.');
@@ -399,8 +423,10 @@ export class VouchersService {
           sourceId: v.id,
           memo: `Voucher ${v.number} cancelled: ${input.reason}`,
           userId,
+          // Income is debited back to the accounts the lines were credited to (lines from before per-head
+          // accounts carry none: they were credited to fee income).
           lines: [
-            { accountId: acc.FEE_INCOME, debit: gross, credit: 0 },
+            ...incomeByAccount(v.lines.map((l) => ({ incomeAccountId: l.incomeAccountId, amount: l.amount.toNumber() })), acc.FEE_INCOME).map((d) => ({ accountId: d.accountId, debit: d.amount, credit: 0 })),
             { accountId: acc.LATE_FEE_INCOME, debit: fine, credit: 0 },
             { accountId: acc.FEE_CONCESSIONS, debit: 0, credit: v.concessionAmount.toNumber() },
             { accountId: acc.FEE_RECEIVABLE, debit: 0, credit: fromCents(toCents(v.netAmount.toNumber()) + toCents(fine)) },

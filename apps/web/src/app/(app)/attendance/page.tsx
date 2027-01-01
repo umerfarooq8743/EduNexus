@@ -50,8 +50,7 @@ import {
   TabsList,
   TabsTrigger,
 } from '@school/ui/display';
-import { Input, Label, NativeSelect, Textarea } from '@school/ui/form-controls';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@school/ui/overlays';
+import { Input, Label, NativeSelect } from '@school/ui/form-controls';
 import { cn, initials } from '@school/ui/lib/utils';
 import { api, type Paginated } from '@/lib/api';
 import { formatDate, formatRelative } from '@/lib/format';
@@ -67,73 +66,11 @@ import {
   StatCard,
   useAcademicOptions,
 } from '@/features/students/shared';
+import { CorrectionRequestDialog } from '@/features/students/correction-dialog';
+import { PeriodAttendance } from '@/features/students/period-attendance';
 import type { AttendanceOverview, AttendanceRegister, CorrectionRow, DefaulterRow, RegisterStudent } from '@/features/students/types';
 
 type Draft = Record<string, { status: AttendanceStatus; remarks: string | null }>;
-
-function CorrectionRequestDialog({
-  student,
-  onOpenChange,
-}: {
-  student: RegisterStudent | null;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const queryClient = useQueryClient();
-  const [status, setStatus] = useState<AttendanceStatus>('PRESENT');
-  const [reason, setReason] = useState('');
-  useEffect(() => {
-    if (student?.attendance) {
-      setStatus(student.attendance.status === 'PRESENT' ? 'LEAVE' : 'PRESENT');
-      setReason('');
-    }
-  }, [student]);
-  const submit = useMutation({
-    mutationFn: () => api.post('/attendance/corrections', { attendanceId: student!.attendance!.id, requestedStatus: status, reason }),
-    onSuccess: async () => {
-      toast.success('Correction requested', { description: 'An approver will review it.' });
-      await queryClient.invalidateQueries({ queryKey: ['attendance'] });
-      onOpenChange(false);
-    },
-    onError: (e) => toast.error(e.message),
-  });
-  return (
-    <Dialog open={student !== null} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>Request a correction</DialogTitle>
-          <DialogDescription>
-            {student?.firstName} {student?.lastName} is marked{' '}
-            {student?.attendance ? ATTENDANCE_STATUS_LABELS[student.attendance.status].toLowerCase() : ''}. Past attendance changes need approval.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="space-y-4">
-          <div className="grid gap-1.5">
-            <Label htmlFor="cr-status">Correct status</Label>
-            <NativeSelect id="cr-status" value={status} onChange={(e) => setStatus(e.target.value as AttendanceStatus)}>
-              {ATTENDANCE_STATUSES.filter((s) => s !== student?.attendance?.status).map((s) => (
-                <option key={s} value={s}>
-                  {ATTENDANCE_STATUS_LABELS[s]}
-                </option>
-              ))}
-            </NativeSelect>
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="cr-reason">Reason</Label>
-            <Textarea id="cr-reason" rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Guardian submitted a leave note" />
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button onClick={() => submit.mutate()} loading={submit.isPending} disabled={reason.trim().length === 0}>
-            Submit request
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
 
 function MarkAttendance({ initialSection }: { initialSection: string }) {
   const { can } = useSession();
@@ -551,6 +488,7 @@ function Corrections() {
                   </Link>{' '}
                   <span className="text-sm font-normal text-muted-foreground">
                     · {c.attendance.section.schoolClass.name} – {c.attendance.section.name} · {formatDate(c.attendance.date)}
+                    {c.attendance.period ? ` · ${c.attendance.period.name}` : ''}
                   </span>
                 </p>
                 <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -604,16 +542,20 @@ function AttendancePageInner() {
   };
   return (
     <>
-      <PageHeader title="Attendance" description="Daily registers, today's overview across sections, low-attendance follow-ups and correction approvals." />
+      <PageHeader title="Attendance" description="Daily and period registers, today's overview across sections, low-attendance follow-ups and correction approvals." />
       <Tabs value={tab} onValueChange={(t) => setTab(t)}>
         <TabsList className="flex-wrap">
           <TabsTrigger value="mark">Mark attendance</TabsTrigger>
+          <TabsTrigger value="period">By period</TabsTrigger>
           <TabsTrigger value="overview">Daily overview</TabsTrigger>
           <TabsTrigger value="defaulters">Low attendance</TabsTrigger>
           <TabsTrigger value="corrections">Corrections</TabsTrigger>
         </TabsList>
         <TabsContent value="mark">
           <MarkAttendance key={section} initialSection={section} />
+        </TabsContent>
+        <TabsContent value="period">
+          <PeriodAttendance key={section} initialSection={section} />
         </TabsContent>
         <TabsContent value="overview">
           <Overview

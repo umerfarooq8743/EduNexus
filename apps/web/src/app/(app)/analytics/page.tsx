@@ -36,6 +36,7 @@ import { EmptyState, PageHeader } from '@/components/page-header';
 import { DataTable, type AppColumnDef } from '@/components/data-table';
 import { SectionSelect, StatCard, useAcademicOptions } from '@/features/students/shared';
 import { SectionChart, SubjectChart } from '@/features/analytics/charts';
+import { AnalyticsExportButton } from '@/features/analytics/trends';
 import type { AiSummary, AnalyticsOverview, AtRiskRow } from '@/features/analytics/types';
 
 const LEVEL_VARIANT: Record<RiskLevel, 'destructive' | 'warning' | 'success'> = {
@@ -264,12 +265,18 @@ export default function AnalyticsPage() {
           <SummaryCard overview={o} sectionId={sectionId} />
 
           <Card>
-            <CardHeader>
-              <CardTitle>Students to watch</CardTitle>
-              <CardDescription>
-                Highest score first. Points: low attendance 15–35, attendance dropping 15, failed
-                latest exam 30, below the section 10–20, results falling 15, fees overdue 10.
-              </CardDescription>
+            <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
+              <div className="space-y-1.5">
+                <CardTitle>Students to watch</CardTitle>
+                <CardDescription>
+                  Highest score first. Points: low attendance 15–35, attendance dropping 15, failed
+                  latest exam 30, below the section 10–20, results falling 15, fees overdue 10.
+                </CardDescription>
+              </div>
+              <AnalyticsExportButton
+                view="STUDENTS"
+                filters={{ sectionId: sectionId || undefined, level: level || undefined }}
+              />
             </CardHeader>
             <CardContent>
               <DataTable<AtRiskRow>
@@ -301,11 +308,14 @@ export default function AnalyticsPage() {
 
           <div className="grid gap-6 xl:grid-cols-5">
             <Card className="xl:col-span-3">
-              <CardHeader>
-                <CardTitle>Subject difficulty</CardTitle>
-                <CardDescription>
-                  Average score in each subject, hardest first. Hover for pass rates.
-                </CardDescription>
+              <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
+                <div className="space-y-1.5">
+                  <CardTitle>Subject difficulty</CardTitle>
+                  <CardDescription>
+                    Average score in each subject, hardest first. Hover for pass rates.
+                  </CardDescription>
+                </div>
+                <AnalyticsExportButton view="SUBJECTS" filters={{ sectionId: sectionId || undefined }} />
               </CardHeader>
               <CardContent>
                 {o.subjects.length === 0 ? (
@@ -340,11 +350,14 @@ export default function AnalyticsPage() {
           </div>
 
           <Card>
-            <CardHeader>
-              <CardTitle>Section comparison</CardTitle>
-              <CardDescription>
-                Latest published result per student, and attendance over the last 60 days.
-              </CardDescription>
+            <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
+              <div className="space-y-1.5">
+                <CardTitle>Section comparison</CardTitle>
+                <CardDescription>
+                  Latest published result per student, and attendance over the last 60 days.
+                </CardDescription>
+              </div>
+              <AnalyticsExportButton view="SECTIONS" filters={{ sectionId: sectionId || undefined }} />
             </CardHeader>
             <CardContent>
               {o.sections.length === 0 ? (

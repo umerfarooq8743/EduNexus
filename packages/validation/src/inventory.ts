@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { ASSET_STATUSES, PURCHASE_ORDER_STATUSES } from '@school/shared';
-import { codeSchema, dateSchema, idSchema, listQuerySchema, optionalEmailSchema, optionalText, phoneSchema, queryBoolean, requiredText } from './common.js';
+import { ASSET_STATUSES, PURCHASE_ORDER_STATUSES, USEFUL_LIFE_MAX_MONTHS } from '@school/shared';
+import { codeSchema, dateSchema, idListQuery, idSchema, listQuerySchema, optionalEmailSchema, optionalText, phoneSchema, queryBoolean, requiredText } from './common.js';
 
 const twoDecimals = (label: string) => z.coerce.number({ message: `${label} is required` }).max(9_999_999, 'Too large').multipleOf(0.01, 'Use at most two decimals');
 const amount = (label: string) => twoDecimals(label).min(0, 'Use 0 or more');
@@ -55,10 +55,29 @@ const assetFields = z.object({
   cost: amount('Cost').nullish(),
   warrantyUntil: dateSchema.nullish(),
   note: optionalText(300),
+  /** Straight-line depreciation: useful life in months and the value left at the end. */
+  usefulLifeMonths: z.coerce.number().int('Use whole months').min(1, 'Use at least 1 month').max(USEFUL_LIFE_MAX_MONTHS, 'Use at most 100 years').nullish(),
+  salvageValue: amount('Salvage value').nullish(),
+  /** When a disposed asset left; defaults to today. */
+  disposedOn: dateSchema.nullish(),
 });
-export const assetSchema = assetFields.extend({ campusId: idSchema, tag: optionalText(30) });
+interface AssetRuleFields {
+  status: string;
+  purchasedOn?: string | null;
+  cost?: number | null;
+  usefulLifeMonths?: number | null;
+  salvageValue?: number | null;
+  disposedOn?: string | null;
+}
+const assetRules = <T extends z.ZodType<AssetRuleFields>>(schema: T) =>
+  schema
+    .refine((a) => a.usefulLifeMonths == null || (a.cost != null && a.purchasedOn != null), { path: ['usefulLifeMonths'], message: 'Enter the cost and purchase date to depreciate this asset' })
+    .refine((a) => a.salvageValue == null || (a.cost != null && a.salvageValue <= a.cost), { path: ['salvageValue'], message: 'The salvage value cannot be more than the cost' })
+    .refine((a) => a.disposedOn == null || a.status === 'DISPOSED', { path: ['disposedOn'], message: 'Only a disposed asset has a disposal date' })
+    .refine((a) => !a.disposedOn || !a.purchasedOn || a.disposedOn >= a.purchasedOn, { path: ['disposedOn'], message: 'The asset cannot leave before it was bought' });
+export const assetSchema = assetRules(assetFields.extend({ campusId: idSchema, tag: optionalText(30) }));
 export type AssetInput = z.infer<typeof assetSchema>;
-export const updateAssetSchema = assetFields;
+export const updateAssetSchema = assetRules(assetFields);
 export type UpdateAssetInput = z.infer<typeof updateAssetSchema>;
 
 const byCampus = listQuerySchema.extend({ campusId: idSchema.optional() });
@@ -66,5 +85,24 @@ export const stockListQuerySchema = byCampus.extend({ low: queryBoolean.optional
 export type StockListQuery = z.infer<typeof stockListQuerySchema>;
 export const orderListQuerySchema = byCampus.extend({ status: z.enum(PURCHASE_ORDER_STATUSES).optional() });
 export type OrderListQuery = z.infer<typeof orderListQuerySchema>;
-export const assetListQuerySchema = byCampus.extend({ status: z.enum(ASSET_STATUSES).optional() });
+export const assetListQuerySchema = byCampus.extend({
+  status: z.enum(ASSET_STATUSES).optional(),
+  /** Exact tag, e.g. from a barcode scanner. */
+  tag: z
+    .string()
+    .trim()
+    .max(30)
+    .transform((v) => v.toUpperCase())
+    .optional(),
+});
 export type AssetListQuery = z.infer<typeof assetListQuerySchema>;
+
+export const assetLabelsQuerySchema = z.object({ ids: idListQuery(500) }).refine((v) => v.ids.length > 0, { path: ['ids'], message: 'Choose the assets to label' });
+export type AssetLabelsQuery = z.infer<typeof assetLabelsQuerySchema>;
+
+/** Depreciation charged between two dates (both included), by asset. */
+export const depreciationReportSchema = z
+  .object({ campusId: idSchema.optional(), from: dateSchema, to: dateSchema })
+  .refine((v) => v.from <= v.to, { path: ['to'], message: 'The end date must be on or after the start date' })
+  .refine((v) => Number(v.to.slice(0, 4)) - Number(v.from.slice(0, 4)) <= 50, { path: ['from'], message: 'Choose at most 50 years' });
+export type DepreciationReportInput = z.infer<typeof depreciationReportSchema>;

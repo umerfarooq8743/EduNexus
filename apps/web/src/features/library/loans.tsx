@@ -1,8 +1,9 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { BookUp, Coins, RotateCw, Undo2 } from 'lucide-react';
+import { BookUp, Coins, RotateCw, ScanBarcode, Undo2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { daysLate } from '@school/shared';
 import { Button } from '@school/ui/button';
 import { Badge, Card, CardContent, Skeleton } from '@school/ui/display';
@@ -10,7 +11,8 @@ import { Input, Label, NativeSelect, Switch, Textarea } from '@school/ui/form-co
 import { DataTable, type AppColumnDef } from '@/components/data-table';
 import { Money, todayLocal, useMoney } from '@/features/fees/shared';
 import { Field, FormDialog, PaymentFields, PersonPicker, newPayment, orNull, paymentReady, useDialogState, useSave, type PickedPerson } from '@/features/operations/kit';
-import { api } from '@/lib/api';
+import { onScanKey } from '@/features/operations/labels';
+import { api, errorText } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { useSession } from '@/lib/session';
 import type { LibraryLoanRow, LibrarySettings } from './types';
@@ -41,7 +43,21 @@ function IssueDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: 
       }
     >
       <Field id="is-number" label="Copy number">
-        <Input id="is-number" value={v.accessionNumber} onChange={(e) => set({ accessionNumber: e.target.value })} placeholder="LB-2026-00001" autoComplete="off" />
+        <Input
+          id="is-number"
+          autoFocus
+          value={v.accessionNumber}
+          onChange={(e) => set({ accessionNumber: e.target.value })}
+          // A scanner ends with Enter: move on to the borrower instead of submitting half a form.
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !v.person) {
+              e.preventDefault();
+              document.getElementById('is-person')?.focus();
+            }
+          }}
+          placeholder="LB-2026-00001"
+          autoComplete="off"
+        />
       </Field>
       <Field id="is-kind" label="Borrower type">
         <NativeSelect id="is-kind" value={v.kind} onChange={(e) => set({ kind: e.target.value === 'employee' ? 'employee' : 'student', person: null })}>
@@ -142,6 +158,18 @@ export function LoansTab() {
   const [fining, setFining] = useState<LibraryLoanRow | null>(null);
   const { busy, save } = useSave('library');
   const canEdit = canAny('library:edit');
+  const scanRef = useRef<HTMLInputElement>(null);
+  /** Scan (or type) a copy number and press Enter to take it back. */
+  const scanReturn = async (code: string) => {
+    try {
+      const found = await api.get<{ items: LibraryLoanRow[] }>('/library/loans', { view: 'OPEN', accessionNumber: code, pageSize: 1 });
+      if (found.items[0]) setReturning(found.items[0]);
+      else toast.error(`No copy numbered ${code.toUpperCase()} is on loan.`);
+      if (scanRef.current) scanRef.current.value = '';
+    } catch (e) {
+      toast.error(errorText(e, 'Could not look up the copy.'));
+    }
+  };
   const columns = useMemo<AppColumnDef<LibraryLoanRow>[]>(
     () => [
       {
@@ -227,13 +255,19 @@ export function LoansTab() {
   );
   return (
     <div className="space-y-3">
-      {canAny('library:create') && (
-        <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {canEdit && (
+          <div className="relative w-full sm:w-72">
+            <ScanBarcode className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
+            <Input ref={scanRef} aria-label="Return by copy number" placeholder="Scan a copy number to return it" className="pl-8" autoComplete="off" onKeyDown={onScanKey((code) => void scanReturn(code))} />
+          </div>
+        )}
+        {canAny('library:create') && (
           <Button onClick={() => setOpen(true)}>
             <BookUp /> Issue book
           </Button>
-        </div>
-      )}
+        )}
+      </div>
       <DataTable
         endpoint="/library/loans"
         queryKey={['library', 'loans']}
@@ -253,7 +287,13 @@ export function LoansTab() {
         }
       />
       <IssueDialog open={open} onOpenChange={setOpen} />
-      <ReturnDialog loan={returning} onClose={() => setReturning(null)} />
+      <ReturnDialog
+        loan={returning}
+        onClose={() => {
+          setReturning(null);
+          scanRef.current?.focus();
+        }}
+      />
       <FineDialog loan={fining} onClose={() => setFining(null)} />
     </div>
   );
