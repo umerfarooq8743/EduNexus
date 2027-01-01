@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { FEE_FREQUENCIES, FEE_FREQUENCY_LABELS, type FeeFrequency } from '@school/shared';
@@ -16,11 +16,12 @@ import { DataTable, type AppColumnDef } from '@/components/data-table';
 import { PageHeader } from '@/components/page-header';
 import { useCampusesWith } from '@/features/admissions/dialogs';
 import { Money, useFeeOptions } from '@/features/fees/shared';
-import type { FeeHead, FeeStructure } from '@/features/fees/types';
+import type { FeeHead, FeeStructure, IncomeAccountOption } from '@/features/fees/types';
 
 function HeadDialog({ head, open, onOpenChange }: { head: FeeHead | null; open: boolean; onOpenChange: (o: boolean) => void }) {
   const queryClient = useQueryClient();
-  const initial = () => ({ name: head?.name ?? '', code: head?.code ?? '', defaultFrequency: head?.defaultFrequency ?? ('MONTHLY'), sortOrder: String(head?.sortOrder ?? 0), isActive: head?.isActive ?? true });
+  const initial = () => ({ name: head?.name ?? '', code: head?.code ?? '', defaultFrequency: head?.defaultFrequency ?? ('MONTHLY'), sortOrder: String(head?.sortOrder ?? 0), isActive: head?.isActive ?? true, incomeAccountId: head?.incomeAccountId ?? '' });
+  const accounts = useQuery({ queryKey: ['fees', 'income-accounts'], queryFn: () => api.get<{ items: IncomeAccountOption[] }>('/fee-heads/income-accounts'), enabled: open, staleTime: 60_000 });
   const [v, setV] = useState(initial);
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState(false);
@@ -32,8 +33,9 @@ function HeadDialog({ head, open, onOpenChange }: { head: FeeHead | null; open: 
   const save = async () => {
     setBusy(true);
     try {
-      if (head) await api.patch(`/fee-heads/${head.id}`, v);
-      else await api.post('/fee-heads', { name: v.name, code: v.code, defaultFrequency: v.defaultFrequency, sortOrder: v.sortOrder });
+      const incomeAccountId = v.incomeAccountId || null;
+      if (head) await api.patch(`/fee-heads/${head.id}`, { ...v, incomeAccountId });
+      else await api.post('/fee-heads', { name: v.name, code: v.code, defaultFrequency: v.defaultFrequency, sortOrder: v.sortOrder, incomeAccountId });
       toast.success(head ? 'Fee head updated' : 'Fee head added');
       await queryClient.invalidateQueries({ queryKey: ['fees'] });
       onOpenChange(false);
@@ -72,6 +74,20 @@ function HeadDialog({ head, open, onOpenChange }: { head: FeeHead | null; open: 
                 </option>
               ))}
             </NativeSelect>
+          </div>
+          <div className="grid gap-1.5 sm:col-span-2">
+            <Label htmlFor="fh-income">Income account</Label>
+            <NativeSelect id="fh-income" value={v.incomeAccountId} onChange={(e) => setV({ ...v, incomeAccountId: e.target.value })}>
+              <option value="">Fee income (default)</option>
+              {(accounts.data?.items ?? [])
+                .filter((a) => !a.isDefault)
+                .map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.code} {a.name}
+                  </option>
+                ))}
+            </NativeSelect>
+            <p className="text-xs text-muted-foreground">Where this fee is credited in the books. Applies to vouchers issued from now on; issued vouchers keep their account.</p>
           </div>
           {head && (
             <label className="flex items-center gap-2 text-sm sm:col-span-2">
@@ -272,6 +288,12 @@ export default function FeeSetupPage() {
       { id: 'name', header: 'Fee head', meta: { sortField: 'name' }, cell: (c) => <span className="font-medium">{c.row.original.name}</span> },
       { id: 'code', header: 'Code', meta: { sortField: 'code' }, cell: (c) => <span className="font-mono text-xs">{c.row.original.code}</span> },
       { id: 'freq', header: 'Usually charged', cell: (c) => FEE_FREQUENCY_LABELS[c.row.original.defaultFrequency] },
+      {
+        id: 'income',
+        header: 'Income account',
+        meta: { className: 'hidden lg:table-cell' },
+        cell: (c) => (c.row.original.incomeAccount ? `${c.row.original.incomeAccount.code} ${c.row.original.incomeAccount.name}` : <span className="text-muted-foreground">Fee income</span>),
+      },
       { id: 'used', header: 'Structures', meta: { className: 'hidden md:table-cell' }, cell: (c) => c.row.original.usedInStructures },
       { id: 'status', header: 'Status', cell: (c) => (c.row.original.isActive ? <Badge variant="success">Active</Badge> : <Badge variant="muted">Inactive</Badge>) },
       {

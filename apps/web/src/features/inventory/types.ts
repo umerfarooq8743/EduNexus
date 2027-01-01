@@ -1,4 +1,5 @@
-import type { AssetStatus, PayoutStatus, PurchaseOrderStatus, StockMovementType } from '@school/shared';
+import type { WorkflowLink } from '@/features/workflows/types';
+import type { AssetStatus, DepreciationState, DepreciationYear, PayoutStatus, PurchaseOrderStatus, StockMovementType } from '@school/shared';
 
 interface Named {
   id: string;
@@ -63,6 +64,7 @@ export interface PurchaseOrder {
   canReceive: boolean;
   canClose: boolean;
   canBill: boolean;
+  workflow: WorkflowLink | null;
 }
 export interface Asset {
   id: string;
@@ -78,5 +80,31 @@ export interface Asset {
   cost: number | null;
   warrantyUntil: string | null;
   note: string | null;
+  usefulLifeMonths: number | null;
+  salvageValue: number | null;
+  disposedOn: string | null;
   campus: Named;
+  /** Null when the asset has no useful life, cost or purchase date. */
+  depreciation: DepreciationState | null;
+}
+export interface AssetDetail extends Asset {
+  schedule: DepreciationYear[];
+}
+export interface DepreciationReport {
+  from: string;
+  to: string;
+  truncated: boolean;
+  withoutLife: number;
+  rows: (Pick<Asset, 'id' | 'tag' | 'name' | 'category' | 'status' | 'purchasedOn' | 'disposedOn' | 'campus'> & {
+    cost: number;
+    salvageValue: number | null;
+    usefulLifeMonths: number;
+    monthly: number;
+    openingAccumulated: number;
+    charge: number;
+    closingAccumulated: number;
+    bookValue: number;
+    fullyDepreciated: boolean;
+  })[];
+  totals: { cost: number; charge: number; accumulated: number; bookValue: number };
 }

@@ -4,6 +4,12 @@ interface Named {
   id: string;
   name: string;
 }
+export interface LastLocation {
+  latitude: number;
+  longitude: number;
+  speedKmh: number | null;
+  recordedAt: string;
+}
 export interface Vehicle {
   id: string;
   campusId: string;
@@ -18,6 +24,7 @@ export interface Vehicle {
   isActive: boolean;
   campus: Named;
   routes: Named[];
+  lastLocation: LastLocation | null;
 }
 export interface Stop {
   id: string;
@@ -34,7 +41,7 @@ export interface Route {
   vehicleId: string | null;
   isActive: boolean;
   campus: Named;
-  vehicle: { id: string; registrationNumber: string; capacity: number; driverName: string; driverPhone: string } | null;
+  vehicle: { id: string; registrationNumber: string; capacity: number; driverName: string; driverPhone: string; lastLocation: LastLocation | null } | null;
   stops: Stop[];
   seatsTaken: number;
 }

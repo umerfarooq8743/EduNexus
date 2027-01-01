@@ -10,6 +10,9 @@ import {
   PAYROLL_STATUSES,
   STAFF_ATTENDANCE_STATUSES,
   STAFF_LOAN_STATUSES,
+  MAX_DEVICE_PUSH_PUNCHES,
+  MAX_PUNCH_IMPORT_ROWS,
+  parsePunchTimestamp,
   taxSlabsProblem,
 } from '@school/shared';
 import { codeSchema, dateSchema, idSchema, listQuerySchema, optionalEmailSchema, optionalText, phoneSchema, requiredText, timeSchema } from './common.js';
@@ -113,10 +116,30 @@ const leaveTypeFields = z.object({
   isPaid: z.boolean().default(true),
   /** Unused days that may move into the next year; 0 = none. */
   carryForwardDays: z.coerce.number().int('Use whole days').min(0).max(365).default(0),
+  /** Unused days of this paid type may be paid out (encashed). Off by default. */
+  allowsEncashment: z.boolean().default(false),
+  /** Most days that may be encashed per employee in a year; empty = up to the balance. */
+  maxEncashDays: z.coerce.number().int('Use whole days').min(1, 'Use at least 1 day').max(365).nullish().transform((v) => v ?? null),
 });
-export const leaveTypeSchema = leaveTypeFields.refine((v) => v.carryForwardDays <= v.daysPerYear, { path: ['carryForwardDays'], message: 'Carry forward at most the days allowed per year' });
+/** Encashment needs a paid type with a yearly allowance, and its limit stays within that allowance. */
+export function leaveTypeProblem(v: { daysPerYear: number; isPaid: boolean; carryForwardDays: number; allowsEncashment: boolean; maxEncashDays: number | null }): { path: string; message: string } | null {
+  if (v.carryForwardDays > v.daysPerYear) return { path: 'carryForwardDays', message: 'Carry forward at most the days allowed per year' };
+  if (v.allowsEncashment && (!v.isPaid || v.daysPerYear === 0)) return { path: 'allowsEncashment', message: 'Only paid leave with a yearly allowance can be encashed' };
+  if (v.maxEncashDays !== null && v.maxEncashDays > v.daysPerYear) return { path: 'maxEncashDays', message: 'Encash at most the days allowed per year' };
+  return null;
+}
+export const leaveTypeSchema = leaveTypeFields.superRefine((v, ctx) => {
+  const problem = leaveTypeProblem(v);
+  if (problem) ctx.addIssue({ code: 'custom', path: [problem.path], message: problem.message });
+});
 export type LeaveTypeInput = z.infer<typeof leaveTypeSchema>;
-export const updateLeaveTypeSchema = leaveTypeFields.partial().extend({ isPaid: z.boolean().optional(), carryForwardDays: z.coerce.number().int('Use whole days').min(0).max(365).optional(), isActive: z.boolean().optional() });
+export const updateLeaveTypeSchema = leaveTypeFields.partial().extend({
+  isPaid: z.boolean().optional(),
+  carryForwardDays: z.coerce.number().int('Use whole days').min(0).max(365).optional(),
+  allowsEncashment: z.boolean().optional(),
+  maxEncashDays: z.coerce.number().int('Use whole days').min(1, 'Use at least 1 day').max(365).nullable().optional(),
+  isActive: z.boolean().optional(),
+});
 export type UpdateLeaveTypeInput = z.infer<typeof updateLeaveTypeSchema>;
 
 export const leaveRequestSchema = z
@@ -153,6 +176,27 @@ export const leaveListQuerySchema = listQuerySchema.extend({
 export type LeaveListQuery = z.infer<typeof leaveListQuerySchema>;
 export const leaveBalanceQuerySchema = z.object({ employeeId: idSchema.optional(), year: z.coerce.number().int().min(2000).max(2100).optional() });
 export type LeaveBalanceQuery = z.infer<typeof leaveBalanceQuerySchema>;
+
+/** HR asks to pay out unused days of this year's balance; someone else approves it. */
+export const leaveEncashmentSchema = z.object({
+  employeeId: idSchema,
+  leaveTypeId: idSchema,
+  days: z.coerce.number().min(0.5, 'Encash at least half a day').max(365).multipleOf(0.5, 'Use whole or half days'),
+  reason: reason('Reason'),
+});
+export type LeaveEncashmentInput = z.infer<typeof leaveEncashmentSchema>;
+export const leaveEncashmentListQuerySchema = listQuerySchema.extend({
+  campusId: idSchema.optional(),
+  employeeId: idSchema.optional(),
+  leaveTypeId: idSchema.optional(),
+  status: z.enum(LEAVE_STATUSES).optional(),
+  year: z.coerce.number().int().min(2000).max(2100).optional(),
+  mine: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
+});
+export type LeaveEncashmentListQuery = z.infer<typeof leaveEncashmentListQuerySchema>;
 
 // ── Pay components & salaries ────────────────────────────────────────────────
 const payComponentFields = z.object({
@@ -257,3 +301,60 @@ export type TaxTableInput = z.infer<typeof taxTableSchema>;
 
 export const payrollExportSchema = z.object({ kind: z.enum(['BANK', 'REGISTER']) });
 export type PayrollExportInput = z.infer<typeof payrollExportSchema>;
+
+// ── One-off bonuses ──────────────────────────────────────────────────────────
+export const payrollBonusSchema = z.object({
+  employeeId: idSchema,
+  period: periodSchema,
+  amount: positiveMoney,
+  reason: requiredText('Reason', 120).refine((v) => v.length >= 3, 'Reason must be at least 3 characters'),
+  /** Taxed on top of the month's regular pay, like overtime. */
+  isTaxable: z.boolean().default(true),
+});
+export type PayrollBonusInput = z.infer<typeof payrollBonusSchema>;
+export const payrollBonusListQuerySchema = listQuerySchema.extend({ campusId: idSchema.optional(), employeeId: idSchema.optional(), period: periodSchema.optional() });
+export type PayrollBonusListQuery = z.infer<typeof payrollBonusListQuerySchema>;
+
+// ── Attendance devices and punches ───────────────────────────────────────────
+/** When staff are due at a campus: the first punch up to start time + grace is on time, later is late. */
+export const staffClockSettingsSchema = z.object({
+  campusId: idSchema,
+  startTime: timeSchema,
+  graceMinutes: z.coerce.number().int('Use whole minutes').min(0).max(240, 'Use at most 240 minutes'),
+});
+export type StaffClockSettingsInput = z.infer<typeof staffClockSettingsSchema>;
+export const staffClockQuerySchema = z.object({ campusId: idSchema });
+export type StaffClockQuery = z.infer<typeof staffClockQuerySchema>;
+
+export const attendanceDeviceSchema = z.object({ campusId: idSchema, name: requiredText('Name', 80), location: optionalText(120) });
+export type AttendanceDeviceInput = z.infer<typeof attendanceDeviceSchema>;
+export const attendanceDeviceListQuerySchema = listQuerySchema.extend({ campusId: idSchema.optional() });
+export type AttendanceDeviceListQuery = z.infer<typeof attendanceDeviceListQuerySchema>;
+
+const punchTimestamp = z
+  .string()
+  .trim()
+  .min(1, 'Timestamp is required')
+  .max(40, 'Timestamp must be at most 40 characters')
+  .refine((v) => parsePunchTimestamp(v) !== null, 'Use a timestamp like 2026-12-21 08:05:13');
+/** One punch: the employee number enrolled on the device and when they punched. */
+export const punchRowSchema = z.object({ employeeNumber: requiredText('Employee number', 30), timestamp: punchTimestamp });
+export type PunchRow = z.infer<typeof punchRowSchema>;
+export const punchImportSchema = z.object({
+  campusId: idSchema,
+  fileName: z.string().trim().min(1).max(255),
+  rows: z
+    .array(z.record(z.string(), z.unknown()))
+    .min(1, 'The file has no rows')
+    .max(MAX_PUNCH_IMPORT_ROWS, `Import at most ${MAX_PUNCH_IMPORT_ROWS.toLocaleString('en-US')} rows at a time`),
+  /** When true, validate only and report errors without saving. */
+  dryRun: z.boolean().default(true),
+});
+export type PunchImportInput = z.infer<typeof punchImportSchema>;
+/** What a device sends: its token goes in the Authorization header, never in the body. */
+export const devicePunchesSchema = z.object({
+  punches: z.array(punchRowSchema).min(1, 'Send at least one punch').max(MAX_DEVICE_PUSH_PUNCHES, `Send at most ${MAX_DEVICE_PUSH_PUNCHES} punches at a time`),
+});
+export type DevicePunchesInput = z.infer<typeof devicePunchesSchema>;
+export const punchListQuerySchema = listQuerySchema.extend({ campusId: idSchema.optional(), employeeId: idSchema.optional(), deviceId: idSchema.optional(), date: dateSchema.optional() });
+export type PunchListQuery = z.infer<typeof punchListQuerySchema>;

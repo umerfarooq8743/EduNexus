@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { SESSION_COOKIE } from '@school/shared';
 
-const PUBLIC_PATHS = ['/login', '/forgot-password', '/reset-password', '/accept-invitation'];
+const PUBLIC_PATHS = ['/login', '/forgot-password', '/reset-password', '/accept-invitation', '/payment-complete'];
 
 /**
  * Fast redirect for signed-out visitors. This is a UX convenience only — the API

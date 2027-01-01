@@ -1,7 +1,10 @@
-import { Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiTags } from '@nestjs/swagger';
 import {
+  assetLabelsQuerySchema,
   assetListQuerySchema,
+  depreciationReportSchema,
   assetSchema,
   listQuerySchema,
   orderBillSchema,
@@ -16,7 +19,9 @@ import {
   updateAssetSchema,
   updateStockItemSchema,
   type AssetInput,
+  type AssetLabelsQuery,
   type AssetListQuery,
+  type DepreciationReportInput,
   type ListQuery,
   type OrderBillInput,
   type OrderDecisionInput,
@@ -151,6 +156,35 @@ export class InventoryController {
   @RequirePermission('inventory:view')
   assets(@Scope() scope: DataScope, @ZodQuery(assetListQuerySchema) q: AssetListQuery) {
     return this.inventory.assets(scope, q);
+  }
+
+  /** Straight-line depreciation for a period (register only; nothing is posted). */
+  @Get('assets/depreciation')
+  @RequirePermission('inventory:view')
+  depreciation(@Scope() scope: DataScope, @ZodQuery(depreciationReportSchema) q: DepreciationReportInput) {
+    return this.inventory.depreciationReport(scope, q);
+  }
+
+  @Post('assets/depreciation/export')
+  @HttpCode(200)
+  @RequirePermission('inventory:export')
+  async exportDepreciation(@Scope() scope: DataScope, @ZodBody(depreciationReportSchema) body: DepreciationReportInput, @Res({ passthrough: true }) res: Response) {
+    const { filename, csv } = await this.inventory.exportDepreciation(scope, body);
+    res.setHeader('content-type', 'text/csv; charset=utf-8');
+    res.setHeader('content-disposition', `attachment; filename="${filename}"`);
+    return csv;
+  }
+
+  @Get('assets/labels')
+  @RequirePermission('inventory:view')
+  assetLabels(@Scope() scope: DataScope, @ZodQuery(assetLabelsQuerySchema) q: AssetLabelsQuery) {
+    return this.inventory.assetLabels(scope, q);
+  }
+
+  @Get('assets/:id')
+  @RequirePermission('inventory:view')
+  asset(@Scope() scope: DataScope, @Param('id', uuid) id: string) {
+    return this.inventory.asset(scope, id);
   }
 
   @Post('assets')

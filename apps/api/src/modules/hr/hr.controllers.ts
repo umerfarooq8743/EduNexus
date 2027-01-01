@@ -1,4 +1,4 @@
-import { Controller, Delete, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Res } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
   cancelLeaveSchema,
@@ -61,18 +61,41 @@ import {
   type StaffLoanInput,
   type StaffLoanListQuery,
   type TaxTableInput,
+  attendanceDeviceListQuerySchema,
+  attendanceDeviceSchema,
+  leaveEncashmentListQuerySchema,
+  leaveEncashmentSchema,
+  payrollBonusListQuerySchema,
+  payrollBonusSchema,
+  punchImportSchema,
+  punchListQuerySchema,
+  staffClockQuerySchema,
+  staffClockSettingsSchema,
+  type AttendanceDeviceInput,
+  type AttendanceDeviceListQuery,
+  type LeaveEncashmentInput,
+  type LeaveEncashmentListQuery,
+  type PayrollBonusInput,
+  type PayrollBonusListQuery,
+  type PunchImportInput,
+  type PunchListQuery,
+  type StaffClockQuery,
+  type StaffClockSettingsInput,
 } from '@school/validation';
 import type { Response } from 'express';
 import { ZodBody, ZodQuery } from '../../common/zod.js';
 import type { AccessContext, DataScope } from '../access/access-context.js';
-import { Access, AuthenticatedOnly, CurrentUser, RequirePermission, Scope, type AuthenticatedUser } from '../access/access.decorators.js';
+import { Access, AuthenticatedOnly, CurrentUser, Public, RequirePermission, Scope, type AuthenticatedUser } from '../access/access.decorators.js';
+import { PayrollBonusesService } from './bonuses.service.js';
 import { EmployeesService } from './employees.service.js';
+import { LeaveEncashmentService } from './encashment.service.js';
 import { LeaveService } from './leave.service.js';
 import { LoansService } from './loans.service.js';
 import { OvertimeService } from './overtime.service.js';
 import { PayrollSetupService } from './payroll-setup.service.js';
 import { PayrollService } from './payroll.service.js';
 import { StaffAttendanceService } from './staff-attendance.service.js';
+import { StaffPunchesService } from './staff-punches.service.js';
 
 const uuid = new ParseUUIDPipe();
 
@@ -491,5 +514,133 @@ export class PayrollSetupController {
   @RequirePermission('payroll:configure')
   async removeTaxTable(@Scope() scope: DataScope, @Param('id', uuid) id: string) {
     await this.setup.removeTaxTable(scope, id);
+  }
+}
+
+@ApiTags('Human resources')
+@Controller('leave-encashments')
+export class LeaveEncashmentsController {
+  constructor(private readonly encashments: LeaveEncashmentService) {}
+
+  /** HR staff see their campuses' encashments; everyone sees their own. */
+  @Get()
+  @RequirePermission('leave:view')
+  list(@Scope() scope: DataScope, @Access() access: AccessContext, @CurrentUser() user: AuthenticatedUser, @ZodQuery(leaveEncashmentListQuerySchema) q: LeaveEncashmentListQuery) {
+    return this.encashments.list(scope, access, user, q);
+  }
+
+  /** Requested by HR (full campus scope) for an employee. */
+  @Post()
+  @RequirePermission('leave:create')
+  create(@Scope() scope: DataScope, @Access() access: AccessContext, @CurrentUser() user: AuthenticatedUser, @ZodBody(leaveEncashmentSchema) body: LeaveEncashmentInput) {
+    return this.encashments.create(scope, access, user, body);
+  }
+
+  /** Approving needs `leave:approve`, rejecting `leave:reject` at the employee's campus; never by the requester or the employee. */
+  @Post(':id/decision')
+  @RequirePermission('leave:view')
+  decide(@Scope() scope: DataScope, @Access() access: AccessContext, @CurrentUser() user: AuthenticatedUser, @Param('id', uuid) id: string, @ZodBody(leaveDecisionSchema) body: LeaveDecisionInput) {
+    return this.encashments.decide(scope, access, user, id, body);
+  }
+
+  /** The requester or an approver, until a finalized payroll has paid it. */
+  @Post(':id/cancel')
+  @RequirePermission('leave:view')
+  cancel(@Scope() scope: DataScope, @Access() access: AccessContext, @CurrentUser() user: AuthenticatedUser, @Param('id', uuid) id: string, @ZodBody(cancelLeaveSchema) body: CancelLeaveInput) {
+    return this.encashments.cancel(scope, access, user, id, body);
+  }
+}
+
+@ApiTags('Payroll')
+@Controller('payroll-bonuses')
+export class PayrollBonusesController {
+  constructor(private readonly bonuses: PayrollBonusesService) {}
+
+  @Get()
+  @RequirePermission('payroll:view')
+  list(@Scope() scope: DataScope, @Access() access: AccessContext, @ZodQuery(payrollBonusListQuerySchema) q: PayrollBonusListQuery) {
+    return this.bonuses.list(scope, access, q);
+  }
+
+  @Post()
+  @RequirePermission('payroll:create')
+  create(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @ZodBody(payrollBonusSchema) body: PayrollBonusInput) {
+    return this.bonuses.create(scope, user, body);
+  }
+
+  /** Only while that month's payroll isn't finalized. */
+  @Delete(':id')
+  @HttpCode(204)
+  @RequirePermission('payroll:create')
+  async remove(@Scope() scope: DataScope, @Param('id', uuid) id: string) {
+    await this.bonuses.remove(scope, id);
+  }
+}
+
+@ApiTags('Human resources')
+@Controller('staff-attendance')
+export class StaffDevicesController {
+  constructor(private readonly punches: StaffPunchesService) {}
+
+  @Get('clock-settings')
+  @RequirePermission('staff_attendance:view')
+  clockSettings(@Scope() scope: DataScope, @Access() access: AccessContext, @ZodQuery(staffClockQuerySchema) q: StaffClockQuery) {
+    return this.punches.clockSettings(scope, access, q.campusId);
+  }
+
+  @Put('clock-settings')
+  @RequirePermission('staff_attendance:configure')
+  saveClockSettings(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @ZodBody(staffClockSettingsSchema) body: StaffClockSettingsInput) {
+    return this.punches.saveClockSettings(scope, user, body);
+  }
+
+  @Get('devices')
+  @RequirePermission('staff_attendance:view')
+  devices(@Scope() scope: DataScope, @Access() access: AccessContext, @ZodQuery(attendanceDeviceListQuerySchema) q: AttendanceDeviceListQuery) {
+    return this.punches.listDevices(scope, access, q);
+  }
+
+  /** The response carries the device token once; it can't be shown again. */
+  @Post('devices')
+  @RequirePermission('staff_attendance:configure')
+  registerDevice(@Scope() scope: DataScope, @Access() access: AccessContext, @CurrentUser() user: AuthenticatedUser, @ZodBody(attendanceDeviceSchema) body: AttendanceDeviceInput) {
+    return this.punches.registerDevice(scope, access, user, body);
+  }
+
+  @Post('devices/:id/revoke')
+  @RequirePermission('staff_attendance:configure')
+  revokeDevice(@Scope() scope: DataScope, @Access() access: AccessContext, @CurrentUser() user: AuthenticatedUser, @Param('id', uuid) id: string) {
+    return this.punches.revokeDevice(scope, access, user, id);
+  }
+
+  @Get('punches')
+  @RequirePermission('staff_attendance:view')
+  listPunches(@Scope() scope: DataScope, @ZodQuery(punchListQuerySchema) q: PunchListQuery) {
+    return this.punches.listPunches(scope, q);
+  }
+
+  /** Punches from a device's exported file. They are mostly for past days, so this needs `staff_attendance:edit`. */
+  @Post('punches/import')
+  @HttpCode(200)
+  @RequirePermission('staff_attendance:edit')
+  importPunches(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @ZodBody(punchImportSchema) body: PunchImportInput) {
+    return this.punches.importPunches(scope, user, body);
+  }
+}
+
+/**
+ * The endpoint devices push punches to. There is no session: the device's own token (`Authorization: Bearer …`)
+ * identifies it and its campus. Revoked or unknown tokens get 401; each device is rate-limited.
+ */
+@ApiTags('Human resources')
+@Controller('staff-attendance/devices')
+export class DevicePunchesController {
+  constructor(private readonly punches: StaffPunchesService) {}
+
+  @Post('punches')
+  @HttpCode(200)
+  @Public()
+  push(@Headers('authorization') authorization: string | undefined, @Body() body: unknown) {
+    return this.punches.pushFromDevice(authorization, body);
   }
 }

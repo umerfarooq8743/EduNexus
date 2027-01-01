@@ -16,7 +16,7 @@ export default function ReportCardPage({ params }: { params: Promise<{ examId: s
   if (query.isLoading) return <Skeleton className="mx-auto h-[1000px] max-w-[210mm]" />;
   if (query.error || !query.data) return <Alert variant="destructive">{query.error?.message ?? 'Report card not available.'}</Alert>;
   return (
-    <ReportCardsScreen back={`/exams/${examId}?tab=results`} backLabel="Results" count={1}>
+    <ReportCardsScreen back={`/exams/${examId}?tab=results`} backLabel="Results" count={1} pdf={{ path: `/report-cards/${examId}/pdf`, body: { studentId }, fileName: 'report-card.pdf' }}>
       <ExamReportCard card={query.data} />
     </ReportCardsScreen>
   );

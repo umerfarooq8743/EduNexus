@@ -7,6 +7,7 @@ import { orderByFor, pageArgs, paginated, searchWhere } from '../../common/pagin
 import { PrismaService } from '../../database/prisma.service.js';
 import type { DataScope } from '../access/access-context.js';
 import { AuditService } from '../audit/audit.service.js';
+import { VehicleLocationsService } from './vehicle-locations.service.js';
 import { STUDENT_BRIEF, assertCampus, financeCampuses as campusesIn, orgToday } from '../finance/finance.helpers.js';
 
 type Db = Prisma.TransactionClient;
@@ -55,6 +56,7 @@ export class TransportService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly locations: VehicleLocationsService,
   ) {}
 
   // ── Billing ────────────────────────────────────────────────────────────────
@@ -91,7 +93,8 @@ export class TransportService {
       }),
       this.prisma.transportVehicle.count({ where }),
     ]);
-    return paginated(present(items), total, q);
+    const last = await this.locations.lastLocations(items.map((v) => v.id));
+    return paginated(present(items.map((v) => ({ ...v, lastLocation: last.get(v.id) ?? null }))), total, q);
   }
 
   async createVehicle(scope: DataScope, input: VehicleInput) {
@@ -157,7 +160,8 @@ export class TransportService {
       }),
       this.prisma.transportRoute.count({ where }),
     ]);
-    const items = rows.map(({ stops, ...r }) => ({ ...r, seatsTaken: stops.reduce((n, s) => n + s._count.allocations, 0), stops: stops.map(({ _count, ...s }) => ({ ...s, students: _count.allocations })) }));
+    const last = await this.locations.lastLocations(rows.flatMap((r) => (r.vehicle ? [r.vehicle.id] : [])));
+    const items = rows.map(({ stops, ...r }) => ({ ...r, vehicle: r.vehicle && { ...r.vehicle, lastLocation: last.get(r.vehicle.id) ?? null }, seatsTaken: stops.reduce((n, s) => n + s._count.allocations, 0), stops: stops.map(({ _count, ...s }) => ({ ...s, students: _count.allocations })) }));
     return paginated(present(items), total, q);
   }
 

@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, InternalServerErrorException, Logger, NotFoundException, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
 import { employeeName } from '@school/shared';
 import type { DocumentListQuery, DocumentUploadInput } from '@school/validation';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -8,6 +8,8 @@ import type { AccessContext, DataScope } from '../access/access-context.js';
 import { fullCampusIds } from '../access/record-scope.js';
 import { AuditService } from '../audit/audit.service.js';
 import { DocumentStorage, detectType, sha256 } from './document-storage.js';
+import { StorageUnavailableError } from './s3-store.js';
+import { ScannerUnavailableError, VirusScanner } from './virus-scanner.js';
 
 export interface UploadedDocument {
   originalname: string;
@@ -43,6 +45,7 @@ export class DocumentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: DocumentStorage,
+    private readonly scanner: VirusScanner,
     private readonly audit: AuditService,
   ) {}
 
@@ -93,26 +96,46 @@ export class DocumentsService {
     const fileName = cleanName(file.originalname);
     const mimeType = detectType(fileName, file.buffer);
     if (!mimeType) throw new BadRequestException('Upload a PDF, JPG, PNG, WEBP, DOCX or XLSX file. The content must match the file type.');
-    const storageKey = await this.storage.save(scope.organizationId, file.buffer);
+    await this.scan(campusId, fileName, file.buffer);
+    const { key: storageKey, backend: storageBackend } = await this.storage.save(scope.organizationId, file.buffer).catch(unavailable);
     try {
       return await this.prisma.$transaction(async (tx) => {
         const d = await tx.document.create({
-          data: { organizationId: scope.organizationId, campusId, title: input.title, category: input.category, studentId: input.studentId, employeeId: input.employeeId, fileName, mimeType, size: file.size, sha256: sha256(file.buffer), storageKey, uploadedById: userId },
+          data: { organizationId: scope.organizationId, campusId, title: input.title, category: input.category, studentId: input.studentId, employeeId: input.employeeId, fileName, mimeType, size: file.size, sha256: sha256(file.buffer), storageKey, storageBackend, uploadedById: userId },
           select: SELECT,
         });
         await this.log(tx, 'CREATE', d, 'Uploaded');
         return d;
       });
     } catch (e) {
-      await this.storage.remove(storageKey);
+      await this.storage.remove(storageBackend, storageKey).catch((err: unknown) => this.logger.warn(`Could not remove ${storageKey}: ${String(err)}`));
       throw e;
+    }
+  }
+
+  /**
+   * With ClamAV on, an infected file is refused and the refusal audited (the file is never stored). If the scanner gives
+   * no answer the upload is refused too (fail closed).
+   */
+  private async scan(campusId: string, fileName: string, data: Buffer) {
+    let result;
+    try {
+      result = await this.scanner.scan(data);
+    } catch (e) {
+      if (!(e instanceof ScannerUnavailableError)) throw e;
+      this.logger.error(`Upload refused: ${e.message}`);
+      throw new ServiceUnavailableException('Uploads are paused because the virus scanner could not check this file. Try again later, or ask your administrator to check the scanner.');
+    }
+    if (result && !result.clean) {
+      await this.audit.record({ action: 'REJECT', module: 'documents', entityType: 'Document', campusId, summary: `Refused upload “${fileName}”: virus found (${result.signature})` });
+      throw new UnprocessableEntityException(`This file contains a virus (${result.signature}) and was not saved.`);
     }
   }
 
   /** Every download is audited. */
   async download(scope: DataScope, access: AccessContext, id: string): Promise<{ fileName: string; mimeType: string; data: Buffer }> {
     const d = await this.find(scope, access, id);
-    const data = await this.storage.read(d.storageKey, d.sha256);
+    const data = await this.storage.read(d.storageBackend, d.storageKey, d.sha256).catch(unavailable);
     if (!data) {
       this.logger.error(`Document ${id} is missing or damaged in storage (${d.storageKey})`);
       throw new InternalServerErrorException('This file is missing or damaged in storage. Restore it from a backup.');
@@ -128,7 +151,7 @@ export class DocumentsService {
       await this.log(tx, 'DELETE', d, 'Deleted');
     });
     // The record is gone either way; a leftover file is unreachable and only wastes space.
-    await this.storage.remove(d.storageKey).catch((e: unknown) => this.logger.warn(`Could not remove ${d.storageKey}: ${String(e)}`));
+    await this.storage.remove(d.storageBackend, d.storageKey).catch((e: unknown) => this.logger.warn(`Could not remove ${d.storageKey}: ${String(e)}`));
   }
 
   /** The campus of the person (or the chosen one), if the viewer may add documents there. */
@@ -149,7 +172,7 @@ export class DocumentsService {
   }
 
   private async find(scope: DataScope, access: AccessContext, id: string) {
-    const d = await this.prisma.document.findFirst({ where: { AND: [{ id }, this.visible(scope, access)] }, select: { ...SELECT, storageKey: true, sha256: true } });
+    const d = await this.prisma.document.findFirst({ where: { AND: [{ id }, this.visible(scope, access)] }, select: { ...SELECT, storageKey: true, storageBackend: true, sha256: true } });
     if (!d) throw new NotFoundException('Document not found.');
     return d;
   }
@@ -158,6 +181,11 @@ export class DocumentsService {
     const about = d.student ?? d.employee;
     return this.audit.record({ action, module: 'documents', entityType: 'Document', entityId: d.id, campusId: d.campusId, summary: `${verb} document “${d.title}”${about ? ` of ${employeeName(about)}` : ''}` }, tx);
   }
+}
+
+function unavailable(e: unknown): never {
+  if (e instanceof StorageUnavailableError) throw new ServiceUnavailableException(`${e.message} Try again later.`);
+  throw e;
 }
 
 /** Browsers send UTF-8 names that arrive as latin1; keep the last path part without control characters. */

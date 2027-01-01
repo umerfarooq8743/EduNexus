@@ -244,7 +244,77 @@ export type StudentTermResult = TermStudentResult & TermPlacement & { termResult
 export type TermReportCardData = Omit<ReportCardData, 'exam' | 'result'> & {
   term: { id: string; name: string; academicYear: string; session: string | null };
   result: TermStudentResult & Pick<ReportCardData['result'], 'remark' | 'sectionRank' | 'classRank' | 'sectionSize' | 'classSize' | 'publishedAt'>;
+  /** Approved co-scholastic grades, reported apart from the academic result. */
+  coScholastic: CoScholasticEntry[];
 };
+
+export interface CoScholasticEntry {
+  area: string;
+  grade: string;
+  descriptor: string | null;
+  remarks: string | null;
+}
+
+export interface CoScholasticGradeOption {
+  grade: string;
+  descriptor: string;
+}
+
+export interface CoScholasticArea {
+  id: string;
+  name: string;
+  description: string | null;
+  sortOrder: number;
+  isActive: boolean;
+  grades: CoScholasticGradeOption[];
+  inUse?: boolean;
+}
+
+export interface CoScholasticSheetList {
+  term: { id: string; name: string; status: string; campusId: string };
+  areas: { id: string; name: string }[];
+  items: {
+    sectionId: string;
+    className: string;
+    sectionName: string;
+    status: 'DRAFT' | 'SUBMITTED' | 'APPROVED' | null;
+    students: number;
+    graded: number;
+    expected: number;
+    submittedBy: { firstName: string; lastName: string } | null;
+    reviewedBy: { firstName: string; lastName: string } | null;
+    reviewNote: string | null;
+    canReview: boolean;
+  }[];
+}
+
+export interface CoScholasticSheet {
+  term: { id: string; name: string; status: string };
+  section: { id: string; name: string; className: string };
+  areas: CoScholasticArea[];
+  sheet: {
+    id: string | null;
+    status: 'DRAFT' | 'SUBMITTED' | 'APPROVED' | null;
+    submittedAt: string | null;
+    reviewedAt: string | null;
+    reviewNote: string | null;
+    submittedBy: { firstName: string; lastName: string } | null;
+    reviewedBy: { firstName: string; lastName: string } | null;
+  };
+  lockedReason: string | null;
+  canEdit: boolean;
+  canSubmit: boolean;
+  canReview: boolean;
+  canReopen: boolean;
+  students: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    admissionNumber: string;
+    rollNumber: number | null;
+    grades: Record<string, { grade: string; remarks: string | null }>;
+  }[];
+}
 
 export interface AssignmentRow {
   id: string;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { employeeSchema, employeeStatusSchema, leaveDecisionSchema, leaveRequestSchema, markStaffAttendanceSchema, payrollPaySchema, salarySchema } from './hr.js';
+import { devicePunchesSchema, employeeSchema, employeeStatusSchema, leaveDecisionSchema, leaveEncashmentSchema, leaveRequestSchema, leaveTypeSchema, markStaffAttendanceSchema, payrollBonusSchema, payrollPaySchema, punchImportSchema, punchRowSchema, salarySchema, staffClockSettingsSchema } from './hr.js';
 
 const id = '0190a0b0-0000-7000-8000-000000000001';
 const id2 = '0190a0b0-0000-7000-8000-000000000002';
@@ -52,5 +52,40 @@ describe('timetable schemas', () => {
     expect(generateTimetableSchema.parse({ campusId: id, academicYearId: id, name: 'Term 1' }).timeLimitSeconds).toBe(20);
     expect(generateTimetableSchema.safeParse({ campusId: id, academicYearId: id, name: 'Term 1', timeLimitSeconds: 600 }).success).toBe(false);
     expect(generateTimetableSchema.safeParse({ campusId: id, academicYearId: id, name: '' }).success).toBe(false);
+  });
+});
+
+describe('encashment, bonuses and punches', () => {
+  it('only lets paid leave with an allowance be encashed, within that allowance', () => {
+    const base = { name: 'Annual', code: 'AL', daysPerYear: 14 };
+    expect(leaveTypeSchema.parse(base)).toMatchObject({ allowsEncashment: false, maxEncashDays: null });
+    expect(leaveTypeSchema.safeParse({ ...base, allowsEncashment: true, maxEncashDays: 5 }).success).toBe(true);
+    expect(leaveTypeSchema.safeParse({ ...base, allowsEncashment: true, isPaid: false }).success).toBe(false);
+    expect(leaveTypeSchema.safeParse({ ...base, daysPerYear: 0, allowsEncashment: true }).success).toBe(false);
+    expect(leaveTypeSchema.safeParse({ ...base, allowsEncashment: true, maxEncashDays: 15 }).success).toBe(false);
+    expect(leaveEncashmentSchema.safeParse({ employeeId: id, leaveTypeId: id2, days: 1.5, reason: 'Unused days' }).success).toBe(true);
+    expect(leaveEncashmentSchema.safeParse({ employeeId: id, leaveTypeId: id2, days: 1.3, reason: 'Unused days' }).success).toBe(false);
+    expect(leaveEncashmentSchema.safeParse({ employeeId: id, leaveTypeId: id2, days: 0, reason: 'Unused days' }).success).toBe(false);
+  });
+
+  it('needs a positive bonus with a reason, taxable unless said otherwise', () => {
+    expect(payrollBonusSchema.parse({ employeeId: id, period: '2026-12', amount: 5000, reason: 'Eid bonus' }).isTaxable).toBe(true);
+    expect(payrollBonusSchema.safeParse({ employeeId: id, period: '2026-12', amount: 0, reason: 'Eid bonus' }).success).toBe(false);
+    expect(payrollBonusSchema.safeParse({ employeeId: id, period: '2026-12', amount: -1, reason: 'Eid bonus' }).success).toBe(false);
+    expect(payrollBonusSchema.safeParse({ employeeId: id, period: '2026-13', amount: 1, reason: 'Eid bonus' }).success).toBe(false);
+  });
+
+  it('checks clock settings and punch rows, and caps batch sizes', () => {
+    expect(staffClockSettingsSchema.safeParse({ campusId: id, startTime: '08:00', graceMinutes: 10 }).success).toBe(true);
+    expect(staffClockSettingsSchema.safeParse({ campusId: id, startTime: '25:00', graceMinutes: 10 }).success).toBe(false);
+    expect(staffClockSettingsSchema.safeParse({ campusId: id, startTime: '08:00', graceMinutes: 241 }).success).toBe(false);
+    expect(punchRowSchema.safeParse({ employeeNumber: 'EMP-1', timestamp: '2026-12-14 08:00' }).success).toBe(true);
+    expect(punchRowSchema.safeParse({ employeeNumber: 'EMP-1', timestamp: '14-12-2026 08:00' }).success).toBe(false);
+    expect(punchRowSchema.safeParse({ employeeNumber: '', timestamp: '2026-12-14 08:00' }).success).toBe(false);
+    const row = { employeeNumber: 'EMP-1', timestamp: '2026-12-14 08:00' };
+    expect(punchImportSchema.parse({ campusId: id, fileName: 'a.csv', rows: [row] }).dryRun).toBe(true);
+    expect(punchImportSchema.safeParse({ campusId: id, fileName: 'a.csv', rows: Array.from({ length: 5001 }, () => row) }).success).toBe(false);
+    expect(devicePunchesSchema.safeParse({ punches: [] }).success).toBe(false);
+    expect(devicePunchesSchema.safeParse({ punches: Array.from({ length: 501 }, () => row) }).success).toBe(false);
   });
 });

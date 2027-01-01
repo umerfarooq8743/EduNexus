@@ -17,6 +17,7 @@ import { PageHeader } from '@/components/page-header';
 import { useCampusesWith } from '@/features/admissions/dialogs';
 import { Money, monthOf } from '@/features/fees/shared';
 import { PayrollStatusBadge, personName } from '@/features/hr/shared';
+import { BonusesTab } from '@/features/hr/bonuses';
 import { LoansTab, PayrollSetupTab } from '@/features/hr/payroll-extras';
 import type { PayComponent, PayrollRun } from '@/features/hr/types';
 
@@ -291,6 +292,7 @@ export default function PayrollPage() {
       <Tabs defaultValue="runs">
         <TabsList className="h-auto flex-wrap justify-start">
           <TabsTrigger value="runs">Payroll runs</TabsTrigger>
+          <TabsTrigger value="bonuses">Bonuses</TabsTrigger>
           <TabsTrigger value="loans">Loans</TabsTrigger>
           <TabsTrigger value="components">Pay components</TabsTrigger>
           <TabsTrigger value="setup">Tax and rates</TabsTrigger>
@@ -319,6 +321,9 @@ export default function PayrollPage() {
         </TabsContent>
         <TabsContent value="components">
           <ComponentsTab />
+        </TabsContent>
+        <TabsContent value="bonuses">
+          <BonusesTab />
         </TabsContent>
         <TabsContent value="loans">
           <LoansTab />

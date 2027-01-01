@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   concessionDecisionSchema,
   concessionSchema,
+  feeHeadSchema,
+  feeRemindersSchema,
   feeStructureSchema,
   generateVouchersSchema,
   journalSchema,
   moneySchema,
   receivePaymentSchema,
+  updateFeeHeadSchema,
 } from './finance.js';
 
 const id = (n: number) => `0190f0a0-0000-7000-8000-${String(n).padStart(12, '0')}`;
@@ -58,5 +61,21 @@ describe('finance validation', () => {
     const bad = journalSchema.safeParse({ ...base, lines: [{ accountId: id(1), debit: 500 }, { accountId: id(2), credit: 400 }] });
     expect(bad.success).toBe(false);
     expect(bad.error?.issues[0]?.message).toMatch(/must be equal/);
+  });
+
+  it('fee reminders: due soon needs 1 to 30 days ahead', () => {
+    const base = { campusId: id(1), kind: 'OVERDUE' };
+    expect(feeRemindersSchema.parse(base)).toMatchObject({ dryRun: false });
+    expect(feeRemindersSchema.safeParse({ ...base, kind: 'DUE_SOON' }).success).toBe(false);
+    expect(feeRemindersSchema.safeParse({ ...base, kind: 'DUE_SOON', dueWithinDays: 31 }).success).toBe(false);
+    expect(feeRemindersSchema.safeParse({ ...base, kind: 'DUE_SOON', dueWithinDays: 7, dryRun: true }).success).toBe(true);
+    expect(feeRemindersSchema.safeParse({ ...base, kind: 'LATER' }).success).toBe(false);
+  });
+
+  it('fee heads: the income account is optional and can be cleared on update', () => {
+    expect(feeHeadSchema.parse({ name: 'Tuition', code: 'tui' }).incomeAccountId).toBeNull();
+    expect(feeHeadSchema.parse({ name: 'Tuition', code: 'tui', incomeAccountId: id(4) }).incomeAccountId).toBe(id(4));
+    expect(updateFeeHeadSchema.parse({ name: 'Tuition' }).incomeAccountId).toBeUndefined();
+    expect(updateFeeHeadSchema.parse({ incomeAccountId: null }).incomeAccountId).toBeNull();
   });
 });

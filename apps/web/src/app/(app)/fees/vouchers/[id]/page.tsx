@@ -3,9 +3,9 @@
 import { use, useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Ban, Banknote, HandCoins, Printer, Undo2 } from 'lucide-react';
+import { ArrowLeft, Ban, Banknote, Copy, HandCoins, Link2, Printer, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS, periodLabel, type PaymentMethod } from '@school/shared';
+import { PAYMENT_LINK_STATUS_LABELS, PAYMENT_METHODS, PAYMENT_METHOD_LABELS, periodLabel, type PaymentLinkStatus, type PaymentMethod } from '@school/shared';
 import { Button } from '@school/ui/button';
 import { Alert, Badge, Card, CardContent, CardHeader, CardTitle, Skeleton } from '@school/ui/display';
 import { Input, Label, NativeSelect, Textarea } from '@school/ui/form-controls';
@@ -16,7 +16,7 @@ import { PageHeader } from '@/components/page-header';
 import { Money, studentName, todayLocal, useMoney } from '@/features/fees/shared';
 import { VoucherCard } from '@/features/fees/voucher-card';
 import { PayoutStatusBadge } from '@/features/finance/payouts';
-import type { VoucherDetail } from '@/features/fees/types';
+import type { PaymentLink, VoucherDetail } from '@/features/fees/types';
 
 function ReceiveDialog({ voucher, open, onOpenChange, onDone }: { voucher: VoucherDetail; open: boolean; onOpenChange: (o: boolean) => void; onDone: () => Promise<void> }) {
   const money = useMoney();
@@ -216,6 +216,84 @@ function ReasonDialog({
   );
 }
 
+const LINK_BADGE: Record<PaymentLinkStatus, 'default' | 'success' | 'muted' | 'destructive'> = {
+  OPEN: 'default',
+  PAID: 'success',
+  EXPIRED: 'muted',
+  CANCELLED: 'muted',
+  FAILED: 'destructive',
+  REFUSED: 'destructive',
+};
+
+async function copyLink(url: string) {
+  try {
+    await navigator.clipboard.writeText(url);
+    toast.success('Payment link copied');
+  } catch {
+    toast.error('Could not copy the link. Select it and copy it by hand.');
+  }
+}
+
+/** Online payment links for this voucher. The payment itself is recorded only from the provider's signed webhook. */
+function OnlinePaymentCard({ voucher, onDone }: { voucher: VoucherDetail; onDone: () => Promise<void> }) {
+  const money = useMoney();
+  const [busy, setBusy] = useState(false);
+  const { onlinePayments: online, paymentLinks: links } = voucher;
+  const payable = voucher.status !== 'CANCELLED' && voucher.balance > 0;
+  if (!links.length && !voucher.canCreatePaymentLink) return null;
+  const create = async () => {
+    setBusy(true);
+    try {
+      const res = await api.post<PaymentLink & { reused: boolean }>(`/fee-vouchers/${voucher.id}/payment-link`);
+      toast.success(res.reused ? 'The open payment link is still valid' : 'Payment link created', { description: `${money(res.amount)} · valid until ${formatDateTime(res.expiresAt)}` });
+      await onDone();
+    } catch (e) {
+      toast.error(errorText(e, 'Could not create a payment link.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card className="print:hidden lg:col-span-3">
+      <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0">
+        <CardTitle className="text-base">Online payment</CardTitle>
+        {voucher.canCreatePaymentLink && online.configured && payable && (
+          <Button size="sm" variant="outline" onClick={() => void create()} loading={busy}>
+            <Link2 /> Create payment link
+          </Button>
+        )}
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {!online.configured && <p className="text-sm text-muted-foreground">Online payments aren&apos;t set up. {online.note} Payments can still be received at the counter.</p>}
+        {online.configured && links.length === 0 && (
+          <p className="text-sm text-muted-foreground">Create a link and send it to the guardian. It opens a secure {online.providerLabel} page for the amount payable today, late fee included.</p>
+        )}
+        {links.map((l) => (
+          <div key={l.id} className="rounded-lg border p-3 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Money value={l.amount} className="font-medium" />
+                <Badge variant={LINK_BADGE[l.status]}>{PAYMENT_LINK_STATUS_LABELS[l.status]}</Badge>
+              </div>
+              {l.status === 'OPEN' && (
+                <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => void copyLink(l.url)}>
+                  <Copy /> Copy link
+                </Button>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Created {formatDateTime(l.createdAt)} by {l.createdBy.firstName} {l.createdBy.lastName}
+              {l.status === 'OPEN' ? ` · valid until ${formatDateTime(l.expiresAt)}` : ''}
+              {l.payment ? ` · receipt ${l.payment.receiptNumber}` : ''}
+            </p>
+            {l.failureReason && <p className="text-xs text-destructive">{l.failureReason}</p>}
+          </div>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function VoucherPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const money = useMoney();
@@ -317,6 +395,7 @@ export default function VoucherPage({ params }: { params: Promise<{ id: string }
             )}
           </CardContent>
         </Card>
+        <OnlinePaymentCard voucher={v} onDone={refresh} />
       </div>
       <ReceiveDialog voucher={v} open={paying} onOpenChange={setPaying} onDone={refresh} />
       <RefundDialog voucher={v} open={refunding} onOpenChange={setRefunding} onDone={refresh} />

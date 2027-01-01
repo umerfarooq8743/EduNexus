@@ -8,6 +8,7 @@ import { errorText } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { EmptyState, PageHeader } from '@/components/page-header';
 import { useAcademicOptions } from '@/features/students/shared';
+import { AnalyticsExportButton } from '@/features/analytics/trends';
 import { CAMPUS_METRICS, CampusComparisonTable, CampusMetricChart, useCampusComparison } from '@/features/analytics/campus-comparison';
 
 export default function CampusComparisonPage() {
@@ -97,11 +98,17 @@ export default function CampusComparisonPage() {
             </Card>
           )}
           <Card>
-            <CardHeader>
-              <CardTitle>All figures</CardTitle>
-              <CardDescription>
-                Hover a column heading to see what it counts. “No access” means your role can’t see that module at that campus.
-              </CardDescription>
+            <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
+              <div className="space-y-1.5">
+                <CardTitle>All figures</CardTitle>
+                <CardDescription>
+                  Hover a column heading to see what it counts. “No access” means your role can’t see that module at that campus.
+                </CardDescription>
+              </div>
+              <AnalyticsExportButton
+                view="CAMPUSES"
+                filters={{ academicYearId: yearId || undefined, from: from || undefined, to: to || undefined }}
+              />
             </CardHeader>
             <CardContent>
               <CampusComparisonTable data={data} />

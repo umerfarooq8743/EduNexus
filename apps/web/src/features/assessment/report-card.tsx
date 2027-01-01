@@ -1,8 +1,9 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Printer } from 'lucide-react';
+import { ArrowLeft, FileDown, Printer } from 'lucide-react';
+import { toast } from 'sonner';
 import {
   EXAM_TYPE_LABELS,
   GENDER_LABELS,
@@ -12,7 +13,9 @@ import {
 } from '@school/shared';
 import { Button } from '@school/ui/button';
 import { cn } from '@school/ui/lib/utils';
+import { downloadFile } from '@/lib/api';
 import { formatDate } from '@/lib/format';
+import { useSession } from '@/lib/session';
 import { formatMarks, ordinal } from './shared';
 import type { ReportCardData, TermReportCardData } from './types';
 
@@ -42,6 +45,7 @@ function CardPage({
   details,
   table,
   passRule,
+  extra,
 }: {
   card: CardBase;
   title: string;
@@ -49,6 +53,8 @@ function CardPage({
   details: ReactNode;
   table: ReactNode;
   passRule: string;
+  /** Shown after the academic summary, e.g. co-scholastic grades. */
+  extra?: ReactNode;
 }) {
   const { organization, campus, student, guardian, result, attendance, gradingScale } = card;
   const address = [campus.address?.line1, campus.address?.city].filter(Boolean).join(', ');
@@ -149,6 +155,8 @@ function CardPage({
           )}
         </div>
       </section>
+
+      {extra}
 
       <section>
         <h2 className="mb-1.5 text-sm font-semibold">Grading scale · {gradingScale.name}</h2>
@@ -268,6 +276,7 @@ export function TermReportCard({ card }: { card: TermReportCardData }) {
         />
       }
       passRule="Passing requires every subject to reach its pass mark"
+      extra={<CoScholasticSection entries={card.coScholastic} />}
       table={
         <section className="space-y-2">
           <table className="w-full border-collapse text-sm">
@@ -341,18 +350,66 @@ export function TermReportCard({ card }: { card: TermReportCardData }) {
   );
 }
 
-/** Back link and print button above one or more cards. Each card starts on a new page when printed. */
+/** Co-scholastic grades: reported on their own, never part of the percentage, grade or position. */
+function CoScholasticSection({ entries }: { entries: TermReportCardData['coScholastic'] }) {
+  if (!entries?.length) return null;
+  return (
+    <section className="space-y-1.5">
+      <h2 className="text-sm font-semibold">Co-scholastic areas</h2>
+      <table className="w-full border-collapse text-sm">
+        <thead>
+          <tr className="border-y bg-muted/50 text-left print:bg-neutral-100">
+            <th className="px-2 py-1.5 font-semibold">Area</th>
+            <th className="px-2 py-1.5 font-semibold">Grade</th>
+            <th className="px-2 py-1.5 font-semibold">Remarks</th>
+          </tr>
+        </thead>
+        <tbody>
+          {entries.map((e) => (
+            <tr key={e.area} className="border-b">
+              <td className="px-2 py-1.5">{e.area}</td>
+              <td className="px-2 py-1.5">
+                <strong>{e.grade}</strong>
+                {e.descriptor ? ` – ${e.descriptor}` : ''}
+              </td>
+              <td className="px-2 py-1.5">{e.remarks ?? '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="text-xs text-muted-foreground print:text-neutral-500">Co-scholastic grades are not counted in the percentage, grade or position.</p>
+    </section>
+  );
+}
+
+/** Back link, PDF download and print buttons above one or more cards. Each card starts on a new page when printed. */
 export function ReportCardsScreen({
   back,
   backLabel,
   count,
+  pdf,
   children,
 }: {
   back: string;
   backLabel: string;
   count: number;
+  /** Where the server-made PDF of the same cards comes from (POST), with the body naming the student or section. */
+  pdf?: { path: string; body: { studentId?: string; sectionId?: string }; fileName: string };
   children: ReactNode;
 }) {
+  const { canAny } = useSession();
+  const [downloading, setDownloading] = useState(false);
+  const download = async () => {
+    if (!pdf) return;
+    setDownloading(true);
+    try {
+      await downloadFile(pdf.path, pdf.body, pdf.fileName);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'The PDF could not be made.');
+    } finally {
+      setDownloading(false);
+    }
+  };
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
@@ -362,9 +419,11 @@ export function ReportCardsScreen({
           </Link>
         </Button>
         <div className="flex items-center gap-3">
-          <p className="hidden text-sm text-muted-foreground sm:block">
-            Use “Save as PDF” in the print dialog to download.
-          </p>
+          {pdf && canAny('report_cards:download') && count > 0 && (
+            <Button variant="outline" onClick={download} loading={downloading}>
+              <FileDown /> {count > 1 ? `Download PDF (${count} pages)` : 'Download PDF'}
+            </Button>
+          )}
           <Button onClick={() => window.print()}>
             <Printer /> {count > 1 ? `Print all ${count}` : 'Print'}
           </Button>

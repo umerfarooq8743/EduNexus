@@ -149,6 +149,9 @@ model Organization {
   termResults            TermResult[]
   termPublications       TermResultPublication[]
   termResultRows         TermResultRow[]
+  coScholasticAreas      CoScholasticArea[]
+  coScholasticSheets     CoScholasticSheet[]
+  coScholasticGrades     CoScholasticGrade[]
   assignments            Assignment[]
   assignmentSubmissions  AssignmentSubmission[]
   questionBankItems      QuestionBankItem[]
@@ -159,6 +162,7 @@ model Organization {
   concessions            StudentConcession[]
   feeVouchers            FeeVoucher[]
   feePayments            FeePayment[]
+  paymentLinks           PaymentLink[]
   expenses               Expense[]
   feeRefunds             FeeRefund[]
   ledgerAccounts         LedgerAccount[]
@@ -169,6 +173,11 @@ model Organization {
   leaveRequests          LeaveRequest[]
   overtimeEntries        OvertimeEntry[]
   staffLoans             StaffLoan[]
+  leaveEncashments       LeaveEncashment[]
+  payrollBonuses         PayrollBonus[]
+  staffClockSettings     StaffClockSettings[]
+  attendanceDevices      AttendanceDevice[]
+  attendancePunches      AttendancePunch[]
   payComponents          PayComponent[]
   payrollSettings        PayrollSettings?
   incomeTaxTables        IncomeTaxTable[]
@@ -191,6 +200,8 @@ model Organization {
   transportVehicles      TransportVehicle[]
   transportRoutes        TransportRoute[]
   transportAllocations   TransportAllocation[]
+  vehicleTrackers        VehicleTracker[]
+  vehicleLocations       VehicleLocation[]
   suppliers              Supplier[]
   stockItems             StockItem[]
   stockMovements         StockMovement[]
@@ -199,6 +210,8 @@ model Organization {
   documents              Document[]
   bookClosings           BookClosing[]
   reportSchedules        ReportSchedule[]
+  teacherAvailability    TeacherAvailability[]
+  analyticsSnapshots     AnalyticsSnapshot[]
 
   @@map("organizations")
 }
@@ -263,6 +276,7 @@ model Campus {
   termResults            TermResult[]
   termPublications       TermResultPublication[]
   termResultRows         TermResultRow[]
+  coScholasticSheets     CoScholasticSheet[]
   assignments            Assignment[]
   questionBankItems      QuestionBankItem[]
   quizzes                Quiz[]
@@ -270,6 +284,7 @@ model Campus {
   concessions            StudentConcession[]
   feeVouchers            FeeVoucher[]
   feePayments            FeePayment[]
+  paymentLinks           PaymentLink[]
   expenses               Expense[]
   feeRefunds             FeeRefund[]
   journalEntries         JournalEntry[]
@@ -278,6 +293,11 @@ model Campus {
   leaveRequests          LeaveRequest[]
   overtimeEntries        OvertimeEntry[]
   staffLoans             StaffLoan[]
+  leaveEncashments       LeaveEncashment[]
+  payrollBonuses         PayrollBonus[]
+  staffClockSettings     StaffClockSettings?
+  attendanceDevices      AttendanceDevice[]
+  attendancePunches      AttendancePunch[]
   payrollRuns            PayrollRun[]
   payslips               Payslip[]
   timetables             Timetable[]
@@ -288,11 +308,14 @@ model Campus {
   transportVehicles      TransportVehicle[]
   transportRoutes        TransportRoute[]
   transportAllocations   TransportAllocation[]
+  vehicleTrackers        VehicleTracker[]
   stockItems             StockItem[]
   stockMovements         StockMovement[]
   purchaseOrders         PurchaseOrder[]
   assets                 Asset[]
   documents              Document[]
+  teacherAvailability    TeacherAvailability[]
+  analyticsSnapshots     AnalyticsSnapshot[]
 
   @@unique([organizationId, code])
   @@index([organizationId, status])
@@ -363,10 +386,14 @@ model User {
   createdVouchers         FeeVoucher[]             @relation("VoucherCreator")
   cancelledVouchers       FeeVoucher[]             @relation("VoucherCanceller")
   receivedPayments        FeePayment[]             @relation("PaymentReceiver")
+  createdPaymentLinks     PaymentLink[]            @relation("PaymentLinkCreator")
   createdJournals         JournalEntry[]           @relation("JournalCreator")
   createdTermResults      TermResult[]             @relation("TermResultCreator")
   publishedTermResults    TermResultPublication[]  @relation("TermResultPublisher")
   withdrawnTermResults    TermResultPublication[]  @relation("TermResultWithdrawer")
+  submittedCoScholastic   CoScholasticSheet[]      @relation("CoScholasticSubmitter")
+  reviewedCoScholastic    CoScholasticSheet[]      @relation("CoScholasticReviewer")
+  enteredCoScholastic     CoScholasticGrade[]      @relation("CoScholasticEnteredBy")
   requestedExpenses       Expense[]                @relation("ExpenseRequester")
   decidedExpenses         Expense[]                @relation("ExpenseDecider")
   paidExpenses            Expense[]                @relation("ExpensePayer")
@@ -383,6 +410,14 @@ model User {
   overtimeRequested       OvertimeEntry[]          @relation("OvertimeRequester")
   overtimeDecided         OvertimeEntry[]          @relation("OvertimeDecider")
   loansRequested          StaffLoan[]              @relation("LoanRequester")
+  encashmentsRequested    LeaveEncashment[]        @relation("EncashmentRequester")
+  encashmentsDecided      LeaveEncashment[]        @relation("EncashmentDecider")
+  encashmentsCancelled    LeaveEncashment[]        @relation("EncashmentCanceller")
+  bonusesAdded            PayrollBonus[]           @relation("BonusCreator")
+  clockSettingsUpdated    StaffClockSettings[]     @relation("ClockSettingsUpdater")
+  devicesRegistered       AttendanceDevice[]       @relation("DeviceCreator")
+  devicesRevoked          AttendanceDevice[]       @relation("DeviceRevoker")
+  punchesImported         AttendancePunch[]        @relation("PunchImporter")
   loansDecided            StaffLoan[]              @relation("LoanDecider")
   loansPaidOut            StaffLoan[]              @relation("LoanPayer")
   loanRepaymentsTaken     StaffLoanRepayment[]     @relation("LoanRepaymentRecorder")
@@ -410,10 +445,14 @@ model User {
   purchasesRequested      PurchaseOrder[]          @relation("PurchaseRequester")
   purchasesDecided        PurchaseOrder[]          @relation("PurchaseDecider")
   documentsUploaded       Document[]
+  vehicleTrackersAdded    VehicleTracker[]
   recoveryCodes           MfaRecoveryCode[]
   booksClosed             BookClosing[]            @relation("BooksClosedBy")
   booksReopened           BookClosing[]            @relation("BooksReopenedBy")
   reportSchedules         ReportSchedule[]
+  availability            TeacherAvailability[]    @relation("TeacherAvailabilityTeacher")
+  availabilityUpdated     TeacherAvailability[]    @relation("TeacherAvailabilityUpdatedBy")
+  analyticsSnapshots      AnalyticsSnapshot[]
 
   @@index([organizationId, status])
   @@map("users")
@@ -620,6 +659,7 @@ model AcademicYear {
   concessions           StudentConcession[]
   feeVouchers           FeeVoucher[]
   timetables            Timetable[]
+  analyticsSnapshots    AnalyticsSnapshot[]
 
   @@unique([organizationId, code])
   @@map("academic_years")
@@ -705,10 +745,12 @@ model Section {
   markSheets          MarkSheet[]
   examResults         ExamResult[]
   termResultRows      TermResultRow[]
+  coScholasticSheets  CoScholasticSheet[]
   assignments         Assignment[]
   quizzes             Quiz[]
   feeVouchers         FeeVoucher[]
   timetableEntries    TimetableEntry[]
+  analyticsSnapshots  AnalyticsSnapshot[]
 
   @@unique([classId, code])
   @@index([organizationId, campusId])
@@ -839,11 +881,12 @@ model PeriodDefinition {
   createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization     Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  campus           Campus              @relation(fields: [campusId], references: [id], onDelete: Restrict)
-  shift            Shift               @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  organization     Organization              @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus           Campus                    @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  shift            Shift                     @relation(fields: [shiftId], references: [id], onDelete: Restrict)
   attendance       StudentAttendance[]
   timetableEntries TimetableEntry[]
+  teacherSlots     TeacherAvailabilitySlot[]
 
   @@index([shiftId, sortOrder])
   @@map("period_definitions")
@@ -1092,6 +1135,7 @@ model Student {
   marks                 Mark[]
   examResults           ExamResult[]
   termResultRows        TermResultRow[]
+  coScholasticGrades    CoScholasticGrade[]
   assignmentSubmissions AssignmentSubmission[]
   quizAttempts          QuizAttempt[]
   concessions           StudentConcession[]
@@ -1182,6 +1226,8 @@ model ClassSubject {
   classId        String   @map("class_id") @db.Uuid
   subjectId      String   @map("subject_id") @db.Uuid
   periodsPerWeek Int      @default(5) @map("periods_per_week")
+  /// How many of the weekly periods the timetable solver places as double periods (two in a row, same day, no break between).
+  doublePeriods  Int      @default(0) @map("double_periods")
   isOptional     Boolean  @default(false) @map("is_optional")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
@@ -1622,6 +1668,7 @@ model TermResult {
   createdBy       User                    @relation("TermResultCreator", fields: [createdById], references: [id], onDelete: Restrict)
   exams           TermResultExam[]
   publications    TermResultPublication[]
+  coScholastic    CoScholasticSheet[]
 
   @@unique([campusId, academicYearId, name])
   @@index([organizationId, campusId, status])
@@ -1683,6 +1730,8 @@ model TermResultRow {
   classRank      Int?     @map("class_rank")
   exams          Json
   subjects       Json
+  /// Approved co-scholastic grades at publication: [{ area, grade, descriptor, remarks }]. Never part of the percentage.
+  coScholastic   Json     @default("[]") @map("co_scholastic")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -1695,6 +1744,84 @@ model TermResultRow {
   @@unique([publicationId, studentId])
   @@index([studentId])
   @@map("term_result_rows")
+}
+
+// ─── Phase C: co-scholastic grades ───────────────────────────────────────────
+
+/// A non-academic area graded on report cards (conduct, sports, art), with a grade scale of its own.
+/// Organization-wide; never part of a percentage.
+model CoScholasticArea {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String   @db.VarChar(80)
+  description    String?  @db.VarChar(300)
+  /// Ordered best first: [{ "grade": "A", "descriptor": "Outstanding" }, …] (2–10 grades).
+  grades         Json
+  sortOrder      Int      @default(0) @map("sort_order")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  entries      CoScholasticGrade[]
+
+  @@unique([organizationId, name])
+  @@map("co_scholastic_areas")
+}
+
+/// The co-scholastic grades of one section for one term result: DRAFT → SUBMITTED → APPROVED, like a mark sheet.
+/// Locked while the term result is published.
+model CoScholasticSheet {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  campusId       String          @map("campus_id") @db.Uuid
+  termResultId   String          @map("term_result_id") @db.Uuid
+  sectionId      String          @map("section_id") @db.Uuid
+  status         MarkSheetStatus @default(DRAFT)
+  submittedById  String?         @map("submitted_by_id") @db.Uuid
+  submittedAt    DateTime?       @map("submitted_at") @db.Timestamptz(3)
+  reviewedById   String?         @map("reviewed_by_id") @db.Uuid
+  reviewedAt     DateTime?       @map("reviewed_at") @db.Timestamptz(3)
+  reviewNote     String?         @map("review_note") @db.VarChar(500)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus              @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  termResult   TermResult          @relation(fields: [termResultId], references: [id], onDelete: Restrict)
+  section      Section             @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  submittedBy  User?               @relation("CoScholasticSubmitter", fields: [submittedById], references: [id], onDelete: SetNull)
+  reviewedBy   User?               @relation("CoScholasticReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  grades       CoScholasticGrade[]
+
+  @@unique([termResultId, sectionId])
+  @@index([organizationId, campusId, status])
+  @@map("co_scholastic_sheets")
+}
+
+/// One student's grade in one area on a co-scholastic sheet.
+model CoScholasticGrade {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  sheetId        String   @map("sheet_id") @db.Uuid
+  studentId      String   @map("student_id") @db.Uuid
+  areaId         String   @map("area_id") @db.Uuid
+  grade          String   @db.VarChar(10)
+  remarks        String?  @db.VarChar(200)
+  enteredById    String   @map("entered_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  sheet        CoScholasticSheet @relation(fields: [sheetId], references: [id], onDelete: Restrict)
+  student      Student           @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  area         CoScholasticArea  @relation(fields: [areaId], references: [id], onDelete: Restrict)
+  enteredBy    User              @relation("CoScholasticEnteredBy", fields: [enteredById], references: [id], onDelete: Restrict)
+
+  @@unique([sheetId, studentId, areaId])
+  @@index([studentId])
+  @@index([areaId])
+  @@map("co_scholastic_grades")
 }
 
 model Assignment {
@@ -1962,10 +2089,13 @@ model FeeHead {
   defaultFrequency FeeFrequency @default(MONTHLY) @map("default_frequency")
   sortOrder        Int          @default(0) @map("sort_order")
   isActive         Boolean      @default(true) @map("is_active")
+  /// Income account its billed amounts are credited to; null = the organization's fee income account.
+  incomeAccountId  String?      @map("income_account_id") @db.Uuid
   createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   organization      Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  incomeAccount     LedgerAccount?      @relation("FeeHeadIncome", fields: [incomeAccountId], references: [id], onDelete: Restrict)
   structureItems    FeeStructureItem[]
   voucherLines      FeeVoucherLine[]
   concessions       StudentConcession[]
@@ -2070,6 +2200,8 @@ model FeeVoucher {
   cancelledAt      DateTime?        @map("cancelled_at") @db.Timestamptz(3)
   cancelledById    String?          @map("cancelled_by_id") @db.Uuid
   cancelReason     String?          @map("cancel_reason") @db.VarChar(500)
+  /// When guardians were last sent a fee reminder for this voucher (3-day cooldown).
+  lastReminderAt   DateTime?        @map("last_reminder_at") @db.Timestamptz(3)
   createdById      String           @map("created_by_id") @db.Uuid
   createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -2086,6 +2218,7 @@ model FeeVoucher {
   lines        FeeVoucherLine[]
   payments     FeePayment[]
   refunds      FeeRefund[]
+  paymentLinks PaymentLink[]
 
   @@unique([organizationId, number])
   @@index([organizationId, campusId, period])
@@ -2095,17 +2228,20 @@ model FeeVoucher {
 }
 
 model FeeVoucherLine {
-  id          String  @id @default(uuid(7)) @db.Uuid
-  voucherId   String  @map("voucher_id") @db.Uuid
-  feeHeadId   String  @map("fee_head_id") @db.Uuid
-  position    Int
-  description String  @db.VarChar(120)
-  amount      Decimal @db.Decimal(12, 2)
-  concession  Decimal @db.Decimal(12, 2)
-  net         Decimal @db.Decimal(12, 2)
+  id              String  @id @default(uuid(7)) @db.Uuid
+  voucherId       String  @map("voucher_id") @db.Uuid
+  feeHeadId       String  @map("fee_head_id") @db.Uuid
+  position        Int
+  description     String  @db.VarChar(120)
+  amount          Decimal @db.Decimal(12, 2)
+  concession      Decimal @db.Decimal(12, 2)
+  net             Decimal @db.Decimal(12, 2)
+  /// Income account credited when the voucher was issued; null on lines issued before per-head accounts (= fee income).
+  incomeAccountId String? @map("income_account_id") @db.Uuid
 
-  voucher FeeVoucher @relation(fields: [voucherId], references: [id], onDelete: Restrict)
-  feeHead FeeHead    @relation(fields: [feeHeadId], references: [id], onDelete: Restrict)
+  voucher       FeeVoucher     @relation(fields: [voucherId], references: [id], onDelete: Restrict)
+  feeHead       FeeHead        @relation(fields: [feeHeadId], references: [id], onDelete: Restrict)
+  incomeAccount LedgerAccount? @relation("VoucherLineIncome", fields: [incomeAccountId], references: [id], onDelete: Restrict)
 
   @@unique([voucherId, position])
   @@index([feeHeadId])
@@ -2136,11 +2272,77 @@ model FeePayment {
   receivedBy   User         @relation("PaymentReceiver", fields: [receivedById], references: [id], onDelete: Restrict)
   reversalOf   FeePayment?  @relation("PaymentReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
   reversal     FeePayment?  @relation("PaymentReversal")
+  paymentLink  PaymentLink?
 
   @@unique([organizationId, receiptNumber])
   @@index([organizationId, campusId, paidOn])
   @@index([voucherId])
   @@map("fee_payments")
+}
+
+enum PaymentLinkStatus {
+  OPEN
+  PAID
+  EXPIRED
+  CANCELLED
+  FAILED
+  REFUSED
+}
+
+/// A hosted checkout page at an online payment provider for one voucher's balance. The provider's signed
+/// webhook settles it by recording an ONLINE fee payment through the usual payment rules.
+model PaymentLink {
+  id                String            @id @default(uuid(7)) @db.Uuid
+  organizationId    String            @map("organization_id") @db.Uuid
+  campusId          String            @map("campus_id") @db.Uuid
+  voucherId         String            @map("voucher_id") @db.Uuid
+  provider          String            @db.VarChar(20)
+  /// The provider's checkout session id (Stripe: cs_…).
+  providerSessionId String            @map("provider_session_id") @db.VarChar(255)
+  url               String            @db.VarChar(2048)
+  amount            Decimal           @db.Decimal(12, 2)
+  currency          String            @db.Char(3)
+  status            PaymentLinkStatus @default(OPEN)
+  expiresAt         DateTime          @map("expires_at") @db.Timestamptz(3)
+  /// The provider's payment reference once paid (Stripe: pi_…).
+  providerReference String?           @map("provider_reference") @db.VarChar(255)
+  paymentId         String?           @unique @map("payment_id") @db.Uuid
+  failureReason     String?           @map("failure_reason") @db.VarChar(500)
+  settledAt         DateTime?         @map("settled_at") @db.Timestamptz(3)
+  createdById       String            @map("created_by_id") @db.Uuid
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus                @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  voucher      FeeVoucher            @relation(fields: [voucherId], references: [id], onDelete: Restrict)
+  payment      FeePayment?           @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  createdBy    User                  @relation("PaymentLinkCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  events       PaymentWebhookEvent[]
+
+  @@unique([provider, providerSessionId])
+  @@index([voucherId])
+  @@index([organizationId, campusId, createdAt])
+  @@map("payment_links")
+}
+
+/// Every webhook event accepted from a payment provider, once per provider event id (idempotency).
+model PaymentWebhookEvent {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  provider      String   @db.VarChar(20)
+  eventId       String   @map("event_id") @db.VarChar(255)
+  eventType     String   @map("event_type") @db.VarChar(100)
+  paymentLinkId String?  @map("payment_link_id") @db.Uuid
+  /// RECORDED, REFUSED, UPDATED or IGNORED.
+  outcome       String   @db.VarChar(20)
+  detail        String?  @db.VarChar(500)
+  receivedAt    DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
+
+  paymentLink PaymentLink? @relation(fields: [paymentLinkId], references: [id], onDelete: Restrict)
+
+  @@unique([provider, eventId])
+  @@index([paymentLinkId])
+  @@map("payment_webhook_events")
 }
 
 model LedgerAccount {
@@ -2155,9 +2357,11 @@ model LedgerAccount {
   createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   lines        JournalLine[]
   expenses     Expense[]
+  feeHeads     FeeHead[]        @relation("FeeHeadIncome")
+  voucherLines FeeVoucherLine[] @relation("VoucherLineIncome")
 
   @@unique([organizationId, code])
   @@unique([organizationId, systemKey])
@@ -2383,6 +2587,9 @@ model Employee {
   leaveRequests LeaveRequest[]
   overtime      OvertimeEntry[]
   loans         StaffLoan[]
+  encashments   LeaveEncashment[]
+  bonuses       PayrollBonus[]
+  punches       AttendancePunch[]
   salaries      EmployeeSalary[]
   payslips      Payslip[]
   libraryLoans  LibraryLoan[]
@@ -2404,14 +2611,19 @@ model StaffAttendance {
   checkIn        String?               @map("check_in") @db.VarChar(5)
   checkOut       String?               @map("check_out") @db.VarChar(5)
   note           String?               @db.VarChar(200)
-  markedById     String                @map("marked_by_id") @db.Uuid
+  /// Who marked the day; empty when a device's punches created it (see `deviceId`).
+  markedById     String?               @map("marked_by_id") @db.Uuid
+  /// MANUAL marks are never overwritten by punches; DEVICE marks follow the day's punches.
+  source         StaffAttendanceSource @default(MANUAL)
+  deviceId       String?               @map("device_id") @db.Uuid
   createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
-  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Restrict)
-  markedBy     User         @relation("StaffAttendanceMarker", fields: [markedById], references: [id], onDelete: Restrict)
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus            @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  employee     Employee          @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  markedBy     User?             @relation("StaffAttendanceMarker", fields: [markedById], references: [id], onDelete: Restrict)
+  device       AttendanceDevice? @relation(fields: [deviceId], references: [id], onDelete: Restrict)
 
   @@unique([employeeId, date])
   @@index([campusId, date])
@@ -2429,12 +2641,17 @@ model LeaveType {
   isPaid           Boolean  @default(true) @map("is_paid")
   /// Unused days of the previous year that may be added to the next one; 0 = none.
   carryForwardDays Int      @default(0) @map("carry_forward_days")
+  /// Unused days may be paid out (paid types with a yearly allowance only).
+  allowsEncashment Boolean  @default(false) @map("allows_encashment")
+  /// Most days an employee may encash in a year; null = up to the balance.
+  maxEncashDays    Int?     @map("max_encash_days")
   isActive         Boolean  @default(true) @map("is_active")
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   requests     LeaveRequest[]
+  encashments  LeaveEncashment[]
 
   @@unique([organizationId, code])
   @@map("leave_types")
@@ -2726,13 +2943,14 @@ model Payslip {
   accountNumber   String?       @map("account_number") @db.VarChar(40)
   createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  campus         Campus               @relation(fields: [campusId], references: [id], onDelete: Restrict)
-  run            PayrollRun           @relation(fields: [runId], references: [id], onDelete: Cascade)
-  employee       Employee             @relation(fields: [employeeId], references: [id], onDelete: Restrict)
-  salary         EmployeeSalary       @relation(fields: [salaryId], references: [id], onDelete: Restrict)
-  lines          PayslipLine[]
-  loanRepayments StaffLoanRepayment[]
+  organization       Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus             Campus                   @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  run                PayrollRun               @relation(fields: [runId], references: [id], onDelete: Cascade)
+  employee           Employee                 @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  salary             EmployeeSalary           @relation(fields: [salaryId], references: [id], onDelete: Restrict)
+  lines              PayslipLine[]
+  loanRepayments     StaffLoanRepayment[]
+  encashmentPayments LeaveEncashmentPayment[]
 
   @@unique([runId, employeeId])
   @@index([employeeId])
@@ -2751,6 +2969,162 @@ model PayslipLine {
 
   @@unique([payslipId, position])
   @@map("payslip_lines")
+}
+
+/// Unused leave days paid out: requested by HR, approved by someone else, paid by the next payroll of the campus.
+model LeaveEncashment {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  organizationId String      @map("organization_id") @db.Uuid
+  campusId       String      @map("campus_id") @db.Uuid
+  employeeId     String      @map("employee_id") @db.Uuid
+  leaveTypeId    String      @map("leave_type_id") @db.Uuid
+  /// The calendar year whose balance the days come from.
+  year           Int
+  days           Decimal     @db.Decimal(4, 1)
+  reason         String      @db.VarChar(500)
+  status         LeaveStatus @default(PENDING)
+  /// Set on approval: the first payroll month (YYYY-MM) that may pay it.
+  fromPeriod     String?     @map("from_period") @db.Char(7)
+  requestedById  String      @map("requested_by_id") @db.Uuid
+  decidedById    String?     @map("decided_by_id") @db.Uuid
+  decidedAt      DateTime?   @map("decided_at") @db.Timestamptz(3)
+  decisionNote   String?     @map("decision_note") @db.VarChar(500)
+  cancelledById  String?     @map("cancelled_by_id") @db.Uuid
+  cancelledAt    DateTime?   @map("cancelled_at") @db.Timestamptz(3)
+  cancelReason   String?     @map("cancel_reason") @db.VarChar(500)
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus                   @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  employee     Employee                 @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  leaveType    LeaveType                @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
+  requestedBy  User                     @relation("EncashmentRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  decidedBy    User?                    @relation("EncashmentDecider", fields: [decidedById], references: [id], onDelete: Restrict)
+  cancelledBy  User?                    @relation("EncashmentCanceller", fields: [cancelledById], references: [id], onDelete: Restrict)
+  payments     LeaveEncashmentPayment[]
+
+  @@index([employeeId, leaveTypeId, year])
+  @@index([campusId, status])
+  @@map("leave_encashments")
+}
+
+/// An encashment on a payslip. It counts as paid once that payroll is finalized (not reversed).
+model LeaveEncashmentPayment {
+  id           String  @id @default(uuid(7)) @db.Uuid
+  encashmentId String  @map("encashment_id") @db.Uuid
+  payslipId    String  @map("payslip_id") @db.Uuid
+  amount       Decimal @db.Decimal(12, 2)
+
+  encashment LeaveEncashment @relation(fields: [encashmentId], references: [id], onDelete: Restrict)
+  payslip    Payslip         @relation(fields: [payslipId], references: [id], onDelete: Cascade)
+
+  @@unique([encashmentId, payslipId])
+  @@index([payslipId])
+  @@map("leave_encashment_payments")
+}
+
+/// A one-off amount added to an employee's pay for one payroll month (taxed like overtime when taxable).
+model PayrollBonus {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  campusId       String   @map("campus_id") @db.Uuid
+  employeeId     String   @map("employee_id") @db.Uuid
+  period         String   @db.Char(7)
+  amount         Decimal  @db.Decimal(12, 2)
+  reason         String   @db.VarChar(120)
+  isTaxable      Boolean  @default(true) @map("is_taxable")
+  createdById    String   @map("created_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  createdBy    User         @relation("BonusCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, period])
+  @@index([campusId, period])
+  @@map("payroll_bonuses")
+}
+
+enum StaffAttendanceSource {
+  MANUAL
+  DEVICE
+}
+
+enum PunchSource {
+  DEVICE
+  IMPORT
+}
+
+/// When staff are due at a campus; punches turn into attendance with it.
+model StaffClockSettings {
+  campusId       String   @id @map("campus_id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  /// "HH:mm" in the organization's time zone.
+  startTime      String   @map("start_time") @db.VarChar(5)
+  graceMinutes   Int      @default(10) @map("grace_minutes")
+  updatedById    String   @map("updated_by_id") @db.Uuid
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  updatedBy    User         @relation("ClockSettingsUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId])
+  @@map("staff_clock_settings")
+}
+
+/// A biometric or card reader allowed to push punches. Only a SHA-256 digest of its token is kept.
+model AttendanceDevice {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  campusId       String    @map("campus_id") @db.Uuid
+  name           String    @db.VarChar(80)
+  location       String?   @db.VarChar(120)
+  tokenHash      String    @unique @map("token_hash") @db.Char(64)
+  createdById    String    @map("created_by_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastSeenAt     DateTime? @map("last_seen_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+  revokedById    String?   @map("revoked_by_id") @db.Uuid
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus            @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  createdBy    User              @relation("DeviceCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  revokedBy    User?             @relation("DeviceRevoker", fields: [revokedById], references: [id], onDelete: Restrict)
+  punches      AttendancePunch[]
+  attendance   StaffAttendance[]
+
+  @@index([campusId])
+  @@map("attendance_devices")
+}
+
+/// Raw punches, append-only. The same employee and moment is stored once.
+model AttendancePunch {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  organizationId String      @map("organization_id") @db.Uuid
+  campusId       String      @map("campus_id") @db.Uuid
+  employeeId     String      @map("employee_id") @db.Uuid
+  punchedAt      DateTime    @map("punched_at") @db.Timestamptz(0)
+  /// Date and time (HH:mm:ss) in the organization's time zone when the punch was received.
+  localDate      DateTime    @map("local_date") @db.Date
+  localTime      String      @map("local_time") @db.VarChar(8)
+  source         PunchSource
+  deviceId       String?     @map("device_id") @db.Uuid
+  importedById   String?     @map("imported_by_id") @db.Uuid
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus            @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  employee     Employee          @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  device       AttendanceDevice? @relation(fields: [deviceId], references: [id], onDelete: Restrict)
+  importedBy   User?             @relation("PunchImporter", fields: [importedById], references: [id], onDelete: Restrict)
+
+  @@unique([employeeId, punchedAt])
+  @@index([campusId, localDate])
+  @@index([deviceId])
+  @@map("attendance_punches")
 }
 
 // ─── Phase F: timetable ─────────────────────────────────────────────────────────
@@ -2822,6 +3196,55 @@ model TimetableEntry {
   @@map("timetable_entries")
 }
 
+enum TeacherPeriodPreference {
+  /// Hard rule: the solver never places the teacher's lessons at this time.
+  UNAVAILABLE
+  /// Soft: lessons here are avoided where possible.
+  AVOID
+  /// Soft: the teacher's lessons go here where possible.
+  PREFERRED
+}
+
+/// A teacher's timetable rules at one campus: limits for part-time staff and marked periods.
+model TeacherAvailability {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  organizationId    String   @map("organization_id") @db.Uuid
+  campusId          String   @map("campus_id") @db.Uuid
+  teacherId         String   @map("teacher_id") @db.Uuid
+  /// Part-time limits; null = no limit beyond the timetable itself.
+  maxPeriodsPerDay  Int?     @map("max_periods_per_day")
+  maxPeriodsPerWeek Int?     @map("max_periods_per_week")
+  note              String?  @db.VarChar(300)
+  updatedById       String   @map("updated_by_id") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization              @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus                    @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  teacher      User                      @relation("TeacherAvailabilityTeacher", fields: [teacherId], references: [id], onDelete: Restrict)
+  updatedBy    User                      @relation("TeacherAvailabilityUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+  slots        TeacherAvailabilitySlot[]
+
+  @@unique([campusId, teacherId])
+  @@index([organizationId])
+  @@map("teacher_availability")
+}
+
+/// One marked period of a teacher's week. Unmarked periods are simply available.
+model TeacherAvailabilitySlot {
+  id             String                  @id @default(uuid(7)) @db.Uuid
+  availabilityId String                  @map("availability_id") @db.Uuid
+  periodId       String                  @map("period_id") @db.Uuid
+  weekday        Weekday
+  preference     TeacherPeriodPreference
+
+  availability TeacherAvailability @relation(fields: [availabilityId], references: [id], onDelete: Cascade)
+  period       PeriodDefinition    @relation(fields: [periodId], references: [id], onDelete: Cascade)
+
+  @@unique([availabilityId, periodId, weekday])
+  @@map("teacher_availability_slots")
+}
+
 // ─── Phase F: workflow engine ────────────────────────────────────────────────
 
 enum ApprovalStatus {
@@ -2838,22 +3261,33 @@ enum ApprovalActionType {
   CANCELLED
 }
 
+/// Module approval points a workflow can be attached to.
+enum WorkflowModule {
+  PURCHASE_ORDER
+  EXPENSE
+  FEE_CONCESSION
+  LEAVE_REQUEST
+}
+
 /// A request type with an ordered approval chain. Editing the chain creates a new version;
 /// requests keep the version they were submitted under.
 model WorkflowDefinition {
-  id               String   @id @default(uuid(7)) @db.Uuid
-  organizationId   String   @map("organization_id") @db.Uuid
-  name             String   @db.VarChar(120)
-  description      String?  @db.VarChar(500)
+  id               String          @id @default(uuid(7)) @db.Uuid
+  organizationId   String          @map("organization_id") @db.Uuid
+  name             String          @db.VarChar(120)
+  description      String?         @db.VarChar(500)
   /// Role ids allowed to submit this request type; empty = any staff member of the campus.
-  requesterRoleIds String[] @default([]) @map("requester_role_ids") @db.Uuid
+  requesterRoleIds String[]        @default([]) @map("requester_role_ids") @db.Uuid
   /// Whether requests carry an amount (used by amount-based steps).
-  usesAmount       Boolean  @default(false) @map("uses_amount")
-  isActive         Boolean  @default(true) @map("is_active")
-  currentVersion   Int      @default(1) @map("current_version")
-  createdById      String   @map("created_by_id") @db.Uuid
-  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  usesAmount       Boolean         @default(false) @map("uses_amount")
+  isActive         Boolean         @default(true) @map("is_active")
+  currentVersion   Int             @default(1) @map("current_version")
+  /// The module approval this workflow runs for (at most one active per module, partial unique index);
+  /// null = a request type people submit from the approvals page.
+  appliesTo        WorkflowModule? @map("applies_to")
+  createdById      String          @map("created_by_id") @db.Uuid
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   createdBy    User              @relation("WorkflowCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
@@ -2884,22 +3318,25 @@ model WorkflowVersion {
 /// One request moving through its approval chain. `steps` holds the steps that apply to it
 /// (amount conditions resolved at submission); `currentStep` indexes into it.
 model ApprovalRequest {
-  id             String         @id @default(uuid(7)) @db.Uuid
-  organizationId String         @map("organization_id") @db.Uuid
-  campusId       String         @map("campus_id") @db.Uuid
-  number         String         @db.VarChar(30)
-  definitionId   String         @map("definition_id") @db.Uuid
-  versionId      String         @map("version_id") @db.Uuid
-  title          String         @db.VarChar(160)
-  details        String?        @db.VarChar(4000)
-  amount         Decimal?       @db.Decimal(14, 2)
+  id             String          @id @default(uuid(7)) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  campusId       String          @map("campus_id") @db.Uuid
+  number         String          @db.VarChar(30)
+  definitionId   String          @map("definition_id") @db.Uuid
+  versionId      String          @map("version_id") @db.Uuid
+  title          String          @db.VarChar(160)
+  details        String?         @db.VarChar(4000)
+  amount         Decimal?        @db.Decimal(14, 2)
   steps          Json
-  currentStep    Int            @default(0) @map("current_step")
-  status         ApprovalStatus @default(PENDING)
-  requestedById  String         @map("requested_by_id") @db.Uuid
-  submittedAt    DateTime       @default(now()) @map("submitted_at") @db.Timestamptz(3)
-  decidedAt      DateTime?      @map("decided_at") @db.Timestamptz(3)
-  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  currentStep    Int             @default(0) @map("current_step")
+  status         ApprovalStatus  @default(PENDING)
+  requestedById  String          @map("requested_by_id") @db.Uuid
+  submittedAt    DateTime        @default(now()) @map("submitted_at") @db.Timestamptz(3)
+  decidedAt      DateTime?       @map("decided_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// The module record this request approves (purchase order, expense, …); both set or both null, never changed.
+  moduleKey      WorkflowModule? @map("module_key")
+  recordId       String?         @map("record_id") @db.Uuid
 
   organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   campus       Campus             @relation(fields: [campusId], references: [id], onDelete: Restrict)
@@ -2909,6 +3346,7 @@ model ApprovalRequest {
   actions      ApprovalAction[]
 
   @@unique([organizationId, number])
+  @@unique([moduleKey, recordId])
   @@index([campusId, status])
   @@index([requestedById])
   @@map("approval_requests")
@@ -3244,13 +3682,61 @@ model TransportVehicle {
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  campus       Campus           @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus            @relation(fields: [campusId], references: [id], onDelete: Restrict)
   routes       TransportRoute[]
+  trackers     VehicleTracker[]
+  locations    VehicleLocation[]
 
   @@unique([organizationId, registrationNumber])
   @@index([campusId])
   @@map("transport_vehicles")
+}
+
+/// A GPS tracker (or phone app) in a vehicle. It sends positions with a secret token; only the token's SHA-256 is stored.
+model VehicleTracker {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  campusId       String    @map("campus_id") @db.Uuid
+  vehicleId      String    @map("vehicle_id") @db.Uuid
+  name           String    @db.VarChar(80)
+  tokenHash      String    @unique @map("token_hash") @db.Char(64)
+  createdById    String    @map("created_by_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastSeenAt     DateTime? @map("last_seen_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus            @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  vehicle      TransportVehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  createdBy    User              @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  locations    VehicleLocation[]
+
+  @@index([vehicleId])
+  @@map("vehicle_trackers")
+}
+
+/// Positions sent by trackers. Append-only (no updates); rows older than VEHICLE_LOCATION_RETENTION_DAYS are deleted.
+model VehicleLocation {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  vehicleId      String   @map("vehicle_id") @db.Uuid
+  trackerId      String   @map("tracker_id") @db.Uuid
+  latitude       Decimal  @db.Decimal(9, 6)
+  longitude      Decimal  @db.Decimal(9, 6)
+  speedKmh       Decimal? @map("speed_kmh") @db.Decimal(5, 1)
+  heading        Decimal? @db.Decimal(4, 1)
+  accuracyM      Decimal? @map("accuracy_m") @db.Decimal(8, 1)
+  recordedAt     DateTime @map("recorded_at") @db.Timestamptz(3)
+  receivedAt     DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  vehicle      TransportVehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  tracker      VehicleTracker   @relation(fields: [trackerId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId, recordedAt(sort: Desc)])
+  @@index([recordedAt])
+  @@map("vehicle_locations")
 }
 
 model TransportRoute {
@@ -3465,22 +3951,27 @@ model PurchaseOrderLine {
 
 /// One tagged thing the school owns (a computer, a generator), followed until it is disposed of.
 model Asset {
-  id             String      @id @default(uuid(7)) @db.Uuid
-  organizationId String      @map("organization_id") @db.Uuid
-  campusId       String      @map("campus_id") @db.Uuid
-  tag            String      @db.VarChar(30)
-  name           String      @db.VarChar(120)
-  category       String?     @db.VarChar(80)
-  serialNumber   String?     @map("serial_number") @db.VarChar(80)
-  status         AssetStatus @default(IN_STORE)
-  location       String?     @db.VarChar(80)
-  heldBy         String?     @map("held_by") @db.VarChar(120)
-  purchasedOn    DateTime?   @map("purchased_on") @db.Date
-  cost           Decimal?    @db.Decimal(12, 2)
-  warrantyUntil  DateTime?   @map("warranty_until") @db.Date
-  note           String?     @db.VarChar(300)
-  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id               String      @id @default(uuid(7)) @db.Uuid
+  organizationId   String      @map("organization_id") @db.Uuid
+  campusId         String      @map("campus_id") @db.Uuid
+  tag              String      @db.VarChar(30)
+  name             String      @db.VarChar(120)
+  category         String?     @db.VarChar(80)
+  serialNumber     String?     @map("serial_number") @db.VarChar(80)
+  status           AssetStatus @default(IN_STORE)
+  location         String?     @db.VarChar(80)
+  heldBy           String?     @map("held_by") @db.VarChar(120)
+  purchasedOn      DateTime?   @map("purchased_on") @db.Date
+  cost             Decimal?    @db.Decimal(12, 2)
+  warrantyUntil    DateTime?   @map("warranty_until") @db.Date
+  note             String?     @db.VarChar(300)
+  /// Straight-line depreciation (register only): months of useful life and the value left at the end.
+  usefulLifeMonths Int?        @map("useful_life_months")
+  salvageValue     Decimal?    @map("salvage_value") @db.Decimal(12, 2)
+  /// Set when the asset is disposed of; depreciation stops here.
+  disposedOn       DateTime?   @map("disposed_on") @db.Date
+  createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
@@ -3491,6 +3982,12 @@ model Asset {
 }
 
 // ── Documents ────────────────────────────────────────────────────────────────
+
+/// Where a document's bytes are kept. Each document remembers its own, so changing DOCUMENTS_STORAGE keeps old files readable.
+enum DocumentStorageBackend {
+  LOCAL
+  S3
+}
 
 enum DocumentCategory {
   IDENTITY
@@ -3503,20 +4000,21 @@ enum DocumentCategory {
 
 /// A stored file. The bytes live in document storage under `storageKey`; `sha256` detects damage.
 model Document {
-  id             String           @id @default(uuid(7)) @db.Uuid
-  organizationId String           @map("organization_id") @db.Uuid
-  campusId       String           @map("campus_id") @db.Uuid
-  title          String           @db.VarChar(150)
+  id             String                 @id @default(uuid(7)) @db.Uuid
+  organizationId String                 @map("organization_id") @db.Uuid
+  campusId       String                 @map("campus_id") @db.Uuid
+  title          String                 @db.VarChar(150)
   category       DocumentCategory
-  studentId      String?          @map("student_id") @db.Uuid
-  employeeId     String?          @map("employee_id") @db.Uuid
-  fileName       String           @map("file_name") @db.VarChar(200)
-  mimeType       String           @map("mime_type") @db.VarChar(100)
+  studentId      String?                @map("student_id") @db.Uuid
+  employeeId     String?                @map("employee_id") @db.Uuid
+  fileName       String                 @map("file_name") @db.VarChar(200)
+  mimeType       String                 @map("mime_type") @db.VarChar(100)
   size           Int
-  sha256         String           @db.Char(64)
-  storageKey     String           @unique @map("storage_key") @db.VarChar(100)
-  uploadedById   String           @map("uploaded_by_id") @db.Uuid
-  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  sha256         String                 @db.Char(64)
+  storageKey     String                 @unique @map("storage_key") @db.VarChar(100)
+  storageBackend DocumentStorageBackend @default(LOCAL) @map("storage_backend")
+  uploadedById   String                 @map("uploaded_by_id") @db.Uuid
+  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
@@ -3588,4 +4086,48 @@ model ReportSchedule {
   @@unique([reportId, userId])
   @@index([nextRunAt])
   @@map("report_schedules")
+}
+
+// ─── Phase F: analytics history ──────────────────────────────────────────────
+
+enum AnalyticsSnapshotSource {
+  SCHEDULED
+  MANUAL
+}
+
+/// Daily aggregate analytics for a campus (section null) or one section. Totals and averages only:
+/// no student names, ids or individual records are stored. Risk counts leave out the fee factor.
+model AnalyticsSnapshot {
+  id                String                  @id @default(uuid(7)) @db.Uuid
+  organizationId    String                  @map("organization_id") @db.Uuid
+  campusId          String                  @map("campus_id") @db.Uuid
+  /// null = the whole campus.
+  sectionId         String?                 @map("section_id") @db.Uuid
+  academicYearId    String                  @map("academic_year_id") @db.Uuid
+  snapshotDate      DateTime                @map("snapshot_date") @db.Date
+  source            AnalyticsSnapshotSource
+  takenById         String?                 @map("taken_by_id") @db.Uuid
+  students          Int
+  attendanceRate    Decimal?                @map("attendance_rate") @db.Decimal(5, 1)
+  averageScore      Decimal?                @map("average_score") @db.Decimal(5, 1)
+  passRate          Decimal?                @map("pass_rate") @db.Decimal(5, 1)
+  highRisk          Int                     @map("high_risk")
+  needsAttention    Int                     @map("needs_attention")
+  onTrack           Int                     @map("on_track")
+  /// Fee figures of the year's vouchers; campus rows only.
+  feesBilled        Decimal?                @map("fees_billed") @db.Decimal(14, 2)
+  feesPaid          Decimal?                @map("fees_paid") @db.Decimal(14, 2)
+  feeCollectionRate Decimal?                @map("fee_collection_rate") @db.Decimal(5, 1)
+  feesOverdue       Decimal?                @map("fees_overdue") @db.Decimal(14, 2)
+  createdAt         DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  campus       Campus       @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  section      Section?     @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  takenBy      User?        @relation(fields: [takenById], references: [id], onDelete: Restrict)
+
+  @@index([campusId, snapshotDate])
+  @@index([sectionId, snapshotDate])
+  @@map("analytics_snapshots")
 }

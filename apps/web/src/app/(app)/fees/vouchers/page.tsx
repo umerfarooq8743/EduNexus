@@ -3,9 +3,18 @@
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { FilePlus2, Printer } from 'lucide-react';
+import { BellRing, FilePlus2, Printer } from 'lucide-react';
 import { toast } from 'sonner';
-import { FEE_VOUCHER_STATUSES, FEE_VOUCHER_STATUS_LABELS, periodLabel } from '@school/shared';
+import {
+  FEE_REMINDER_COOLDOWN_DAYS,
+  FEE_REMINDER_KINDS,
+  FEE_REMINDER_KIND_LABELS,
+  FEE_VOUCHER_STATUSES,
+  FEE_VOUCHER_STATUS_LABELS,
+  NOTIFICATION_CHANNEL_LABELS,
+  periodLabel,
+  type FeeReminderKind,
+} from '@school/shared';
 import { Button } from '@school/ui/button';
 import { Alert } from '@school/ui/display';
 import { Checkbox, Input, Label, NativeSelect } from '@school/ui/form-controls';
@@ -17,7 +26,7 @@ import { PageHeader } from '@/components/page-header';
 import { useCampusesWith } from '@/features/admissions/dialogs';
 import { CampusField, Field, FormDialog, useDialogState } from '@/features/operations/kit';
 import { Money, VoucherStatusBadge, monthOf, studentName, todayLocal, useFeeOptions, useMoney } from '@/features/fees/shared';
-import type { GenerateResult, VoucherRow } from '@/features/fees/types';
+import type { GenerateResult, ReminderResult, VoucherRow } from '@/features/fees/types';
 import { formatDate } from '@/lib/format';
 
 function GenerateDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
@@ -208,6 +217,126 @@ function PrintDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: 
   );
 }
 
+/** Preview, then send, fee reminders to the guardians of students with unpaid vouchers. */
+function RemindDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+  const money = useMoney();
+  const { allowed, preferred } = useCampusesWith('fees:edit');
+  const initial = () => ({ campusId: preferred, kind: 'OVERDUE' as FeeReminderKind, dueWithinDays: '3' });
+  const [v, setV] = useState(initial);
+  const [preview, setPreview] = useState<ReminderResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [key, setKey] = useState(false);
+  if (open !== key) {
+    setKey(open);
+    if (open) {
+      setV(initial());
+      setPreview(null);
+    }
+  }
+  const set = (patch: Partial<typeof v>) => {
+    setV({ ...v, ...patch });
+    setPreview(null);
+  };
+  const days = Number(v.dueWithinDays);
+  const daysOk = v.kind === 'OVERDUE' || (Number.isInteger(days) && days >= 1 && days <= 30);
+  const run = async (dryRun: boolean) => {
+    setBusy(true);
+    try {
+      const res = await api.post<ReminderResult>('/fee-vouchers/reminders', {
+        campusId: v.campusId,
+        kind: v.kind,
+        dueWithinDays: v.kind === 'DUE_SOON' ? days : null,
+        dryRun,
+      });
+      if (dryRun) setPreview(res);
+      else {
+        toast.success(`Reminders sent for ${res.sent} voucher${res.sent === 1 ? '' : 's'}`, { description: `${res.guardians} guardian(s) · ${money(res.balance)} outstanding` });
+        onOpenChange(false);
+      }
+    } catch (e) {
+      toast.error(errorText(e, 'Could not send reminders.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const channels = preview?.channels.map((c) => NOTIFICATION_CHANNEL_LABELS[c]).join(', ');
+  return (
+    <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Send fee reminders</DialogTitle>
+          <DialogDescription>
+            Guardians who receive school messages are reminded of unpaid and part-paid vouchers. A voucher reminded in the last {FEE_REMINDER_COOLDOWN_DAYS} days is skipped.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {allowed.length > 1 && (
+            <div className="grid gap-1.5 sm:col-span-2">
+              <Label htmlFor="rm-campus">Campus</Label>
+              <NativeSelect id="rm-campus" value={v.campusId} onChange={(e) => set({ campusId: e.target.value })}>
+                {allowed.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+          )}
+          <div className="grid gap-1.5">
+            <Label htmlFor="rm-kind">Which vouchers</Label>
+            <NativeSelect id="rm-kind" value={v.kind} onChange={(e) => set({ kind: e.target.value as FeeReminderKind })}>
+              {FEE_REMINDER_KINDS.map((k) => (
+                <option key={k} value={k}>
+                  {FEE_REMINDER_KIND_LABELS[k]}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+          {v.kind === 'DUE_SOON' && (
+            <div className="grid gap-1.5">
+              <Label htmlFor="rm-days">Due within (days)</Label>
+              <Input id="rm-days" type="number" min={1} max={30} value={v.dueWithinDays} onChange={(e) => set({ dueWithinDays: e.target.value })} />
+            </div>
+          )}
+        </div>
+        {preview && (
+          <Alert variant={preview.toSend ? 'info' : 'warning'}>
+            <p className="font-medium">
+              {preview.toSend
+                ? `${preview.toSend} of ${preview.vouchers} voucher${preview.vouchers === 1 ? '' : 's'} will be reminded: ${preview.guardians} guardian(s) of ${preview.students} student(s).`
+                : `No reminders to send (${preview.vouchers} matching voucher${preview.vouchers === 1 ? '' : 's'}).`}
+            </p>
+            <p className="text-sm">
+              Due {preview.dueFrom ? `${formatDate(preview.dueFrom)} – ` : 'on or before '}
+              {formatDate(preview.dueTo)} · {money(preview.balance)} outstanding{channels ? ` · sent by ${channels}` : ''}
+            </p>
+            {(preview.recentlyReminded > 0 || preview.withoutContact > 0) && (
+              <p className="text-sm">
+                Skipped: {preview.recentlyReminded} reminded recently · {preview.withoutContact} without a guardian we can reach
+              </p>
+            )}
+            {preview.channels.length === 0 && <p className="text-sm">Fee reminders are switched off for every channel. Turn them on in notification settings.</p>}
+          </Alert>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
+            Cancel
+          </Button>
+          {preview && preview.toSend > 0 ? (
+            <Button onClick={() => void run(false)} loading={busy}>
+              Send {preview.toSend} reminder{preview.toSend === 1 ? '' : 's'}
+            </Button>
+          ) : (
+            <Button onClick={() => void run(true)} loading={busy} disabled={!v.campusId || !daysOk}>
+              Preview
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function VouchersPage() {
   const router = useRouter();
   const { canAny } = useSession();
@@ -215,6 +344,7 @@ export default function VouchersPage() {
   const [period, setPeriod] = useState('');
   const [open, setOpen] = useState(false);
   const [printing, setPrinting] = useState(false);
+  const [reminding, setReminding] = useState(false);
   const columns = useMemo<AppColumnDef<VoucherRow>[]>(
     () => [
       { id: 'number', header: 'Voucher', meta: { sortField: 'number' }, cell: (c) => <span className="font-mono text-xs">{c.row.original.number}</span> },
@@ -248,6 +378,11 @@ export default function VouchersPage() {
             <Button variant="outline" onClick={() => setPrinting(true)}>
               <Printer /> Print vouchers
             </Button>
+            {canAny('fees:edit') && (
+              <Button variant="outline" onClick={() => setReminding(true)}>
+                <BellRing /> Send reminders
+              </Button>
+            )}
             {canAny('fees:create') && (
               <Button onClick={() => setOpen(true)}>
                 <FilePlus2 /> Generate vouchers
@@ -282,6 +417,7 @@ export default function VouchersPage() {
       />
       <GenerateDialog open={open} onOpenChange={setOpen} />
       <PrintDialog open={printing} onOpenChange={setPrinting} />
+      <RemindDialog open={reminding} onOpenChange={setReminding} />
     </>
   );
 }

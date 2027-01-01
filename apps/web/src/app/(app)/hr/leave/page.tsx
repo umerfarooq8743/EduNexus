@@ -13,6 +13,7 @@ import { api, errorText } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import { DataTable, type AppColumnDef } from '@/components/data-table';
 import { PageHeader } from '@/components/page-header';
+import { EncashmentsTab } from '@/features/hr/encashment';
 import { ApplyDialog, Balances, LeaveActionDialog, useLeaveColumns, type LeaveAction } from '@/features/hr/leave';
 import type { LeaveType } from '@/features/hr/types';
 
@@ -25,6 +26,8 @@ function TypeDialog({ type, open, onOpenChange }: { type: LeaveType | null; open
     carryForwardDays: String(type?.carryForwardDays ?? 0),
     isPaid: type?.isPaid ?? true,
     isActive: type?.isActive ?? true,
+    allowsEncashment: type?.allowsEncashment ?? false,
+    maxEncashDays: type?.maxEncashDays ? String(type.maxEncashDays) : '',
   });
   const [v, setV] = useState(init);
   const [key, setKey] = useState(false);
@@ -36,7 +39,15 @@ function TypeDialog({ type, open, onOpenChange }: { type: LeaveType | null; open
   const save = async () => {
     setBusy(true);
     try {
-      const body = { name: v.name, code: v.code, daysPerYear: Number(v.daysPerYear), carryForwardDays: Number(v.carryForwardDays), isPaid: v.isPaid };
+      const body = {
+        name: v.name,
+        code: v.code,
+        daysPerYear: Number(v.daysPerYear),
+        carryForwardDays: Number(v.carryForwardDays),
+        isPaid: v.isPaid,
+        allowsEncashment: v.allowsEncashment,
+        maxEncashDays: v.allowsEncashment && v.maxEncashDays ? Number(v.maxEncashDays) : null,
+      };
       if (type) await api.patch(`/leave-types/${type.id}`, { ...body, isActive: v.isActive });
       else await api.post('/leave-types', body);
       toast.success(type ? 'Leave type updated' : 'Leave type added');
@@ -76,6 +87,16 @@ function TypeDialog({ type, open, onOpenChange }: { type: LeaveType | null; open
             <Switch id="lt-paid" checked={v.isPaid} onCheckedChange={(c) => setV({ ...v, isPaid: c })} />
             <Label htmlFor="lt-paid">Paid leave</Label>
           </div>
+          <div className="flex items-center gap-2 sm:col-span-2">
+            <Switch id="lt-encash" checked={v.allowsEncashment} disabled={!v.isPaid || Number(v.daysPerYear) === 0} onCheckedChange={(c) => setV({ ...v, allowsEncashment: c })} />
+            <Label htmlFor="lt-encash">Unused days can be encashed (paid leave with a yearly allowance)</Label>
+          </div>
+          {v.allowsEncashment && (
+            <div className="grid gap-1.5">
+              <Label htmlFor="lt-maxenc">Most days encashed a year</Label>
+              <Input id="lt-maxenc" type="number" min="1" max={v.daysPerYear} placeholder="No limit" value={v.maxEncashDays} onChange={(e) => setV({ ...v, maxEncashDays: e.target.value })} />
+            </div>
+          )}
           {type && (
             <div className="flex items-center gap-2">
               <Switch id="lt-active" checked={v.isActive} onCheckedChange={(c) => setV({ ...v, isActive: c })} />
@@ -110,6 +131,12 @@ function TypesTab() {
         id: 'paid',
         header: 'Pay',
         cell: (c) => (c.row.original.isPaid ? 'Paid' : <Badge variant="muted">Unpaid</Badge>),
+      },
+      {
+        id: 'encash',
+        header: 'Encashment',
+        meta: { className: 'hidden md:table-cell' },
+        cell: (c) => (c.row.original.allowsEncashment ? (c.row.original.maxEncashDays ? `Up to ${c.row.original.maxEncashDays} days a year` : 'Allowed') : 'Not allowed'),
       },
       { id: 'active', header: 'Status', cell: (c) => (c.row.original.isActive ? <Badge variant="success">Active</Badge> : <Badge variant="muted">Inactive</Badge>) },
       {
@@ -178,6 +205,7 @@ export default function LeavePage() {
       <Tabs defaultValue="requests">
         <TabsList>
           <TabsTrigger value="requests">Requests</TabsTrigger>
+          <TabsTrigger value="encashments">Encashments</TabsTrigger>
           <TabsTrigger value="types">Leave types</TabsTrigger>
         </TabsList>
         <TabsContent value="requests" className="space-y-4">
@@ -208,6 +236,9 @@ export default function LeavePage() {
               </>
             }
           />
+        </TabsContent>
+        <TabsContent value="encashments">
+          <EncashmentsTab />
         </TabsContent>
         <TabsContent value="types">
           <TypesTab />

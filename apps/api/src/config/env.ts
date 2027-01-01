@@ -24,6 +24,8 @@ export const envSchema = z.object({
   MAIL_FROM: z.string().default('EduNexus <no-reply@example.com>'),
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(600),
   AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(20),
+  /** Punch pushes accepted per attendance device each minute (in memory, per API server). */
+  DEVICE_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(60),
   /** Python interpreter with OR-Tools installed (default: services/timetable-solver/.venv). */
   TIMETABLE_SOLVER_PYTHON: z.string().optional(),
   /** Path to services/timetable-solver/solver.py (default: found from the repository root). */
@@ -47,10 +49,42 @@ export const envSchema = z.object({
     .refine((v) => !v || Buffer.from(v, 'base64').length === 32, 'Use 32 random bytes in base64'),
   /** Private folder for uploaded documents. In production, put it on a disk that is kept and backed up. */
   DOCUMENTS_DIR: z.string().min(1).default('.data/documents'),
+  /** Where new uploads go: `local` (DOCUMENTS_DIR) or `s3` (an S3-compatible bucket: AWS S3, MinIO, Cloudflare R2). */
+  DOCUMENTS_STORAGE: z.enum(['local', 's3']).default('local'),
+  /** S3 endpoint, e.g. http://localhost:9000 (MinIO) or https://<account>.r2.cloudflarestorage.com. Default: AWS for S3_REGION. */
+  S3_ENDPOINT: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v.replace(/\/+$/, '') : undefined))
+    .pipe(z.url().optional()),
+  S3_REGION: z.string().min(1).default('us-east-1'),
+  S3_BUCKET: z.string().optional(),
+  S3_ACCESS_KEY_ID: z.string().optional(),
+  S3_SECRET_ACCESS_KEY: z.string().optional(),
+  /** Address objects as endpoint/bucket/key (MinIO and most self-hosted stores) instead of bucket.endpoint/key. */
+  S3_FORCE_PATH_STYLE: bool,
+  /** clamd host for virus scanning of uploads. Unset = uploads are not scanned. */
+  CLAMAV_HOST: z.string().optional().transform((v) => (v ? v : undefined)),
+  CLAMAV_PORT: z.coerce.number().int().min(1).max(65535).default(3310),
+  /** How long to wait for the scanner before refusing the upload. */
+  CLAMAV_TIMEOUT_MS: z.coerce.number().int().min(1000).max(300_000).default(30_000),
+  /** Days of vehicle positions to keep; older ones are deleted every hour. */
+  VEHICLE_LOCATION_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(30),
+  /** Most location requests one tracking device may send per minute. */
+  VEHICLE_LOCATION_RATE_PER_MINUTE: z.coerce.number().int().min(1).max(6000).default(60),
   /** Anthropic API key for optional AI summaries of aggregate analytics. Unset = AI summaries off. */
   ANTHROPIC_API_KEY: z.string().optional(),
   /** Claude model for AI summaries. */
   AI_SUMMARY_MODEL: z.string().default('claude-opus-5-5'),
+  /** Online fee payments: `none` = off (default), `stripe` = Stripe Checkout (needs the two Stripe keys below). */
+  PAYMENT_PROVIDER: z.enum(['none', 'stripe']).default('none'),
+  /** Stripe secret API key (sk_live_… or sk_test_…). Never logged or sent to the browser. */
+  STRIPE_SECRET_KEY: z.string().optional().transform((v) => (v ? v : undefined)),
+  /** Signing secret of the Stripe webhook endpoint (whsec_…), used to verify every webhook. */
+  STRIPE_WEBHOOK_SECRET: z.string().optional().transform((v) => (v ? v : undefined)),
+  /** Where the payer lands after paying or cancelling (default: the web app's payment page). */
+  PAYMENT_SUCCESS_URL: z.url().optional().or(z.literal('').transform(() => undefined)),
+  PAYMENT_CANCEL_URL: z.url().optional().or(z.literal('').transform(() => undefined)),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -69,6 +103,10 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   }
   if (result.data.NODE_ENV === 'production' && !result.data.COOKIE_SECURE) {
     throw new Error('COOKIE_SECURE must be true in production');
+  }
+  if (result.data.DOCUMENTS_STORAGE === 's3') {
+    const missing = (['S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'] as const).filter((k) => !result.data[k]);
+    if (missing.length) throw new Error(`DOCUMENTS_STORAGE=s3 needs ${missing.join(', ')}`);
   }
   if (source === process.env) cached = result.data;
   return result.data;

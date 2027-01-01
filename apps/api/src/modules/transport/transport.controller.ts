@@ -1,10 +1,12 @@
-import { Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Put, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import {
   allocationListQuerySchema,
   allocationSchema,
   endAllocationSchema,
   routeSchema,
+  trackingDeviceSchema,
   transportListQuerySchema,
   transportSettingsSchema,
   updateRouteSchema,
@@ -14,6 +16,7 @@ import {
   type AllocationListQuery,
   type EndAllocationInput,
   type RouteInput,
+  type TrackingDeviceInput,
   type TransportListQuery,
   type TransportSettingsInput,
   type UpdateRouteInput,
@@ -23,15 +26,53 @@ import {
 import type { Response } from 'express';
 import { ZodBody, ZodQuery } from '../../common/zod.js';
 import type { DataScope } from '../access/access-context.js';
-import { CurrentUser, RequirePermission, Scope, type AuthenticatedUser } from '../access/access.decorators.js';
+import { CurrentUser, Public, RequirePermission, Scope, type AuthenticatedUser } from '../access/access.decorators.js';
 import { TransportService } from './transport.service.js';
+import { VehicleLocationsService } from './vehicle-locations.service.js';
 
 const uuid = new ParseUUIDPipe();
 
 @ApiTags('Transport')
 @Controller('transport')
 export class TransportController {
-  constructor(private readonly transport: TransportService) {}
+  constructor(
+    private readonly transport: TransportService,
+    private readonly locations: VehicleLocationsService,
+  ) {}
+
+  // ── Vehicle tracking ──────────────────────────────────────────────────────
+
+  @Get('vehicles/:id/trackers')
+  @RequirePermission('transport:view')
+  trackers(@Scope() scope: DataScope, @Param('id', uuid) id: string) {
+    return this.locations.trackers(scope, id);
+  }
+
+  /** The device token is in this response only. */
+  @Post('vehicles/:id/trackers')
+  @RequirePermission('transport:edit')
+  addTracker(@Scope() scope: DataScope, @CurrentUser() user: AuthenticatedUser, @Param('id', uuid) id: string, @ZodBody(trackingDeviceSchema) body: TrackingDeviceInput) {
+    return this.locations.addTracker(scope, user.id, id, body);
+  }
+
+  @Post('trackers/:id/revoke')
+  @HttpCode(204)
+  @RequirePermission('transport:edit')
+  async revokeTracker(@Scope() scope: DataScope, @Param('id', uuid) id: string) {
+    await this.locations.revokeTracker(scope, id);
+  }
+
+  /**
+   * Positions from a tracking device, authenticated by its token (`Authorization: Bearer vt_…`), not a session.
+   * Limited per device (VEHICLE_LOCATION_RATE_PER_MINUTE) instead of per IP, since many vehicles can share a mobile NAT.
+   */
+  @Post('locations')
+  @HttpCode(202)
+  @Public()
+  @SkipThrottle()
+  pushLocations(@Headers('authorization') authorization: string | undefined, @Body() body: unknown) {
+    return this.locations.push(authorization, body);
+  }
 
   @Get('settings')
   @RequirePermission('transport:view')

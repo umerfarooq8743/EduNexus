@@ -69,6 +69,15 @@ export const queryBoolean = z
   .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
   .transform((v) => v === true || v === 'true' || v === '1');
 
+/** Comma-separated ids in a query string (`?ids=a,b,c`), at most `max`, without repeats. */
+export const idListQuery = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max * 37)
+    .transform((v) => [...new Set(v.split(',').map((x) => x.trim()).filter(Boolean))])
+    .pipe(z.array(idSchema).max(max, `Choose at most ${max}`));
+
 export const listQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(PAGE_SIZE_MAX).default(PAGE_SIZE_DEFAULT),

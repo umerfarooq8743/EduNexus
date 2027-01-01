@@ -212,6 +212,48 @@ export function lateFeeDue(v: { dueDate: string; lateFee: number; fineAmount: nu
   return onDate > v.dueDate && toCents(v.fineAmount) === 0 && toCents(v.lateFee) > 0 ? v.lateFee : 0;
 }
 
+// ── Fee reminders ────────────────────────────────────────────────────────────
+
+export const FEE_REMINDER_KINDS = ['OVERDUE', 'DUE_SOON'] as const;
+export type FeeReminderKind = (typeof FEE_REMINDER_KINDS)[number];
+export const FEE_REMINDER_KIND_LABELS: Record<FeeReminderKind, string> = {
+  OVERDUE: 'Past the due date',
+  DUE_SOON: 'Due in the next few days',
+};
+/** A voucher's guardians are reminded at most once in this many days. */
+export const FEE_REMINDER_COOLDOWN_DAYS = 3;
+
+const shiftIsoDate = (iso: string, days: number): string => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+};
+
+/**
+ * Due dates a reminder run covers (inclusive, `YYYY-MM-DD`): overdue vouchers fell due before today;
+ * "due soon" vouchers fall due from today up to `dueWithinDays` days ahead.
+ */
+export function reminderDueWindow(kind: FeeReminderKind, today: string, dueWithinDays = 0): { from: string | null; to: string } {
+  if (kind === 'OVERDUE') return { from: null, to: shiftIsoDate(today, -1) };
+  return { from: today, to: shiftIsoDate(today, Math.max(0, dueWithinDays)) };
+}
+
+// ── Income accounts per fee head ─────────────────────────────────────────────
+
+/**
+ * Credits per income account for billed lines, merged by account in order of first use. Lines without
+ * their own account go to `defaultAccountId` (the organization's fee income account). Totals are exact:
+ * the credits always add up to the sum of the line amounts.
+ */
+export function incomeByAccount(lines: readonly { incomeAccountId: string | null; amount: number }[], defaultAccountId: string): { accountId: string; amount: number }[] {
+  const by = new Map<string, number>();
+  for (const l of lines) {
+    const id = l.incomeAccountId ?? defaultAccountId;
+    by.set(id, (by.get(id) ?? 0) + toCents(l.amount));
+  }
+  return [...by].filter(([, cents]) => cents !== 0).map(([accountId, cents]) => ({ accountId, amount: fromCents(cents) }));
+}
+
 // ── Journals ─────────────────────────────────────────────────────────────────
 
 export interface JournalLineInput {

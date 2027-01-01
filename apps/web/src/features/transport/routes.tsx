@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Download, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@school/ui/button';
 import { Badge } from '@school/ui/display';
@@ -15,6 +15,7 @@ import { CampusField, Field, FormDialog, orNull, useDialogState, useSave } from 
 import { api, downloadFile, errorText } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { useSession } from '@/lib/session';
+import { LastPosition, TrackersDialog } from './tracking';
 import type { Route, Vehicle } from './types';
 
 // ── Vehicles ─────────────────────────────────────────────────────────────────
@@ -106,6 +107,7 @@ export function VehiclesTab() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Vehicle | null>(null);
   const [removing, setRemoving] = useState<Vehicle | null>(null);
+  const [tracking, setTracking] = useState<Vehicle | null>(null);
   const { save } = useSave('transport');
   const columns = useMemo<AppColumnDef<Vehicle>[]>(
     () => [
@@ -138,11 +140,15 @@ export function VehiclesTab() {
         ),
       },
       { id: 'routes', header: 'Routes', meta: { className: 'hidden md:table-cell' }, cell: (c) => c.row.original.routes.map((r) => r.name).join(', ') || '—' },
+      { id: 'position', header: 'Last position', meta: { className: 'hidden lg:table-cell' }, cell: (c) => <LastPosition at={c.row.original.lastLocation} /> },
       {
         id: 'actions',
         header: '',
         cell: (c) => (
           <div className="flex justify-end">
+            <Button size="sm" variant="ghost" aria-label={`Tracking of ${c.row.original.registrationNumber}`} onClick={() => setTracking(c.row.original)}>
+              <MapPin />
+            </Button>
             {canAny('transport:edit') && (
               <Button
                 size="sm"
@@ -184,6 +190,7 @@ export function VehiclesTab() {
       )}
       <DataTable endpoint="/transport/vehicles" queryKey={['transport', 'vehicles']} columns={columns} searchPlaceholder="Registration or driver…" emptyTitle="No vehicles" />
       <VehicleDialog vehicle={editing} open={open} onOpenChange={setOpen} />
+      <TrackersDialog vehicle={tracking} onClose={() => setTracking(null)} />
       <ConfirmDialog
         open={removing !== null}
         onOpenChange={(o) => !o && setRemoving(null)}
@@ -329,6 +336,9 @@ export function RoutesTab() {
               <p>{c.row.original.vehicle.registrationNumber}</p>
               <p className="text-xs text-muted-foreground">
                 {c.row.original.vehicle.driverName} · {c.row.original.vehicle.driverPhone}
+              </p>
+              <p className="text-xs">
+                <LastPosition at={c.row.original.vehicle.lastLocation} />
               </p>
             </div>
           ) : (

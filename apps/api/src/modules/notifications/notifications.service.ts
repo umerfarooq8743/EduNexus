@@ -164,6 +164,14 @@ export class NotificationsService {
     return out;
   }
 
+  /** Channels an event currently uses in an organization (its switches, or the defaults). */
+  async channelsOn(organizationId: string, event: NotificationEvent): Promise<NotificationChannel[]> {
+    const def = NOTIFICATION_EVENT_DEFS[event];
+    const settings = await this.prisma.notificationSetting.findMany({ where: { organizationId, event }, select: { channel: true, isEnabled: true } });
+    const setting = new Map(settings.map((s) => [s.channel, s.isEnabled]));
+    return def.channels.filter((c) => setting.get(c) ?? def.defaultOn.includes(c));
+  }
+
   /** Active users holding a role at a campus (or organization-wide), for "approvers of this step". */
   async usersWithRole(organizationId: string, roleId: string, campusId: string): Promise<string[]> {
     const now = NOW();

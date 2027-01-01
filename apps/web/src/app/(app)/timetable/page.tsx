@@ -1,9 +1,10 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Sparkles } from 'lucide-react';
+import { AlertTriangle, CalendarCog, CheckCircle2, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { TIMETABLE_STATUSES, TIMETABLE_STATUS_LABELS } from '@school/shared';
 import { Button } from '@school/ui/button';
@@ -105,6 +106,16 @@ function GenerateDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
               {c.canGenerate ? <CheckCircle2 className="size-4 text-success" /> : <AlertTriangle className="size-4 text-destructive" />}
               {c.lessons} lessons for {c.sections} sections · {c.teachers} teachers · {c.lessonSlots} lesson periods a week · {c.labRooms} lab room{c.labRooms === 1 ? '' : 's'}
             </p>
+            {(c.teachersWithRules > 0 || c.doublePeriods > 0) && (
+              <p className="text-muted-foreground">
+                {[
+                  c.teachersWithRules > 0 && `Availability rules for ${c.teachersWithRules} teacher${c.teachersWithRules === 1 ? '' : 's'}`,
+                  c.doublePeriods > 0 && `${c.doublePeriods} double period${c.doublePeriods === 1 ? '' : 's'} to place back to back`,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            )}
             {c.issues.length > 0 && (
               <ul className="space-y-1">
                 {c.issues.map((i) => (
@@ -163,11 +174,20 @@ export default function TimetablesPage() {
         title="Timetables"
         description="Generate clash-free timetables, adjust them, and publish one per campus and year."
         actions={
-          canAny('timetable:create') && (
-            <Button onClick={() => setOpen(true)}>
-              <Sparkles /> Generate timetable
-            </Button>
-          )
+          <div className="flex flex-wrap gap-2">
+            {canAny('timetable:configure') && (
+              <Button variant="outline" asChild>
+                <Link href="/timetable/setup">
+                  <CalendarCog /> Teacher availability
+                </Link>
+              </Button>
+            )}
+            {canAny('timetable:create') && (
+              <Button onClick={() => setOpen(true)}>
+                <Sparkles /> Generate timetable
+              </Button>
+            )}
+          </div>
         }
       />
       <DataTable

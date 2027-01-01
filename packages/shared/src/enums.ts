@@ -137,6 +137,7 @@ export const AUDIT_ACTIONS = [
   'REVOKE',
   'FINALIZE',
   'MARK_PAID',
+  'REMIND',
   'EXPORT',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
@@ -182,6 +183,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   REVOKE: 'Revoked',
   FINALIZE: 'Finalized',
   MARK_PAID: 'Marked as paid',
+  REMIND: 'Sent reminders',
   EXPORT: 'Exported',
 };
 

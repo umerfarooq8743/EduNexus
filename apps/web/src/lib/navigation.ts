@@ -17,6 +17,7 @@ import {
   Layers,
   Briefcase,
   Award,
+  Medal,
   CalendarDays,
   ListChecks,
   Network,
@@ -49,6 +50,8 @@ import {
   FolderLock,
   Bell,
   Megaphone,
+  LineChart,
+  CalendarCog,
 } from 'lucide-react';
 import type { PermissionKey } from '@school/shared';
 
@@ -123,6 +126,13 @@ export const NAV_SECTIONS: NavSection[] = [
         keywords: ['schedule', 'generate timetable', 'cp-sat', 'periods', 'publish timetable'],
       },
       {
+        title: 'Timetable setup',
+        href: '/timetable/setup',
+        icon: CalendarCog,
+        permission: 'timetable:configure',
+        keywords: ['teacher availability', 'unavailable periods', 'part-time', 'double periods', 'preferred periods'],
+      },
+      {
         title: 'My timetable',
         href: '/timetable/mine',
         icon: CalendarClock,
@@ -154,6 +164,13 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: Award,
         permission: 'results:view',
         keywords: ['annual result', 'final result', 'weighted', 'combined result', 'report card'],
+      },
+      {
+        title: 'Co-scholastic areas',
+        href: '/co-scholastic',
+        icon: Medal,
+        permission: 'exams:configure',
+        keywords: ['conduct', 'sports', 'discipline', 'behaviour', 'co-curricular', 'grade scale'],
       },
       {
         title: 'Assignments',
@@ -210,6 +227,7 @@ export const NAV_SECTIONS: NavSection[] = [
     title: 'Insights & automation',
     items: [
       { title: 'Performance analytics', href: '/analytics', icon: TrendingUp, permission: 'analytics:view', keywords: ['at risk', 'risk', 'weak students', 'section comparison', 'subject difficulty', 'ai summary'] },
+      { title: 'Analytics trends', href: '/analytics/trends', icon: LineChart, permission: 'analytics:view', keywords: ['history', 'snapshot', 'over time', 'trend', 'export analytics'] },
       { title: 'Campus comparison', href: '/analytics/campuses', icon: Building2, permission: 'analytics:view', keywords: ['compare campuses', 'campus performance', 'branches', 'retention', 'collections by campus'] },
       { title: 'Approvals', href: '/approvals', icon: ClipboardCheck, keywords: ['requests', 'approve', 'reject', 'purchase request', 'sign-off'] },
       { title: 'Reports', href: '/reports', icon: FileSpreadsheet, permission: 'reports:view', keywords: ['report designer', 'export', 'csv', 'custom report', 'student list'] },

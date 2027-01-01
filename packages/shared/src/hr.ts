@@ -131,14 +131,44 @@ export interface PayslipResult {
   /** Deduction for unpaid days, included in `deductions`. */
   unpaidDeduction: number;
   overtimePay: number;
+  /** One-off earnings (leave encashment, bonuses), included in `gross`. */
+  extrasPay: number;
   incomeTax: number;
   /** What was actually taken for each loan (never more than what is left of the pay). */
   loanDeductions: { loanId: string; amount: number }[];
 }
 
+/**
+ * A one-off earning for one month: leave encashment or a bonus. Like overtime it isn't reduced by unpaid days,
+ * and when taxable it is taxed on top of the month's regular pay (see `computePayslip`).
+ */
+export interface PayslipExtra {
+  name: string;
+  amount: number;
+  isTaxable: boolean;
+}
+
 /** Name of the payslip line for unpaid days. */
 export const UNPAID_DAYS_LINE = 'Unpaid days';
 export const INCOME_TAX_LINE = 'Income tax';
+
+/** Payslip line names are stored in 80 characters. */
+export const payslipLineName = (name: string): string => (name.length <= 80 ? name : `${name.slice(0, 79).trimEnd()}…`);
+/** Payslip line for encashed leave, e.g. "Leave encashment: Annual leave (3 days)". */
+export const encashmentLineName = (leaveType: string, days: number): string =>
+  payslipLineName(`Leave encashment: ${leaveType} (${days} day${days === 1 ? '' : 's'})`);
+/** Payslip line for a one-off bonus, e.g. "Bonus: Eid bonus". */
+export const bonusLineName = (reason: string): string => payslipLineName(`Bonus: ${reason}`);
+
+/**
+ * Pay for encashed leave days: basic salary ÷ the month's working days, times the days, to the cent. It is the
+ * same working-day rate the payslip uses for unpaid days (`computePayslip`), taken on basic salary only.
+ */
+export function encashmentPay(input: { basic: number; workingDays: number; days: number }): number {
+  const halves = Math.round(input.days * 2);
+  if (input.workingDays <= 0 || halves <= 0) return 0;
+  return fromCents(Math.round((toCents(input.basic) * halves) / (input.workingDays * 2)));
+}
 
 /** Slabs must start at 0 and rise; rates are 0–100%. Returns the problem, or null. */
 export function taxSlabsProblem(slabs: readonly TaxSlab[]): string | null {
@@ -174,8 +204,9 @@ export function overtimePay(input: { basic: number; workingDays: number; hours: 
  * - Gross = basic + allowances + overtime.
  * - Unpaid days (absences, unpaid leave; half days count 0.5) are deducted pro rata from basic and allowances
  *   over the month's working days, rounded to the cent. Overtime isn't reduced by them.
+ * - One-off earnings (leave encashment, bonuses) follow overtime; unpaid days don't reduce them either.
  * - Income tax, when a tax table applies: the month's regular taxable pay is taxed as one twelfth of a full year.
- *   Overtime is added on top as a one-off, so a busy month isn't taxed as if every month were like it.
+ *   Overtime and taxable one-offs are added on top, so a busy month isn't taxed as if every month were like it.
  * - Fixed deductions and then loan instalments follow, each only up to what is left, so net pay is never negative.
  * - Employees who joined or left during the month are paid for the working days they were employed:
  *   `payableDays` < `workingDays`.
@@ -187,6 +218,7 @@ export function computePayslip(input: {
   payableDays: number;
   unpaidDays: number;
   overtime?: { hours: number; hoursPerDay: number; multiplier: number };
+  extras?: readonly PayslipExtra[];
   taxSlabs?: readonly TaxSlab[] | null;
   loans?: readonly { loanId: string; name: string; amount: number }[];
 }): PayslipResult {
@@ -204,7 +236,16 @@ export function computePayslip(input: {
   }
   const overtime = input.overtime ? toCents(overtimePay({ basic: input.basic, workingDays: input.workingDays, ...input.overtime })) : 0;
   if (overtime > 0) lines.push({ name: `Overtime (${input.overtime!.hours} h)`, type: 'EARNING', amount: fromCents(overtime) });
-  const gross = regular + overtime;
+  let extras = 0;
+  let taxableExtras = 0;
+  for (const x of input.extras ?? []) {
+    const a = toCents(x.amount);
+    if (a <= 0) continue;
+    extras += a;
+    if (x.isTaxable) taxableExtras += a;
+    lines.push({ name: payslipLineName(x.name), type: 'EARNING', amount: fromCents(a) });
+  }
+  const gross = regular + overtime + extras;
   // Days not paid: not employed for part of the month, plus absences and unpaid leave while employed.
   const halves = Math.max(0, Math.round((input.workingDays - input.payableDays + input.unpaidDays) * 2));
   const unpaid = input.workingDays > 0 ? Math.min(regular, Math.round((regular * halves) / (input.workingDays * 2))) : 0;
@@ -226,8 +267,8 @@ export function computePayslip(input: {
   if (input.taxSlabs) {
     const yearly = fromCents(12 * Math.round((taxable * (regular - unpaid)) / regular));
     const base = toCents(annualTax(yearly, input.taxSlabs));
-    const onOvertime = toCents(annualTax(yearly + fromCents(overtime), input.taxSlabs)) - base;
-    incomeTax = take(INCOME_TAX_LINE, Math.round(base / 12) + onOvertime);
+    const onOneOffs = toCents(annualTax(yearly + fromCents(overtime + taxableExtras), input.taxSlabs)) - base;
+    incomeTax = take(INCOME_TAX_LINE, Math.round(base / 12) + onOneOffs);
   }
   for (const i of input.items) {
     if (i.type !== 'DEDUCTION' || (input.taxSlabs && i.isIncomeTax)) continue;
@@ -241,6 +282,7 @@ export function computePayslip(input: {
     net: fromCents(gross - deductions),
     unpaidDeduction: fromCents(unpaid),
     overtimePay: fromCents(overtime),
+    extrasPay: fromCents(extras),
     incomeTax: fromCents(incomeTax),
     loanDeductions,
   };

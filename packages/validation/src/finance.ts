@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CONCESSION_STATUSES, CONCESSION_TYPES, FEE_FREQUENCIES, FEE_VOUCHER_STATUSES, LEDGER_ACCOUNT_TYPES, PAYMENT_METHODS, PAYOUT_STATUSES, PERIOD_PATTERN, journalProblem } from '@school/shared';
+import { CONCESSION_STATUSES, CONCESSION_TYPES, FEE_FREQUENCIES, FEE_REMINDER_KINDS, FEE_VOUCHER_STATUSES, LEDGER_ACCOUNT_TYPES, PAYMENT_METHODS, PAYOUT_STATUSES, PERIOD_PATTERN, journalProblem } from '@school/shared';
 import { codeSchema, dateSchema, idSchema, listQuerySchema, optionalText, requiredText } from './common.js';
 
 const twoDecimals = (v: number) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
@@ -23,9 +23,11 @@ export const feeHeadSchema = z.object({
   description: optionalText(300),
   defaultFrequency: z.enum(FEE_FREQUENCIES).default('MONTHLY'),
   sortOrder: z.coerce.number().int().min(0).max(999).default(0),
+  /** Income account its billed amounts are credited to; empty = the organization's fee income account. */
+  incomeAccountId: optionalId,
 });
 export type FeeHeadInput = z.infer<typeof feeHeadSchema>;
-export const updateFeeHeadSchema = feeHeadSchema.partial().extend({ isActive: z.boolean().optional() });
+export const updateFeeHeadSchema = feeHeadSchema.partial().extend({ isActive: z.boolean().optional(), incomeAccountId: idSchema.nullish() });
 export type UpdateFeeHeadInput = z.infer<typeof updateFeeHeadSchema>;
 
 // ── Fee structures ───────────────────────────────────────────────────────────
@@ -103,6 +105,17 @@ export const voucherListQuerySchema = listQuerySchema.extend({
     .optional(),
 });
 export type VoucherListQuery = z.infer<typeof voucherListQuerySchema>;
+
+/** Remind guardians about unpaid vouchers of one campus. `dryRun` only counts who would be reached. */
+export const feeRemindersSchema = z
+  .object({
+    campusId: idSchema,
+    kind: z.enum(FEE_REMINDER_KINDS),
+    dueWithinDays: z.coerce.number().int().min(1, 'Use 1 to 30 days').max(30, 'Use 1 to 30 days').optional(),
+    dryRun: z.boolean().default(false),
+  })
+  .refine((v) => v.kind !== 'DUE_SOON' || v.dueWithinDays !== undefined, { message: 'Choose how many days ahead to look', path: ['dueWithinDays'] });
+export type FeeRemindersInput = z.infer<typeof feeRemindersSchema>;
 
 /** Vouchers of one month to print together. */
 export const voucherPrintQuerySchema = z.object({

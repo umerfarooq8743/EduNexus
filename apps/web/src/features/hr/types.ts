@@ -1,4 +1,5 @@
-import type { EmployeeStatus, EmploymentType, Gender, LeaveStatus, PayComponentType, PaymentMethod, PayrollStatus, StaffAttendanceStatus, StaffLoanStatus, TaxSlab } from '@school/shared';
+import type { WorkflowLink } from '@/features/workflows/types';
+import type { EmployeeStatus, EmploymentType, Gender, LeaveStatus, PayComponentType, PaymentMethod, PayrollStatus, PunchSource, StaffAttendanceSource, StaffAttendanceStatus, StaffLoanStatus, TaxSlab } from '@school/shared';
 
 interface Named {
   id: string;
@@ -106,7 +107,16 @@ export interface StaffRegister {
   canMark: boolean;
   employees: {
     employee: EmployeeBrief;
-    record: { status: StaffAttendanceStatus; checkIn: string | null; checkOut: string | null; note: string | null; markedBy: { firstName: string; lastName: string } } | null;
+    record: {
+      status: StaffAttendanceStatus;
+      checkIn: string | null;
+      checkOut: string | null;
+      note: string | null;
+      /** Null for marks made from a device's own punches. */
+      markedBy: { firstName: string; lastName: string } | null;
+      source: StaffAttendanceSource;
+      device: { name: string } | null;
+    } | null;
     leave: { name: string; isPaid: boolean; isHalfDay: boolean } | null;
   }[];
 }
@@ -125,6 +135,8 @@ export interface LeaveType {
   carryForwardDays: number;
   isPaid: boolean;
   isActive: boolean;
+  allowsEncashment: boolean;
+  maxEncashDays: number | null;
 }
 
 export interface LeaveRequest {
@@ -149,12 +161,22 @@ export interface LeaveRequest {
   canApprove: boolean;
   canReject: boolean;
   canCancel: boolean;
+  workflow?: WorkflowLink | null;
 }
 
 export interface LeaveBalances {
   employee: EmployeeBrief | null;
   year: number | null;
-  items: { leaveType: { id: string; name: string; code: string; isPaid: boolean }; allowed: number | null; carried: number; approved: number; pending: number; remaining: number | null }[];
+  items: {
+    leaveType: { id: string; name: string; code: string; isPaid: boolean; allowsEncashment: boolean; maxEncashDays: number | null };
+    allowed: number | null;
+    carried: number;
+    approved: number;
+    pending: number;
+    encashed: number;
+    encashPending: number;
+    remaining: number | null;
+  }[];
 }
 
 export interface PayrollRun {
@@ -286,4 +308,103 @@ export interface TaxTable {
   startDate: string;
   endDate: string;
   slabs: TaxSlab[];
+}
+
+export interface LeaveEncashment {
+  id: string;
+  campusId: string;
+  year: number;
+  days: number;
+  reason: string;
+  status: LeaveStatus;
+  fromPeriod: string | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  createdAt: string;
+  employee: EmployeeBrief & { userId: string | null };
+  leaveType: { id: string; name: string; code: string };
+  requestedBy: Person;
+  decidedBy: Person | null;
+  cancelledBy: Person | null;
+  paidIn: { payslipId: string; runId: string; runNumber: string; periodLabel: string; amount: number } | null;
+  inDraft: { runId: string; runNumber: string; amount: number } | null;
+  canApprove: boolean;
+  canReject: boolean;
+  canCancel: boolean;
+}
+
+export interface PayrollBonus {
+  id: string;
+  campusId: string;
+  period: string;
+  periodLabel: string;
+  amount: number;
+  reason: string;
+  isTaxable: boolean;
+  createdAt: string;
+  employee: EmployeeBrief;
+  createdBy: Person;
+  locked: boolean;
+  canRemove: boolean;
+}
+
+export interface StaffClockSettings {
+  campusId: string;
+  configured: boolean;
+  startTime: string | null;
+  graceMinutes: number | null;
+  updatedAt: string | null;
+  canConfigure: boolean;
+}
+
+export interface AttendanceDevice {
+  id: string;
+  campusId: string;
+  name: string;
+  location: string | null;
+  createdAt: string;
+  lastSeenAt: string | null;
+  revokedAt: string | null;
+  campus: Named;
+  createdBy: Person;
+  revokedBy: Person | null;
+  punches: number;
+  isActive: boolean;
+  canRevoke: boolean;
+}
+
+export interface AttendancePunch {
+  id: string;
+  punchedAt: string;
+  localDate: string;
+  localTime: string;
+  source: PunchSource;
+  employee: EmployeeBrief;
+  device: { id: string; name: string } | null;
+  importedBy: Person | null;
+}
+
+export interface PunchDaySummary {
+  created: number;
+  updated: number;
+  kept: number;
+  onLeave: number;
+  notWorkingDay: number;
+  locked: number;
+  notOnRoll: number;
+}
+
+export interface PunchImportResult {
+  dryRun: boolean;
+  totalRows: number;
+  validRows: number;
+  failedRows: number;
+  newPunches: number;
+  imported: number;
+  duplicates: number;
+  errors: { row: number; field: string | null; message: string }[];
+  days: PunchDaySummary | null;
+  jobId: string | null;
 }

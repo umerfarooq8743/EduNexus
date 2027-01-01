@@ -15,6 +15,7 @@ import { CampusField, Field, FormDialog, orNull, useDialogState, useSave } from 
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { useSession } from '@/lib/session';
+import { WorkflowNotice } from '@/features/workflows/shared';
 import type { PurchaseOrder, StockItem, Supplier } from './types';
 
 const VARIANT: Record<PurchaseOrderStatus, 'success' | 'warning' | 'info' | 'muted' | 'destructive'> = {
@@ -246,6 +247,7 @@ function OrderPanel({ id, onClose }: { id: string | null; onClose: () => void })
                   </p>
                 )}
                 {o.note && <p>{o.note}</p>}
+                <WorkflowNotice workflow={o.workflow} className="text-sm" />
               </div>
               {step === 'reject' && (
                 <Field id="po-reason" label="Reason">
@@ -328,7 +330,16 @@ export function OrdersTab() {
       },
       { id: 'items', header: 'Items', meta: { className: 'hidden max-w-xs md:table-cell' }, cell: (c) => <span className="line-clamp-2 text-sm">{c.row.original.lines.map((l) => l.item.name).join(', ')}</span> },
       { id: 'total', header: 'Total', meta: { className: 'text-right', sortField: 'total' }, cell: (c) => <Money value={c.row.original.total} /> },
-      { id: 'status', header: 'Status', cell: (c) => <StatusBadge status={c.row.original.status} /> },
+      {
+        id: 'status',
+        header: 'Status',
+        cell: (c) => (
+          <div className="space-y-0.5">
+            <StatusBadge status={c.row.original.status} />
+            {c.row.original.workflow?.status === 'PENDING' && <WorkflowNotice workflow={c.row.original.workflow} />}
+          </div>
+        ),
+      },
     ],
     [],
   );

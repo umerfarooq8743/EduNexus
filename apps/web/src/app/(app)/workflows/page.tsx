@@ -12,6 +12,7 @@ import { api, errorText } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import { PageHeader } from '@/components/page-header';
 import { DataTable, type AppColumnDef } from '@/components/data-table';
+import { WORKFLOW_MODULES, WORKFLOW_MODULE_HAS_AMOUNT, WORKFLOW_MODULE_LABELS, type WorkflowModule } from '@school/shared';
 import { Money } from '@/features/fees/shared';
 import type { WorkflowDetail, WorkflowRow } from '@/features/workflows/types';
 
@@ -25,11 +26,12 @@ interface Draft {
   description: string;
   usesAmount: boolean;
   isActive: boolean;
+  appliesTo: WorkflowModule | '';
   requesterRoleIds: string[];
   steps: StepDraft[];
 }
 
-const empty = (): Draft => ({ name: '', description: '', usesAmount: false, isActive: true, requesterRoleIds: [], steps: [{ name: '', roleId: '', minAmount: '' }] });
+const empty = (): Draft => ({ name: '', description: '', usesAmount: false, isActive: true, appliesTo: '', requesterRoleIds: [], steps: [{ name: '', roleId: '', minAmount: '' }] });
 
 function WorkflowDialog({ id, open, onOpenChange }: { id: string | null; open: boolean; onOpenChange: (o: boolean) => void }) {
   const queryClient = useQueryClient();
@@ -50,6 +52,7 @@ function WorkflowDialog({ id, open, onOpenChange }: { id: string | null; open: b
         description: d.description ?? '',
         usesAmount: d.usesAmount,
         isActive: d.isActive,
+        appliesTo: d.appliesTo ?? '',
         requesterRoleIds: d.requesterRoleIds,
         steps: d.steps.map((s) => ({ name: s.name, roleId: s.roleId, minAmount: s.minAmount == null ? '' : String(s.minAmount) })),
       });
@@ -58,12 +61,15 @@ function WorkflowDialog({ id, open, onOpenChange }: { id: string | null; open: b
   const setStep = (i: number, patch: Partial<StepDraft>) => setV({ ...v, steps: v.steps.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
 
   const save = async () => {
+    // A workflow attached to a module: who submits comes from the module's permissions; amounts only where records have one.
+    const usesAmount = v.usesAmount && (!v.appliesTo || WORKFLOW_MODULE_HAS_AMOUNT[v.appliesTo]);
     const body = {
       name: v.name.trim(),
       description: v.description.trim() || null,
-      usesAmount: v.usesAmount,
-      requesterRoleIds: v.requesterRoleIds,
-      steps: v.steps.map((s) => ({ name: s.name.trim(), roleId: s.roleId, minAmount: v.usesAmount && s.minAmount !== '' ? Number(s.minAmount) : null })),
+      usesAmount,
+      appliesTo: v.appliesTo || null,
+      requesterRoleIds: v.appliesTo ? [] : v.requesterRoleIds,
+      steps: v.steps.map((s) => ({ name: s.name.trim(), roleId: s.roleId, minAmount: usesAmount && s.minAmount !== '' ? Number(s.minAmount) : null })),
       ...(id ? { isActive: v.isActive } : {}),
     };
     setBusy(true);
@@ -96,13 +102,32 @@ function WorkflowDialog({ id, open, onOpenChange }: { id: string | null; open: b
             <Label htmlFor="wf-desc">Description (optional)</Label>
             <Textarea id="wf-desc" rows={2} value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} />
           </div>
-          <div className="flex items-center justify-between gap-4 rounded-md border p-3">
-            <div>
-              <Label htmlFor="wf-amount">Requests include an amount</Label>
-              <p className="text-xs text-muted-foreground">Lets a step apply only from a certain amount.</p>
-            </div>
-            <Switch id="wf-amount" checked={v.usesAmount} onCheckedChange={(c) => setV({ ...v, usesAmount: c })} />
+          <div className="grid gap-1.5">
+            <Label htmlFor="wf-applies">Applies to</Label>
+            <NativeSelect id="wf-applies" value={v.appliesTo} onChange={(e) => setV({ ...v, appliesTo: e.target.value as WorkflowModule | '' })}>
+              <option value="">Requests submitted on the Approvals page</option>
+              {WORKFLOW_MODULES.map((m) => (
+                <option key={m} value={m}>
+                  {WORKFLOW_MODULE_LABELS[m]}
+                </option>
+              ))}
+            </NativeSelect>
+            <p className="text-xs text-muted-foreground">
+              {v.appliesTo
+                ? `Every new ${WORKFLOW_MODULE_LABELS[v.appliesTo].toLowerCase().replace(/s$/, '')} is approved through these steps instead of the module’s own approval. Only one active workflow per module.`
+                : 'People submit these requests themselves from the Approvals page.'}
+            </p>
           </div>
+          {(!v.appliesTo || WORKFLOW_MODULE_HAS_AMOUNT[v.appliesTo]) && (
+            <div className="flex items-center justify-between gap-4 rounded-md border p-3">
+              <div>
+                <Label htmlFor="wf-amount">{v.appliesTo ? 'Use the amount' : 'Requests include an amount'}</Label>
+                <p className="text-xs text-muted-foreground">Lets a step apply only from a certain amount.</p>
+              </div>
+              <Switch id="wf-amount" checked={v.usesAmount} onCheckedChange={(c) => setV({ ...v, usesAmount: c })} />
+            </div>
+          )}
+          {!v.appliesTo && (
           <fieldset className="grid gap-2">
             <legend className="mb-1 text-sm font-medium">Who can submit</legend>
             <p className="text-xs text-muted-foreground">Leave all unticked to let any staff member of a campus submit.</p>
@@ -118,6 +143,7 @@ function WorkflowDialog({ id, open, onOpenChange }: { id: string | null; open: b
               ))}
             </div>
           </fieldset>
+          )}
           <fieldset className="grid gap-2">
             <legend className="mb-1 text-sm font-medium">Approval steps</legend>
             {v.steps.map((s, i) => (
@@ -144,7 +170,7 @@ function WorkflowDialog({ id, open, onOpenChange }: { id: string | null; open: b
                       <Trash2 className="size-4" />
                     </Button>
                   </div>
-                  {v.usesAmount && (
+                  {v.usesAmount && (!v.appliesTo || WORKFLOW_MODULE_HAS_AMOUNT[v.appliesTo]) && (
                     <div className="grid gap-1 sm:col-span-2">
                       <Label htmlFor={`wf-min-${i}`}>Only from amount (optional)</Label>
                       <Input id={`wf-min-${i}`} type="number" min={0} value={s.minAmount} onChange={(e) => setStep(i, { minAmount: e.target.value })} placeholder="Applies to every request" />
@@ -231,7 +257,14 @@ export default function WorkflowsPage() {
         id: 'who',
         header: 'Who can submit',
         meta: { className: 'hidden lg:table-cell' },
-        cell: ({ row }) => (row.original.requesterRoles.length ? row.original.requesterRoles.map((r) => r.name).join(', ') : <span className="text-muted-foreground">Any staff member</span>),
+        cell: ({ row }) =>
+          row.original.appliesToLabel ? (
+            <span>{row.original.appliesToLabel}</span>
+          ) : row.original.requesterRoles.length ? (
+            row.original.requesterRoles.map((r) => r.name).join(', ')
+          ) : (
+            <span className="text-muted-foreground">Any staff member</span>
+          ),
       },
       { id: 'version', header: 'Version', meta: { className: 'hidden md:table-cell' }, cell: ({ row }) => <span className="tabular-nums">{row.original.version}</span> },
       { id: 'requests', header: 'Requests', meta: { className: 'hidden md:table-cell' }, cell: ({ row }) => <span className="tabular-nums">{row.original.requests}</span> },

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { APPROVAL_STATUSES } from '@school/shared';
+import { APPROVAL_STATUSES, WORKFLOW_MODULES } from '@school/shared';
 import { idSchema, listQuerySchema, optionalText, queryBoolean, requiredText } from './common.js';
 
 const amount = z.coerce.number().min(0, 'Amount can’t be negative').max(999_999_999_999, 'Amount is too large');
@@ -18,6 +18,8 @@ export const createWorkflowSchema = z.object({
   description: optionalText(500),
   requesterRoleIds: z.array(idSchema).max(30).default([]),
   usesAmount: z.boolean().default(false),
+  /** Run this workflow for a module's own approvals (purchase orders, expenses, …) instead of hand-submitted requests. */
+  appliesTo: z.enum(WORKFLOW_MODULES).nullish(),
   steps,
 });
 export type CreateWorkflowInput = z.infer<typeof createWorkflowSchema>;
@@ -27,6 +29,7 @@ export const updateWorkflowSchema = z.object({
   description: optionalText(500),
   requesterRoleIds: z.array(idSchema).max(30).optional(),
   usesAmount: z.boolean().optional(),
+  appliesTo: z.enum(WORKFLOW_MODULES).nullable().optional(),
   isActive: z.boolean().optional(),
   /** Changing the chain publishes a new version; requests already submitted keep theirs. */
   steps: steps.optional(),

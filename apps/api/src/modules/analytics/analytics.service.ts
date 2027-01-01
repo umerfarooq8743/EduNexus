@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { RISK_LEVELS, assessRisk, attendanceRate, mean, stdDev, type RiskLevel, type SubjectResult } from '@school/shared';
+import { RISK_LEVELS, aggregateStudents, assessRisk, attendanceRate, mean, stdDev, type RiskLevel, type SubjectResult } from '@school/shared';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { addDays, fromDateOnly, toDateOnly } from '../../common/dates.js';
 import { PrismaService } from '../../database/prisma.service.js';
@@ -59,6 +59,14 @@ export class AnalyticsService {
   /** Risk assessment for every visible student, highest risk first. */
   async assess(viewer: Viewer, access: AccessContext, f: AnalyticsFilter) {
     const rs = await this.recordScope.resolve(viewer);
+    return this.assessIn(rs, (campusId) => access.hasAtCampus('fees:view', campusId), f);
+  }
+
+  /**
+   * The assessment within a resolved record scope. `feesVisible` decides per campus whether the overdue-fee
+   * factor is looked up at all; stored history passes "never", so its risk counts don't depend on fees.
+   */
+  async assessIn(rs: RecordScope, feesVisible: (campusId: string) => boolean, f: AnalyticsFilter) {
     const year = await this.prisma.academicYear.findFirst({ where: { organizationId: rs.organizationId, isCurrent: true }, select: { id: true, name: true } });
     if (!year) return { year: null, students: [] as ReturnType<AnalyticsService['row']>[] };
     const students = await this.students(rs, f, year.id);
@@ -116,7 +124,7 @@ export class AnalyticsService {
     for (const r of results) byStudent.set(r.studentId, [...(byStudent.get(r.studentId) ?? []), r]);
 
     // Fees only for campuses where the viewer may see them (data minimisation).
-    const feeCampuses = new Set(students.map((s) => s.campusId).filter((c) => access.hasAtCampus('fees:view', c)));
+    const feeCampuses = new Set(students.map((s) => s.campusId).filter((c) => feesVisible(c)));
     const overdue = new Map<string, number>();
     if (feeCampuses.size) {
       const vouchers = await this.prisma.feeVoucher.findMany({
@@ -174,13 +182,18 @@ export class AnalyticsService {
     };
   }
 
+  /** Students matching the level and search, highest score first (the at-risk list and its export). */
+  static rank<T extends { level: RiskLevel; score: number; student: { name: string; admissionNumber: string } }>(students: T[], f: { level?: RiskLevel; search?: string }): T[] {
+    const term = f.search?.trim().toLowerCase();
+    return students
+      .filter((s) => (!f.level || s.level === f.level) && (!term || s.student.name.toLowerCase().includes(term) || s.student.admissionNumber.toLowerCase().includes(term)))
+      .sort((a, b) => b.score - a.score || a.student.name.localeCompare(b.student.name));
+  }
+
   async atRisk(viewer: Viewer, access: AccessContext, f: AnalyticsFilter & { level?: RiskLevel; search?: string; page: number; pageSize: number }) {
     const { year, students } = await this.assess(viewer, access, f);
     const summary = Object.fromEntries(RISK_LEVELS.map((l) => [l, students.filter((s) => s.level === l).length])) as Record<RiskLevel, number>;
-    const term = f.search?.trim().toLowerCase();
-    const filtered = students
-      .filter((s) => (!f.level || s.level === f.level) && (!term || s.student.name.toLowerCase().includes(term) || s.student.admissionNumber.toLowerCase().includes(term)))
-      .sort((a, b) => b.score - a.score || a.student.name.localeCompare(b.student.name));
+    const filtered = AnalyticsService.rank(students, f);
     const start = (f.page - 1) * f.pageSize;
     return {
       year,
@@ -200,19 +213,8 @@ export class AnalyticsService {
     for (const s of students) sections.set(s.section.id, [...(sections.get(s.section.id) ?? []), s]);
     const sectionRows = [...sections.values()]
       .map((list) => {
-        const scores = list.map((s) => s.latest?.percentage).filter((x): x is number => x !== undefined);
-        const att = list.map((s) => s.attendance).filter((x): x is number => x !== null);
-        const avg = mean(scores);
-        const attAvg = mean(att);
-        return {
-          section: list[0]!.section,
-          students: list.length,
-          averageScore: avg === null ? null : Math.round(avg * 10) / 10,
-          passRate: scores.length ? Math.round((1000 * list.filter((s) => s.latest?.passed).length) / scores.length) / 10 : null,
-          attendance: attAvg === null ? null : Math.round(attAvg * 10) / 10,
-          highRisk: list.filter((s) => s.level === 'HIGH').length,
-          needsAttention: list.filter((s) => s.level === 'MEDIUM').length,
-        };
+        const { students: count, averageScore, passRate, attendance, highRisk, needsAttention } = aggregateStudents(list);
+        return { section: list[0]!.section, students: count, averageScore, passRate, attendance, highRisk, needsAttention };
       })
       .sort((a, b) => a.section.gradeLevel - b.section.gradeLevel || a.section.name.localeCompare(b.section.name));
 

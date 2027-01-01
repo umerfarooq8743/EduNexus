@@ -15,7 +15,12 @@ function Cards({ id }: { id: string }) {
   if (query.isLoading) return <Skeleton className="mx-auto h-[1000px] max-w-[210mm]" />;
   if (query.error || !query.data) return <Alert variant="destructive">{query.error?.message ?? 'Report cards not available.'}</Alert>;
   return (
-    <ReportCardsScreen back={`/exams/${id}?tab=results`} backLabel="Results" count={query.data.length}>
+    <ReportCardsScreen
+      back={`/exams/${id}?tab=results`}
+      backLabel="Results"
+      count={query.data.length}
+      pdf={filter.sectionId ? { path: `/report-cards/${id}/pdf`, body: { sectionId: filter.sectionId }, fileName: 'report-cards.pdf' } : undefined}
+    >
       {query.data.map((card) => (
         <ExamReportCard key={card.student.id} card={card} />
       ))}

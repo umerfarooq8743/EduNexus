@@ -42,7 +42,7 @@ export class StaffAttendanceService {
       this.prisma.employee.findMany({ where: onRollWhere(scope.organizationId, campusId, date), select: EMPLOYEE_BRIEF, orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }] }),
       this.prisma.staffAttendance.findMany({
         where: { campusId, date: toDateOnly(date) },
-        select: { employeeId: true, status: true, checkIn: true, checkOut: true, note: true, updatedAt: true, markedBy: { select: { firstName: true, lastName: true } } },
+        select: { employeeId: true, status: true, checkIn: true, checkOut: true, note: true, source: true, updatedAt: true, markedBy: { select: { firstName: true, lastName: true } }, device: { select: { name: true } } },
       }),
       this.prisma.leaveRequest.findMany({
         where: { campusId, status: 'APPROVED', startDate: { lte: toDateOnly(date) }, endDate: { gte: toDateOnly(date) } },
@@ -99,7 +99,8 @@ export class StaffAttendanceService {
 
       const date = toDateOnly(input.date);
       for (const r of input.records) {
-        const data = { status: r.status, checkIn: r.checkIn, checkOut: r.checkOut, note: r.note, markedById: user.id };
+        // A mark by hand replaces one made from punches, and punches never overwrite it afterwards.
+        const data = { status: r.status, checkIn: r.checkIn, checkOut: r.checkOut, note: r.note, markedById: user.id, source: 'MANUAL' as const, deviceId: null };
         await tx.staffAttendance.upsert({
           where: { employeeId_date: { employeeId: r.employeeId, date } },
           create: { organizationId: scope.organizationId, campusId: input.campusId, employeeId: r.employeeId, date, ...data },

@@ -15,6 +15,7 @@ import { formatRelative } from '@/lib/format';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState, PageHeader } from '@/components/page-header';
 import { useCanAt } from '@/features/admissions/dialogs';
+import { CoScholasticCard } from '@/features/assessment/co-scholastic';
 import { ExamStatusBadge, ordinal, PassBadge, Percent } from '@/features/assessment/shared';
 import { TermResultDialog, TermStatusBadge } from '@/features/assessment/term-result';
 import type { TermResultDetail, TermResultsResponse } from '@/features/assessment/types';
@@ -215,6 +216,7 @@ export default function TermResultPage({ params }: { params: Promise<{ id: strin
             </Card>
           </>
         )}
+        {can('marks:view') && <CoScholasticCard termResultId={id} />}
         {data && data.items.length === 0 && data.waitingFor.length === 0 && <EmptyState icon={FileText} title="No results" description="None of these exams has results you can see." />}
         {term.publications.length > 0 && (
           <Card>
